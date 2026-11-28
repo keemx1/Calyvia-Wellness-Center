@@ -9,6 +9,7 @@ import { randomUUID } from 'crypto';
 import { SupabaseService } from '../../database/supabase.service';
 import { PrismaService } from '../../database/prisma.service';
 import {
+  BatchGalleryImageDto,
   CreateGalleryImageDto,
   GALLERY_CATEGORIES,
   ReorderGalleryImagesDto,
@@ -35,6 +36,7 @@ export interface GalleryRequestContext {
 
 const BUCKET = 'website-gallery';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BATCH_FILES = 12;
 const MIME_EXTENSIONS: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -85,6 +87,33 @@ function hasValidImageSignature(buffer: Buffer, mime: string): boolean {
     );
   }
   return false;
+}
+
+function validateImageFile(file: UploadedImage): { mime: string; extension: string } {
+  const mime = String(file?.mimetype || '').toLowerCase();
+  const extension = MIME_EXTENSIONS[mime];
+  if (!extension) {
+    throw new BadRequestException('Only JPEG, PNG and WebP images are accepted.');
+  }
+  if (!file?.buffer?.length) throw new BadRequestException('An image file is required.');
+  if (file.buffer.length > MAX_FILE_BYTES) {
+    throw new BadRequestException('Images must be 5 MB or smaller.');
+  }
+  if (!hasValidImageSignature(file.buffer, mime)) {
+    throw new BadRequestException('The uploaded file is not a valid JPEG, PNG or WebP image.');
+  }
+  return { mime, extension };
+}
+
+function fieldValues(value: string | string[] | undefined, count: number): string[] {
+  const values = Array.isArray(value) ? value : typeof value === 'string' ? [value] : [];
+  return Array.from({ length: count }, (_, index) => values[index] ?? values[0] ?? '');
+}
+
+function titleFromFileName(name?: string): string {
+  const base = String(name || '').replace(/\\/g, '/').split('/').pop() || '';
+  const withoutExtension = base.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+  return plainText(withoutExtension, 120) || 'Gallery image';
 }
 
 function mapRow(row: any, includeStoragePath = false): any {
@@ -191,19 +220,7 @@ export class GalleryService {
     dto: CreateGalleryImageDto,
     context: GalleryRequestContext,
   ): Promise<any> {
-    const mime = String(file?.mimetype || '').toLowerCase();
-    const extension = MIME_EXTENSIONS[mime];
-    if (!extension) {
-      throw new BadRequestException('Only JPEG, PNG and WebP images are accepted.');
-    }
-    if (!file?.buffer?.length) throw new BadRequestException('An image file is required.');
-    if (file.buffer.length > MAX_FILE_BYTES) {
-      throw new BadRequestException('Images must be 5 MB or smaller.');
-    }
-    if (!hasValidImageSignature(file.buffer, mime)) {
-      throw new BadRequestException('The uploaded file is not a valid JPEG, PNG or WebP image.');
-    }
-
+    const { mime, extension } = validateImageFile(file);
     const title = plainText(dto.title, 120);
     if (!title) throw new BadRequestException('A title is required.');
     const category = GALLERY_CATEGORIES.includes(dto.category as any)
@@ -255,6 +272,119 @@ export class GalleryService {
       await bucket.remove([storagePath]).catch(() => undefined);
       throw err;
     }
+  }
+
+  /** Upload several images in one request. Metadata arrays align with file order. */
+  async createImages(
+    files: UploadedImage[],
+    dto: BatchGalleryImageDto,
+    context: GalleryRequestContext,
+  ): Promise<any[]> {
+    if (!Array.isArray(files) || files.length === 0) {
+      throw new BadRequestException('Select at least one image.');
+    }
+    if (files.length > MAX_BATCH_FILES) {
+      throw new BadRequestException(`Upload at most ${MAX_BATCH_FILES} images at once.`);
+    }
+
+    const validated = files.map((file) => ({ file, ...validateImageFile(file) }));
+    const titles = fieldValues(dto.title, files.length).map(
+      (title, index) => plainText(title, 120) || titleFromFileName(files[index]?.originalname),
+    );
+    const alts = fieldValues(dto.alt, files.length).map((alt) => plainText(alt, 200));
+    const category = GALLERY_CATEGORIES.includes(dto.category as any)
+      ? dto.category!
+      : GALLERY_CATEGORIES[0];
+    const baseSortOrder = Number.isFinite(dto.sortOrder) ? Math.trunc(dto.sortOrder!) : 0;
+    const isVisible = parseVisible(dto.isVisible, true);
+
+    const bucket = this.bucket;
+    const uploaded: Array<{
+      path: string;
+      publicUrl: string;
+      mime: string;
+      title: string;
+      alt: string;
+      sortOrder: number;
+      fileName: string | null;
+    }> = [];
+
+    try {
+      for (let index = 0; index < validated.length; index++) {
+        const { file, mime, extension } = validated[index];
+        const path = `gallery/${randomUUID()}.${extension}`;
+        const { error } = await bucket.upload(path, file.buffer, { contentType: mime, upsert: false });
+        if (error) {
+          throw new BadRequestException(`Image ${index + 1} could not be uploaded. Please try again.`);
+        }
+        const entry = {
+          path,
+          publicUrl: '',
+          mime,
+          title: titles[index],
+          alt: alts[index],
+          sortOrder: baseSortOrder + index,
+          fileName: plainText(file.originalname, 120) || null,
+        };
+        uploaded.push(entry);
+        entry.publicUrl = bucket.getPublicUrl(path)?.data?.publicUrl || '';
+        if (!entry.publicUrl) {
+          throw new ServiceUnavailableException('An image URL could not be generated.');
+        }
+      }
+    } catch (err) {
+      await bucket.remove(uploaded.map((item) => item.path)).catch(() => undefined);
+      throw err;
+    }
+
+    const insertedIds: string[] = [];
+    try {
+      for (const item of uploaded) {
+        const result = await this.prisma.query(
+          `INSERT INTO public.website_gallery_images
+              (storage_path, public_url, title, alt_text, category, sort_order, is_visible, uploaded_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
+          [
+            item.path,
+            item.publicUrl,
+            item.title,
+            item.alt,
+            category,
+            item.sortOrder,
+            isVisible,
+            context.actor?.id || null,
+          ],
+        );
+        insertedIds.push(result.rows[0].id);
+      }
+    } catch (err) {
+      if (insertedIds.length) {
+        await this.prisma
+          .query('DELETE FROM public.website_gallery_images WHERE id = ANY($1::uuid[])', [insertedIds])
+          .catch(() => undefined);
+      }
+      await bucket.remove(uploaded.map((item) => item.path)).catch(() => undefined);
+      throw err;
+    }
+
+    const result = await this.prisma.query(
+      `SELECT id, storage_path, public_url, title, alt_text, category,
+              sort_order, is_visible, created_at, updated_at
+         FROM public.website_gallery_images
+        WHERE id = ANY($1::uuid[])
+        ORDER BY sort_order ASC, created_at ASC`,
+      [insertedIds],
+    );
+    const images = result.rows.map((row: any) => mapRow(row, true));
+
+    await this.recordAudit('UPLOAD_GALLERY_IMAGES', null, context, {
+      count: images.length,
+      titles: images.map((image: any) => image.title),
+      category,
+      fileNames: uploaded.map((item) => item.fileName).filter(Boolean),
+    });
+    return images;
   }
 
   async updateImage(

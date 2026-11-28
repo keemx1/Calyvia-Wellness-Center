@@ -23,6 +23,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1
 const GALLERY_URL = 'https://calyviawellness.co.ke/gallery';
 const CATEGORIES = ['Interior', 'Therapy', 'Outdoors', 'Rooms', 'Wellness'];
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BATCH_FILES = 12;
 
 interface RebuildResult {
   triggered: boolean;
@@ -46,11 +47,16 @@ interface GalleryImage {
 }
 
 interface UploadForm {
-  title: string;
-  alt: string;
   category: string;
   sortOrder: string;
   isVisible: boolean;
+}
+
+interface PendingImage {
+  file: File;
+  name: string;
+  title: string;
+  alt: string;
 }
 
 interface EditForm {
@@ -61,24 +67,34 @@ interface EditForm {
 }
 
 const EMPTY_UPLOAD: UploadForm = {
-  title: '',
-  alt: '',
   category: CATEGORIES[0],
   sortOrder: '',
   isVisible: true,
 };
 
-function rebuildMessage(rebuild: RebuildResult | undefined, removing = false): string {
-  if (!rebuild) return 'Saved.';
+function titleFromFile(name: string): string {
+  return name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+    .slice(0, 120);
+}
+
+function rebuildMessage(
+  rebuild: RebuildResult | undefined,
+  removing = false,
+  prefix = 'Saved.',
+): string {
+  if (!rebuild) return prefix;
   if (rebuild.triggered) {
     return removing
       ? 'Removed. Website rebuild started — the image will disappear in about 1–2 minutes.'
-      : 'Saved. Website rebuild started — the gallery will update in about 1–2 minutes.';
+      : `${prefix} Website rebuild started — the gallery will update in about 1–2 minutes.`;
   }
   if (rebuild.reason === 'not_configured') {
-    return 'Saved, but the website rebuild hook is not configured. Ask the administrator to set NETLIFY_CMS_BUILD_HOOK_URL in Coolify.';
+    return `${prefix} However, the website rebuild hook is not configured. Ask the administrator to set NETLIFY_CMS_BUILD_HOOK_URL in Coolify.`;
   }
-  return 'Saved, but the automatic website rebuild failed. The change is stored and will appear after the next successful build.';
+  return `${prefix} However, the automatic website rebuild failed. The change is stored and will appear after the next successful build.`;
 }
 
 function compareImages(a: GalleryImage, b: GalleryImage): number {
@@ -100,7 +116,7 @@ export function GalleryManager() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [uploadForm, setUploadForm] = useState<UploadForm>(EMPTY_UPLOAD);
-  const [file, setFile] = useState<File | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<PendingImage[]>([]);
   const [fileInputKey, setFileInputKey] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<EditForm>({
@@ -137,35 +153,92 @@ export function GalleryManager() {
     return payload?.message || `${fallback} (HTTP ${res.status})`;
   };
 
-  const uploadImage = async (event: React.FormEvent) => {
+  const selectFiles = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(event.target.files || []);
+    if (selected.length === 0) {
+      setPendingFiles([]);
+      return;
+    }
+    if (selected.length > MAX_BATCH_FILES) {
+      setError(`Select at most ${MAX_BATCH_FILES} images at once.`);
+      setPendingFiles([]);
+      return;
+    }
+    const invalidType = selected.find(
+      (item) => !['image/jpeg', 'image/png', 'image/webp'].includes(item.type),
+    );
+    if (invalidType) {
+      setError(`${invalidType.name}: only JPEG, PNG and WebP images are accepted.`);
+      setPendingFiles([]);
+      return;
+    }
+    const oversized = selected.find((item) => item.size > MAX_FILE_BYTES);
+    if (oversized) {
+      setError(`${oversized.name}: images must be 5 MB or smaller.`);
+      setPendingFiles([]);
+      return;
+    }
+    setError('');
+    setPendingFiles(
+      selected.map((item) => ({
+        file: item,
+        name: item.name,
+        title: titleFromFile(item.name),
+        alt: '',
+      })),
+    );
+  };
+
+  const updatePending = (index: number, field: 'title' | 'alt', value: string) => {
+    setPendingFiles((prev) => prev.map((item, itemIndex) => (itemIndex === index ? { ...item, [field]: value } : item)));
+  };
+
+  const removePending = (index: number) => {
+    setPendingFiles((prev) => prev.filter((_, itemIndex) => itemIndex !== index));
+  };
+
+  const uploadImages = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!token || !file) return;
+    if (!token || pendingFiles.length === 0) return;
     setSaving(true);
     setError('');
     setNotice('');
     try {
       const body = new FormData();
-      body.append('file', file);
-      body.append('title', uploadForm.title.trim());
-      body.append('alt', uploadForm.alt.trim());
+      pendingFiles.forEach((item) => {
+        body.append('files', item.file);
+        body.append('title', item.title.trim());
+        body.append('alt', item.alt.trim());
+      });
       body.append('category', uploadForm.category);
       body.append('sortOrder', uploadForm.sortOrder || '0');
       body.append('isVisible', String(uploadForm.isVisible));
 
-      const res = await fetch(`${API_URL}/cms/gallery`, {
+      const res = await fetch(`${API_URL}/cms/gallery/batch`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body,
       });
       if (!res.ok) throw new Error(await requestError(res, 'Upload failed'));
-      const data: GalleryImage = await res.json();
-      setImages((prev) => [...prev.filter((item) => item.id !== data.id), data].sort(compareImages));
-      setNotice(rebuildMessage(data.rebuild));
+      const data: { images: GalleryImage[]; count: number; rebuild?: RebuildResult } = await res.json();
+      const uploaded = Array.isArray(data.images) ? data.images : [];
+      setImages((prev) => [
+        ...prev.filter((item) => !uploaded.some((added) => added.id === item.id)),
+        ...uploaded,
+      ].sort(compareImages));
+      const count = data.count || uploaded.length;
+      setNotice(
+        rebuildMessage(
+          data.rebuild,
+          false,
+          `${count} image${count === 1 ? '' : 's'} uploaded.`,
+        ),
+      );
       setUploadForm(EMPTY_UPLOAD);
-      setFile(null);
+      setPendingFiles([]);
       setFileInputKey((key) => key + 1);
     } catch (err: any) {
-      setError(err?.message || 'Could not upload the image.');
+      setError(err?.message || 'Could not upload the images.');
     } finally {
       setSaving(false);
     }
@@ -242,7 +315,7 @@ export function GalleryManager() {
 
   const removeImage = async (image: GalleryImage) => {
     if (!token) return;
-    if (!window.confirm(`Remove "${image.title}" from the website gallery? This also deletes the stored image file.`)) {
+    if (!window.confirm(`Remove "${image.title}" from the website gallery? The website will update after its next rebuild.`)) {
       return;
     }
     setSaving(true);
@@ -361,71 +434,94 @@ export function GalleryManager() {
       )}
 
       <form
-        onSubmit={uploadImage}
+        onSubmit={uploadImages}
         className="bg-card p-6 sm:p-8 rounded-2xl border border-border shadow-card space-y-5"
       >
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h3 className="font-serif text-lg font-bold text-foreground">Add an image</h3>
+            <h3 className="font-serif text-lg font-bold text-foreground">Add images</h3>
             <p className="text-[11px] text-muted-foreground">
-              Choose the file, then describe it for visitors and screen readers.
+              Select up to {MAX_BATCH_FILES} photos at once. Give each one a title and alt text, then upload them together.
             </p>
           </div>
           <button
             type="submit"
-            disabled={saving || !file || !uploadForm.title.trim()}
+            disabled={saving || pendingFiles.length === 0}
             className="inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:opacity-90 disabled:opacity-60"
           >
             <UploadCloud className="w-3.5 h-3.5" />
-            <span>{saving ? 'Uploading...' : 'Upload image'}</span>
+            <span>
+              {saving
+                ? 'Uploading...'
+                : pendingFiles.length > 0
+                  ? `Upload ${pendingFiles.length} image${pendingFiles.length === 1 ? '' : 's'}`
+                  : 'Upload images'}
+            </span>
           </button>
         </div>
 
         <label className="block space-y-1.5">
-          <span className="text-xs font-semibold text-foreground">Image file</span>
+          <span className="text-xs font-semibold text-foreground">Image files</span>
           <input
             key={fileInputKey}
             type="file"
+            multiple
             accept="image/jpeg,image/png,image/webp"
-            onChange={(event) => {
-              const selected = event.target.files?.[0] || null;
-              if (selected && selected.size > MAX_FILE_BYTES) {
-                setError('Images must be 5 MB or smaller.');
-                setFile(null);
-                return;
-              }
-              setError('');
-              setFile(selected);
-            }}
+            onChange={selectFiles}
             className="w-full text-xs text-muted-foreground file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-primary file:text-primary-foreground file:text-xs file:font-semibold"
           />
-          {file && <span className="block text-[11px] text-muted-foreground">Selected: {file.name}</span>}
+          <span className="block text-[11px] text-muted-foreground">
+            {pendingFiles.length > 0
+              ? `${pendingFiles.length} file${pendingFiles.length === 1 ? '' : 's'} selected`
+              : 'JPEG, PNG or WebP only, up to 5 MB each.'}
+          </span>
         </label>
+
+        {pendingFiles.length > 0 && (
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-foreground">Image details</p>
+            {pendingFiles.map((item, index) => (
+              <div
+                key={`${item.name}-${index}`}
+                className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end rounded-xl border border-border p-3"
+              >
+                <label className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-foreground">Title — {item.name}</span>
+                  <input
+                    value={item.title}
+                    onChange={(event) => updatePending(index, 'title', event.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    placeholder="Meditation Garden"
+                    maxLength={120}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-foreground">Alt text</span>
+                  <input
+                    value={item.alt}
+                    onChange={(event) => updatePending(index, 'alt', event.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground"
+                    placeholder="Shaded garden path with benches"
+                    maxLength={200}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => removePending(index)}
+                  disabled={saving}
+                  className="h-9 w-9 flex items-center justify-center rounded-lg border border-danger/30 text-danger hover:bg-danger/5 disabled:opacity-40"
+                  aria-label={`Remove ${item.name}`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-foreground">Title</span>
-            <input
-              value={uploadForm.title}
-              onChange={(event) => setUploadForm({ ...uploadForm, title: event.target.value })}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
-              placeholder="Meditation Garden"
-              maxLength={120}
-              required
-            />
-          </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-foreground">Alt text</span>
-            <input
-              value={uploadForm.alt}
-              onChange={(event) => setUploadForm({ ...uploadForm, alt: event.target.value })}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
-              placeholder="Shaded garden path with benches"
-              maxLength={200}
-            />
-          </label>
-          <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-foreground">Category</span>
+            <span className="text-xs font-semibold text-foreground">Category for all selected images</span>
             <select
               value={uploadForm.category}
               onChange={(event) => setUploadForm({ ...uploadForm, category: event.target.value })}
@@ -437,7 +533,7 @@ export function GalleryManager() {
             </select>
           </label>
           <label className="space-y-1.5">
-            <span className="text-xs font-semibold text-foreground">Sort order</span>
+            <span className="text-xs font-semibold text-foreground">Starting sort order</span>
             <input
               type="number"
               min={0}
@@ -456,7 +552,7 @@ export function GalleryManager() {
             onChange={(event) => setUploadForm({ ...uploadForm, isVisible: event.target.checked })}
             className="rounded border-border"
           />
-          Show this image on the website immediately
+          Show these images on the website immediately
         </label>
       </form>
 
@@ -504,9 +600,6 @@ export function GalleryManager() {
                       {image.isVisible ? 'Visible' : 'Hidden'}
                     </span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground truncate" title={image.src}>
-                    {image.src}
-                  </p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"

@@ -2,6 +2,7 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { GalleryService } from './gallery.service';
 
 const ID = '33333333-3333-4333-8333-333333333333';
+const ID2 = '44444444-4444-4444-8444-444444444444';
 const JPEG_HEADER = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
 
 describe('GalleryService', () => {
@@ -117,6 +118,57 @@ describe('GalleryService', () => {
       }),
     });
     expect(image.title).toBe('Residence');
+  });
+
+  it('uploads several images in one request with sequential sort order', async () => {
+    const row = (id: string, title: string, sortOrder: number) => ({
+      id,
+      public_url: `https://example.supabase.co/gallery/${id}.jpg`,
+      title,
+      alt_text: title === 'Front desk' ? 'Reception view' : '',
+      category: 'Interior',
+      sort_order: sortOrder,
+      is_visible: true,
+      storage_path: `gallery/${id}.jpg`,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    prisma.query
+      .mockResolvedValueOnce({ rows: [{ id: ID }] })
+      .mockResolvedValueOnce({ rows: [{ id: ID2 }] })
+      .mockResolvedValueOnce({ rows: [row(ID, 'Front desk', 5), row(ID2, 'Lounge', 6)] });
+
+    const images = await service.createImages(
+      [
+        { buffer: JPEG_HEADER, mimetype: 'image/jpeg', originalname: 'front.jpg' },
+        { buffer: JPEG_HEADER, mimetype: 'image/jpeg', originalname: 'lounge.jpg' },
+      ],
+      {
+        title: ['<b>Front desk</b>', 'Lounge'],
+        alt: ['Reception view', ''],
+        category: 'Interior',
+        sortOrder: 5,
+        isVisible: 'true',
+      } as any,
+      { actor: { id: 'actor-1', role: 'SUPER_ADMIN' } },
+    );
+
+    expect(storage.upload).toHaveBeenCalledTimes(2);
+    expect(prisma.query.mock.calls[0][1]).toEqual(
+      expect.arrayContaining(['Front desk', 'Reception view', 'Interior', 5, true, 'actor-1']),
+    );
+    expect(prisma.query.mock.calls[1][1]).toEqual(
+      expect.arrayContaining(['Lounge', '', 'Interior', 6, true, 'actor-1']),
+    );
+    expect(prisma.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'UPLOAD_GALLERY_IMAGES',
+        resource: 'WEBSITE_GALLERY',
+        userId: 'actor-1',
+      }),
+    });
+    expect(images.map((image: any) => image.title)).toEqual(['Front desk', 'Lounge']);
   });
 
   it('removes the database row and the stored object on delete', async () => {

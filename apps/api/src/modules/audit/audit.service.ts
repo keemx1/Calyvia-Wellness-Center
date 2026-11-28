@@ -40,6 +40,7 @@ const ACTION_LABELS: Record<string, string> = {
   PUBLISH_CMS_POST: 'Published website post',
   UNPUBLISH_CMS_POST: 'Unpublished website post',
   UPLOAD_GALLERY_IMAGE: 'Uploaded gallery image',
+  UPLOAD_GALLERY_IMAGES: 'Uploaded gallery images',
   UPDATE_GALLERY_IMAGE: 'Updated gallery image',
   DELETE_GALLERY_IMAGE: 'Removed gallery image',
   REORDER_GALLERY_IMAGES: 'Reordered gallery images',
@@ -63,7 +64,7 @@ function describeAction(action: string, resource?: string | null): string {
 
 function severityFor(action: string): 'success' | 'attention' | 'info' {
   if (/FAILED|REJECTED|REVOKE|ERROR|DELETE|REMOVE/i.test(action)) return 'attention';
-  if (/SUCCESS|APPROVED|CREATE|UPDATE|RESET|PUBLISH|RECORD|PROCESS/i.test(action)) return 'success';
+  if (/SUCCESS|APPROVED|CREATE|UPDATE|UPLOAD|RESET|PUBLISH|RECORD|PROCESS/i.test(action)) return 'success';
   return 'info';
 }
 

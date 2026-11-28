@@ -12,10 +12,11 @@ import {
   Post,
   Req,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiConsumes,
@@ -26,6 +27,7 @@ import { UserRole } from '@calyvia/shared';
 import { GalleryService, UploadedImage } from './gallery.service';
 import { NetlifyPublishService } from '../cms/netlify-publish.service';
 import {
+  BatchGalleryImageDto,
   CreateGalleryImageDto,
   ReorderGalleryImagesDto,
   UpdateGalleryImageDto,
@@ -36,6 +38,19 @@ import { Roles } from '../../common/decorators/roles.decorator';
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BATCH_FILES = 12;
+
+function galleryFileFilter(
+  _req: unknown,
+  file: { mimetype?: string },
+  callback: (error: Error | null, accept: boolean) => void,
+) {
+  if (!ALLOWED_MIME_TYPES.has(String(file.mimetype || '').toLowerCase())) {
+    callback(new BadRequestException('Only JPEG, PNG and WebP images are accepted.'), false);
+    return;
+  }
+  callback(null, true);
+}
 
 @ApiTags('28b. Website Gallery (SUPER_ADMIN)')
 @Controller('cms/gallery')
@@ -77,13 +92,7 @@ export class GalleryController {
   @UseInterceptors(
     FileInterceptor('file', {
       limits: { fileSize: MAX_FILE_BYTES, files: 1 },
-      fileFilter: (_req, file, callback) => {
-        if (!ALLOWED_MIME_TYPES.has(String(file.mimetype || '').toLowerCase())) {
-          callback(new BadRequestException('Only JPEG, PNG and WebP images are accepted.'), false);
-          return;
-        }
-        callback(null, true);
-      },
+      fileFilter: galleryFileFilter,
     }),
   )
   @ApiConsumes('multipart/form-data')
@@ -103,6 +112,34 @@ export class GalleryController {
     );
     const rebuild = await this.publisher.trigger(`gallery-image-uploaded:${image.id}`);
     return { ...image, rebuild };
+  }
+
+  @Post('batch')
+  @Roles(UserRole.SUPER_ADMIN)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @UseInterceptors(
+    FilesInterceptor('files', MAX_BATCH_FILES, {
+      limits: { fileSize: MAX_FILE_BYTES, files: MAX_BATCH_FILES },
+      fileFilter: galleryFileFilter,
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Upload multiple gallery images in one request and rebuild' })
+  async uploadImages(
+    @UploadedFiles() files: UploadedImage[],
+    @Body() dto: BatchGalleryImageDto,
+    @Req() req: any,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    const images = await this.galleryService.createImages(
+      files,
+      dto,
+      this.context(req, ip, userAgent),
+    );
+    const rebuild = await this.publisher.trigger(`gallery-images-uploaded:${images.length}`);
+    return { images, count: images.length, rebuild };
   }
 
   @Patch(':id')

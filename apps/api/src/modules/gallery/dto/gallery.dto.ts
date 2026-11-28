@@ -79,3 +79,29 @@ export class ReorderGalleryImagesDto {
   @Allow()
   ids!: string[];
 }
+
+/** Repeated multipart fields arrive as arrays; a single value arrives as a string. */
+export class BatchGalleryImageDto {
+  @IsOptional()
+  @Allow()
+  title?: string | string[];
+
+  @IsOptional()
+  @Allow()
+  alt?: string | string[];
+
+  @IsOptional()
+  @IsIn(GALLERY_CATEGORIES as unknown as string[])
+  category?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  sortOrder?: number;
+
+  @IsOptional()
+  @Allow()
+  isVisible?: boolean | string;
+}
