@@ -79,6 +79,7 @@ import { AutomationView } from '../components/AutomationView';
 import { BillingView } from '../components/BillingView';
 import { PatientDashboardView } from '../components/PatientDashboardView';
 import { CmsManager } from '../components/CmsManager';
+import { GalleryManager } from '../components/GalleryManager';
 import { AuditTrailView } from '../components/AuditTrailView';
 import { BottomNav } from '../components/BottomNav';
 
@@ -111,6 +112,7 @@ const MODULE_TITLES: Record<string, string> = {
   integrations: 'Integrations & Webhooks',
   automation: 'Workflow Automation',
   cms: 'Website Content',
+  gallery: 'Website Gallery',
 };
 
 export default function AdminDashboardPage() {
@@ -3064,6 +3066,7 @@ export default function AdminDashboardPage() {
 
           {/* Module: Public website content */}
           {activeModule === 'cms' && <CmsManager />}
+          {activeModule === 'gallery' && <GalleryManager />}
 
           {/* Fallback for completely unrecognized modules */}
           {!MODULE_TITLES[activeModule] && (

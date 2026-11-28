@@ -48,6 +48,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SystemAdminModule } from './modules/system-admin/system-admin.module';
 import { CmsModule } from './modules/cms/cms.module';
+import { GalleryModule } from './modules/gallery/gallery.module';
 import * as path from 'path';
 
 @Module({
@@ -105,6 +106,7 @@ import * as path from 'path';
     ReportsModule,
     SystemAdminModule,
     CmsModule,
+    GalleryModule,
   ],
   controllers: [AppController],
   providers: [

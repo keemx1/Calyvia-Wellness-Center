@@ -66,3 +66,41 @@ No deployment configuration file was added or changed. The site continues to use
 - [ ] Publish it → Netlify build starts → `/careers/<slug>` (or `/vlogs/<slug>`, `/news/<slug>`) renders live.
 - [ ] Unpublish → the route shows "Content not found" after the next rebuild, and the sitemap entry is removed.
 - [ ] A Vlog post with a YouTube/Vimeo link renders an iframe with a privacy-friendly host; an invalid link is rejected on save.
+
+## Owner-managed gallery images
+
+The `/gallery` page is also CMS-backed. Only `SUPER_ADMIN` can upload, edit, reorder, hide or remove images.
+
+| Layer | Files |
+| :--- | :--- |
+| Database | `supabase/sql/13_website_gallery.sql` — `website_gallery_images`, anon-safe `published_website_gallery_images` view, `website-gallery` storage bucket |
+| API | `apps/api/src/modules/gallery/` — upload/list/edit/reorder/delete endpoints, magic-byte validation, audit logs |
+| Admin UI | `apps/admin/src/components/GalleryManager.tsx`, nav submodule in `Sidebar.tsx`, view in `app/page.tsx` |
+| Website | `scripts/generate-gallery-content.mjs`, `src/data/gallery.ts`, `src/data/gallery-generated.*`, `GalleryGrid.tsx` |
+
+One-time setup:
+
+1. Apply `supabase/sql/13_website_gallery.sql` in the Supabase SQL editor. It is idempotent.
+   ```sql
+   SELECT count(*) AS visible_gallery_images FROM public.published_website_gallery_images;
+   SELECT id, public, file_size_limit FROM storage.buckets WHERE id = 'website-gallery';
+   ```
+2. Use the same `NETLIFY_CMS_BUILD_HOOK_URL` secret described above. Gallery changes trigger the same build hook.
+3. Push `keemx1/calyvia-website` with the gallery prebuild script. No new Netlify configuration is required.
+
+How it works:
+
+- The owner opens **Administration → Website Content → Gallery Images** in the portal.
+- Uploads accept JPEG/PNG/WebP up to 5 MB. The API checks the file signature, strips markup from text, and stores the object in Supabase Storage.
+- The website's `prebuild` fetches `GET /api/v1/cms/gallery/published` (public, no token) and writes `src/data/gallery-generated.ts` + `.json`.
+- If the API cannot be reached, `src/data/gallery.ts` falls back to the original bundled photos. If the API responds successfully with an empty list, the gallery is intentionally empty — this is how the owner removes the last image.
+- Every change records an audit event (`UPLOAD_GALLERY_IMAGE`, `UPDATE_GALLERY_IMAGE`, `DELETE_GALLERY_IMAGE`, `REORDER_GALLERY_IMAGES`) and starts a Netlify rebuild.
+
+Gallery checklist:
+
+- [ ] Migration applied; visible-image count query succeeds.
+- [ ] Non-`SUPER_ADMIN` roles cannot see the Gallery Images submodule or call the gallery write endpoints.
+- [ ] Unauthenticated `GET /cms/gallery` returns 401; unauthenticated `GET /cms/gallery/published` returns the visible images only.
+- [ ] Upload a JPEG → audit trail shows the named owner and `Uploaded gallery image · Website gallery` after redeploy.
+- [ ] Remove the image → stored object is deleted and the site updates after the rebuild.
+- [ ] Hide an image → it disappears from `/cms/gallery/published` after the rebuild.

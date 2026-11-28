@@ -277,7 +277,7 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'clinical', 'detox', 'counselling', 'appointments', 'pharmacy', 'rooms',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
     'discharge', 'aftercare', 'communication', 'feedback',
-    'security', 'system_admin', 'integrations', 'automation', 'cms'
+    'security', 'system_admin', 'integrations', 'automation', 'cms', 'gallery'
   ],
   [UserRole.FACILITY_ADMIN]: [
     'dashboard', 'reports', 'patients', 'crm', 'family', 'referrals', 'documents',

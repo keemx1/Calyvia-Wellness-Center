@@ -191,6 +191,10 @@ export const NAVIGATION_STRUCTURE: NavigationSection[] = [
         id: 'cms',
         name: 'Website Content',
         icon: Globe,
+        submodules: [
+          { id: 'cms', name: 'Posts & Announcements' },
+          { id: 'gallery', name: 'Gallery Images' },
+        ],
       },
     ],
   },
