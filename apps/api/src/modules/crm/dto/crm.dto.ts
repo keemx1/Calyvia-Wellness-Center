@@ -1,6 +1,8 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString } from 'class-validator';
+import { IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AdmissionType, ProgramType } from '@calyvia/shared';
+import { AdmissionIntakeFormDto } from '../../intake/dto/intake-form.dto';
 
 export class CreateLeadDto {
   @ApiProperty({ example: 'John Kamau' })
@@ -96,4 +98,14 @@ export class CreateAdmissionDto {
   @IsDateString()
   @IsOptional()
   admissionDate?: string;
+
+  @ApiPropertyOptional({
+    type: AdmissionIntakeFormDto,
+    description:
+      'Completed admission and client intake form. Saved as a PDF after the admission succeeds.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdmissionIntakeFormDto)
+  intakeForm?: AdmissionIntakeFormDto;
 }

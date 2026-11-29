@@ -14,6 +14,7 @@ import { PrismaService } from './database/prisma.service';
 
 // Intake & Relationships
 import { PatientsModule } from './modules/patients/patients.module';
+import { IntakeModule } from './modules/intake/intake.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { FamilyModule } from './modules/family/family.module';
 import { ReferralsModule } from './modules/referrals/referrals.module';
@@ -72,6 +73,7 @@ import * as path from 'path';
 
     // Phase 1
     PatientsModule,
+    IntakeModule,
     CrmModule,
     FamilyModule,
     ReferralsModule,

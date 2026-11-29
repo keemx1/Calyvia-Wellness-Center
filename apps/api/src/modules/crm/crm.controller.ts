@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { CrmService } from './crm.service';
+import { IntakeService } from '../intake/intake.service';
 import { CreateLeadDto, UpdateLeadStatusDto, CreateAdmissionDto } from './dto/crm.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -14,7 +15,10 @@ import { UserRole } from '@calyvia/shared';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class CrmController {
-  constructor(private readonly crmService: CrmService) {}
+  constructor(
+    private readonly crmService: CrmService,
+    private readonly intakeService: IntakeService,
+  ) {}
 
   @Post('leads')
   @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.ADMISSIONS_FRONT_DESK)
@@ -47,7 +51,29 @@ export class CrmController {
     @Body() dto: CreateAdmissionDto,
     @CurrentUser('id') userId: string,
   ) {
-    return this.crmService.processAdmission(dto, userId);
+    const admission = await this.crmService.processAdmission(dto, userId);
+    if (!dto.intakeForm) return admission;
+
+    try {
+      const intakeForm = await this.intakeService.create(
+        {
+          patientId: dto.patientId,
+          admissionId: admission?.id,
+          intakeForm: dto.intakeForm,
+        },
+        { admission, userId },
+      );
+      return { ...admission, intakeForm };
+    } catch (error: any) {
+      // The admission itself has already been committed; report the PDF failure
+      // without pretending the admission failed, so staff can retry if needed.
+      console.warn('Admission intake PDF could not be saved:', error?.message || error);
+      return {
+        ...admission,
+        intakeForm: null,
+        intakeFormError: error?.message || 'Intake PDF could not be saved.',
+      };
+    }
   }
 
   @Get('admissions')

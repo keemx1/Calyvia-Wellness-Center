@@ -82,6 +82,7 @@ import { CmsManager } from '../components/CmsManager';
 import { GalleryManager } from '../components/GalleryManager';
 import { AuditTrailView } from '../components/AuditTrailView';
 import { BottomNav } from '../components/BottomNav';
+import { AdmissionIntakeForm, emptyIntakeForm } from '../components/AdmissionIntakeForm';
 
 const MODULE_TITLES: Record<string, string> = {
   dashboard: 'Management Dashboard',
@@ -562,6 +563,7 @@ export default function AdminDashboardPage() {
     programType: 'REHAB_30_DAYS',
     primaryDiagnosis: '',
     referringDoctor: '',
+    intakeForm: { ...emptyIntakeForm },
   };
   const [admissionForm, setAdmissionForm] = useState(emptyAdmissionForm);
 
@@ -1100,9 +1102,16 @@ export default function AdminDashboardPage() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.message || `Admission failed (${res.status}).`);
       }
+      const saved = await res.json().catch(() => ({}));
       setActiveModal(null);
-      setAdmissionForm(emptyAdmissionForm);
-      alert('Patient admitted successfully.');
+      setAdmissionForm({ ...emptyAdmissionForm, intakeForm: { ...emptyIntakeForm } });
+      if (saved.intakeFormError) {
+        alert(
+          `Patient admitted, but the intake form PDF could not be saved: ${saved.intakeFormError}`,
+        );
+      } else {
+        alert('Patient admitted successfully. Intake form PDF saved to the patient dashboard.');
+      }
       fetchPatients();
       fetchDashboardMetrics();
       setActiveModule('rooms');
@@ -3419,9 +3428,14 @@ export default function AdminDashboardPage() {
       {/* Modal: Process Formal Admission */}
       {activeModal === 'admit_patient' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-border sticky top-0 bg-surface z-10">
-              <h3 className="font-serif text-lg font-bold text-foreground">Process Patient Admission</h3>
+              <div>
+                <h3 className="font-serif text-lg font-bold text-foreground">Process Patient Admission</h3>
+                <p className="text-[11px] text-muted-foreground">
+                  Complete the admission and client intake form. The saved PDF appears on the patient dashboard.
+                </p>
+              </div>
               <button onClick={() => setActiveModal(null)} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated">
                 <X className="w-5 h-5" />
               </button>
@@ -3432,7 +3446,23 @@ export default function AdminDashboardPage() {
                 <select
                   required
                   value={admissionForm.patientId}
-                  onChange={(e) => setAdmissionForm({ ...admissionForm, patientId: e.target.value })}
+                  onChange={(e) => {
+                    const patientId = e.target.value;
+                    const selected = patients.find((p: any) => p.id === patientId);
+                    setAdmissionForm((current) => ({
+                      ...current,
+                      patientId,
+                      intakeForm: {
+                        ...current.intakeForm,
+                        firstName: selected?.firstName || selected?.first_name || '',
+                        lastName: selected?.lastName || selected?.last_name || '',
+                        clientSurname: selected?.lastName || selected?.last_name || '',
+                        cellPhone: selected?.phone || '',
+                        email: selected?.email || '',
+                        currentResidence: selected?.address || selected?.residentialAddress || '',
+                      },
+                    }));
+                  }}
                   className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
                 >
                   <option value="">Select a patient</option>
@@ -3461,7 +3491,20 @@ export default function AdminDashboardPage() {
                   <label className="block text-foreground font-semibold mb-1">Program</label>
                   <select
                     value={admissionForm.programType}
-                    onChange={(e) => setAdmissionForm({ ...admissionForm, programType: e.target.value })}
+                    onChange={(e) => {
+                      const programType = e.target.value;
+                      setAdmissionForm((current) => ({
+                        ...current,
+                        programType,
+                        intakeForm: {
+                          ...current.intakeForm,
+                          programMode:
+                            programType === 'OUTPATIENT' || programType === 'AFTERCARE_ONLY'
+                              ? 'OUTPATIENT'
+                              : 'INPATIENT',
+                        },
+                      }));
+                    }}
                     className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
                   >
                     <option value="DETOX_ONLY">Detox only</option>
@@ -3488,6 +3531,17 @@ export default function AdminDashboardPage() {
                   value={admissionForm.referringDoctor}
                   onChange={(e) => setAdmissionForm({ ...admissionForm, referringDoctor: e.target.value })}
                   className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
+                />
+              </div>
+              <div className="pt-2 border-t border-border">
+                <AdmissionIntakeForm
+                  value={admissionForm.intakeForm}
+                  onChange={(patch) =>
+                    setAdmissionForm((current) => ({
+                      ...current,
+                      intakeForm: { ...current.intakeForm, ...patch },
+                    }))
+                  }
                 />
               </div>
               <div className="pt-2 flex justify-end space-x-2">

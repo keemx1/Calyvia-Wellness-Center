@@ -1,3 +1,4 @@
+import { PDFDocument } from 'pdf-lib';
 import { InvoicePdfService } from './invoice-pdf.service';
 
 describe('InvoicePdfService', () => {
@@ -29,6 +30,11 @@ describe('InvoicePdfService', () => {
     expect(header).toBe('%PDF-');
     expect(result.bytes.byteLength).toBeGreaterThan(1000);
     expect(result.fileName).toBe('Calyvia-INV-2026-0042.pdf');
+
+    const pdf = await PDFDocument.load(result.bytes);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(612, 0);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(792, 0);
   });
 
   it('falls back to a plain page when the letterhead asset is absent', async () => {

@@ -34,7 +34,7 @@ interface PatientDashboardViewProps {
   onDelete?: (id: string, name: string) => Promise<boolean>;
 }
 
-type Tab = 'overview' | 'billing' | 'medication' | 'photos';
+type Tab = 'overview' | 'billing' | 'medication' | 'photos' | 'intake';
 
 const pick = (source: any, ...keys: string[]): any => {
   for (const key of keys) {
@@ -80,6 +80,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   const [invoices, setInvoices] = useState<any[]>([]);
   const [medications, setMedications] = useState<any[]>([]);
   const [photos, setPhotos] = useState<any[]>([]);
+  const [intakeForms, setIntakeForms] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
@@ -118,17 +119,19 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     if (!token) return;
     setLoading(true);
     try {
-      const [patientData, invoiceData, medicationData, photoData] = await Promise.allSettled([
+      const [patientData, invoiceData, medicationData, photoData, intakeData] = await Promise.allSettled([
         request(`/patients/${patientId}`),
         request(`/billing/invoices?patientId=${encodeURIComponent(patientId)}`),
         request(`/pharmacy/patient/${encodeURIComponent(patientId)}/medications`),
         request(`/patients/${patientId}/photos`),
+        request(`/patients/${patientId}/intake-forms`),
       ]);
       if (patientData.status === 'fulfilled') setPatient(patientData.value);
       else setNotice({ type: 'error', text: `Patient details: ${patientData.reason?.message || 'unavailable'}` });
       setInvoices(invoiceData.status === 'fulfilled' && Array.isArray(invoiceData.value) ? invoiceData.value : []);
       setMedications(medicationData.status === 'fulfilled' && Array.isArray(medicationData.value) ? medicationData.value : []);
       setPhotos(photoData.status === 'fulfilled' && Array.isArray(photoData.value) ? photoData.value : []);
+      setIntakeForms(intakeData.status === 'fulfilled' && Array.isArray(intakeData.value) ? intakeData.value : []);
     } finally {
       setLoading(false);
     }
@@ -212,6 +215,24 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
       URL.revokeObjectURL(url);
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Could not download the invoice PDF.' });
+    }
+  };
+
+  const downloadIntakeForm = async (form: any) => {
+    const id = pick(form, 'id');
+    if (!id) return;
+    try {
+      const res = await fetch(`${apiUrl}/intake-forms/${id}/pdf`, { headers });
+      if (!res.ok) throw new Error(`PDF download failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = pick(form, 'fileName') || 'Calyvia-Admission-Intake.pdf';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Could not download the intake form PDF.' });
     }
   };
 
@@ -304,6 +325,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     { id: 'billing', label: 'Billing', icon: <FileText className="w-3.5 h-3.5" />, count: invoices.length },
     { id: 'medication', label: 'Medication', icon: <Pill className="w-3.5 h-3.5" />, count: medications.length },
     { id: 'photos', label: 'Photos', icon: <Camera className="w-3.5 h-3.5" />, count: photos.length },
+    { id: 'intake', label: 'Intake Forms', icon: <FileText className="w-3.5 h-3.5" />, count: intakeForms.length },
   ];
 
   const Detail = ({ icon, label, value }: { icon: React.ReactNode; label: string; value: any }) => (
@@ -777,6 +799,62 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'intake' && (
+            <div className="bg-card border border-border rounded-2xl shadow-card overflow-hidden">
+              <div className="p-5 border-b border-border flex items-center justify-between">
+                <div>
+                  <h3 className="font-serif text-base font-bold text-foreground">Admission Intake Forms</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Completed forms are saved as PDFs when a patient is admitted.
+                  </p>
+                </div>
+                <span className="text-[11px] text-muted-foreground">{intakeForms.length} form(s)</span>
+              </div>
+              {intakeForms.length === 0 ? (
+                <p className="p-10 text-center text-xs text-muted-foreground">
+                  No admission intake forms saved for this patient yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-surface-elevated text-muted-foreground uppercase text-[10px] tracking-wider font-semibold border-b border-border">
+                      <tr>
+                        <th className="px-4 py-3">Admission</th>
+                        <th className="px-4 py-3">Saved</th>
+                        <th className="px-4 py-3">File</th>
+                        <th className="px-4 py-3 text-right">Download</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {intakeForms.map((form) => (
+                        <tr key={pick(form, 'id')} className="hover:bg-surface-subtle">
+                          <td className="px-4 py-3 font-semibold text-foreground">
+                            {pick(form, 'admissionNumber') || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {formatDate(pick(form, 'createdAt', 'created_at'))}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground truncate max-w-[260px]" title={pick(form, 'fileName') || ''}>
+                            {pick(form, 'fileName') || 'Intake form PDF'}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              onClick={() => downloadIntakeForm(form)}
+                              className="p-2 rounded-lg border border-border text-muted-foreground hover:text-primary hover:border-primary/40"
+                              title="Download intake form PDF"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

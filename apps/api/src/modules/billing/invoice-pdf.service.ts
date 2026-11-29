@@ -16,9 +16,10 @@ const WHITE = rgb(1, 1, 1);
 /**
  * Builds a professional PDF invoice on top of Calyvia's branded letterhead.
  *
- * The letterhead is a one-page US Letter PDF (logo + contact strip at the top).
- * We load it as the base document and draw the invoice below that strip, so
- * every PDF looks like it was typed on the clinic's stationery.
+ * The letterhead is a one-page branded PDF (logo + contact strip at the top).
+ * Newer artwork may be A4, so it is normalized onto a US Letter canvas before
+ * the invoice is drawn. This keeps the invoice layout aligned below the strip
+ * and every PDF looks like it was typed on the clinic's stationery.
  */
 @Injectable()
 export class InvoicePdfService {
@@ -114,8 +115,26 @@ export class InvoicePdfService {
     patient?: any | null;
   }): Promise<{ bytes: Uint8Array; fileName: string }> {
     const letterhead = this.letterheadBytes();
-    const doc = letterhead ? await PDFDocument.load(letterhead) : await PDFDocument.create();
-    const page = letterhead ? doc.getPage(0) : doc.addPage([612, 792]);
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([612, 792]);
+
+    if (letterhead) {
+      // Preserve aspect ratio: an A4 letterhead is centred on the Letter page
+      // so its contact strip lands where the fixed invoice layout expects it.
+      const source = await PDFDocument.load(letterhead);
+      const sourcePage = source.getPage(0);
+      const scale = Math.min(612 / sourcePage.getWidth(), 792 / sourcePage.getHeight());
+      const width = sourcePage.getWidth() * scale;
+      const height = sourcePage.getHeight() * scale;
+      const embedded = await doc.embedPage(sourcePage);
+      page.drawPage(embedded, {
+        x: (612 - width) / 2,
+        y: (792 - height) / 2,
+        width,
+        height,
+      });
+    }
+
     const regular = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
 

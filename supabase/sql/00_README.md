@@ -24,6 +24,11 @@ The Calyvia HMIS/EMR database is structured into sequential, idempotent SQL scri
 | **08** | [`08_seed_synthetic_data.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/08_seed_synthetic_data.sql) | **Optional Test Seed Record Dataset** | **DEV/STAGING ONLY**. Synthetic Kenyan test records (Zero real patient PII). |
 | **09** | [`09_verify.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/09_verify.sql) | System Sanity & Verification | Catalog-based dynamic diagnostics; never fails on empty or missing tables. |
 | **10** | [`10_employee_approval_workflow.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/10_employee_approval_workflow.sql) | Incremental Migration | Reconciles approval columns on pre-existing users installations. |
+| **11** | [`11_admin_staff_management.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/11_admin_staff_management.sql) | Incremental Migration | Staff administration helpers and permissions. |
+| **12** | [`12_cms_public_content.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/12_cms_public_content.sql) | Website CMS Tables | Public website posts and structured content blocks. |
+| **13** | [`13_website_gallery.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/13_website_gallery.sql) | Website Gallery | Owner-managed gallery metadata and public read view. |
+| **14** | [`14_website_gallery_seed_existing.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/14_website_gallery_seed_existing.sql) | Gallery Seed | Restores the clinic's original gallery images and ordering. |
+| **15** | [`15_admission_intake_forms.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/15_admission_intake_forms.sql) | Admission Intake Forms | Private storage rows for completed intake forms and PDF paths. |
 | **99** | [`99_reset_dev_only.sql`](file:///c:/xampp/htdocs/Calyvia/supabase/sql/99_reset_dev_only.sql) | Clean Teardown & Reset | **NON-PRODUCTION ONLY**. Drops tables in reverse DAG order with prod guard. |
 
 ---

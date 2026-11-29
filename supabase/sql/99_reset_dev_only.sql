@@ -47,6 +47,7 @@ DROP TABLE IF EXISTS public.clinical_notes CASCADE;
 DROP TABLE IF EXISTS public.bed_allocations CASCADE;
 DROP TABLE IF EXISTS public.beds CASCADE;
 DROP TABLE IF EXISTS public.rooms CASCADE;
+DROP TABLE IF EXISTS public.admission_intake_forms CASCADE;
 DROP TABLE IF EXISTS public.admissions CASCADE;
 DROP TABLE IF EXISTS public.leads CASCADE;
 DROP TABLE IF EXISTS public.referral_partners CASCADE;
