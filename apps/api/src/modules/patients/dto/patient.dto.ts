@@ -1,6 +1,16 @@
-import { IsString, IsNotEmpty, IsOptional, IsEnum, IsDateString, IsEmail } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsOptional,
+  IsEnum,
+  IsDateString,
+  IsEmail,
+  ValidateNested,
+} from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Gender, PatientStatus } from '@calyvia/shared';
+import { AdmissionIntakeFormDto } from '../../intake/dto/intake-form.dto';
 
 export class CreatePatientDto {
   @ApiProperty({ example: 'James' })
@@ -85,6 +95,16 @@ export class CreatePatientDto {
   @IsEmail()
   @IsOptional()
   guardianEmail?: string;
+
+  @ApiPropertyOptional({
+    type: AdmissionIntakeFormDto,
+    description:
+      'Completed admission and client intake form. Saved as a PDF after the patient is registered.',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AdmissionIntakeFormDto)
+  intakeForm?: AdmissionIntakeFormDto;
 }
 
 /** Base64 JSON upload so private Supabase storage stays server-side only. */

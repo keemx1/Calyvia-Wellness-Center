@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
   AlertTriangle,
   CalendarDays,
@@ -21,6 +22,13 @@ import {
   UsersRound,
   X,
 } from 'lucide-react';
+import {
+  packageItems,
+  packageTotal,
+  programmeServices,
+  type ProgrammeMode,
+  type ProgrammePackage,
+} from './ProgrammeCatalogue';
 
 interface PatientDashboardViewProps {
   token: string | null;
@@ -34,7 +42,7 @@ interface PatientDashboardViewProps {
   onDelete?: (id: string, name: string) => Promise<boolean>;
 }
 
-type Tab = 'overview' | 'billing' | 'medication' | 'photos' | 'intake';
+type Tab = 'overview' | 'billing' | 'programmes' | 'medication' | 'photos' | 'intake';
 
 const pick = (source: any, ...keys: string[]): any => {
   for (const key of keys) {
@@ -81,10 +89,14 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   const [medications, setMedications] = useState<any[]>([]);
   const [photos, setPhotos] = useState<any[]>([]);
   const [intakeForms, setIntakeForms] = useState<any[]>([]);
+  const [admissions, setAdmissions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
+  const [programmeMode, setProgrammeMode] = useState<ProgrammeMode>('OUTPATIENT');
+  const [programmeServiceId, setProgrammeServiceId] = useState(programmeServices[0]?.id || '');
+  const [programmeBusyId, setProgrammeBusyId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [invoiceForm, setInvoiceForm] = useState({
     description: '',
@@ -119,19 +131,22 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     if (!token) return;
     setLoading(true);
     try {
-      const [patientData, invoiceData, medicationData, photoData, intakeData] = await Promise.allSettled([
-        request(`/patients/${patientId}`),
-        request(`/billing/invoices?patientId=${encodeURIComponent(patientId)}`),
-        request(`/pharmacy/patient/${encodeURIComponent(patientId)}/medications`),
-        request(`/patients/${patientId}/photos`),
-        request(`/patients/${patientId}/intake-forms`),
-      ]);
+      const [patientData, invoiceData, medicationData, photoData, intakeData, admissionData] =
+        await Promise.allSettled([
+          request(`/patients/${patientId}`),
+          request(`/billing/invoices?patientId=${encodeURIComponent(patientId)}`),
+          request(`/pharmacy/patient/${encodeURIComponent(patientId)}/medications`),
+          request(`/patients/${patientId}/photos`),
+          request(`/patients/${patientId}/intake-forms`),
+          request('/crm/admissions'),
+        ]);
       if (patientData.status === 'fulfilled') setPatient(patientData.value);
       else setNotice({ type: 'error', text: `Patient details: ${patientData.reason?.message || 'unavailable'}` });
       setInvoices(invoiceData.status === 'fulfilled' && Array.isArray(invoiceData.value) ? invoiceData.value : []);
       setMedications(medicationData.status === 'fulfilled' && Array.isArray(medicationData.value) ? medicationData.value : []);
       setPhotos(photoData.status === 'fulfilled' && Array.isArray(photoData.value) ? photoData.value : []);
       setIntakeForms(intakeData.status === 'fulfilled' && Array.isArray(intakeData.value) ? intakeData.value : []);
+      setAdmissions(admissionData.status === 'fulfilled' && Array.isArray(admissionData.value) ? admissionData.value : []);
     } finally {
       setLoading(false);
     }
@@ -301,6 +316,68 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     }
   };
 
+  const handleCreateProgrammeInvoice = async (serviceName: string, pkg: ProgrammePackage) => {
+    const items = packageItems(pkg, programmeMode);
+    if (!items.length) {
+      setNotice({
+        type: 'error',
+        text: 'Charges for this package and mode have not been added yet. Use the Billing tab for a manual invoice.',
+      });
+      return;
+    }
+    if (!canCreateInvoice) {
+      setNotice({ type: 'error', text: 'Your role cannot create invoices.' });
+      return;
+    }
+
+    const patientName =
+      [pick(patient, 'firstName', 'first_name'), pick(patient, 'lastName', 'last_name')]
+        .filter(Boolean)
+        .join(' ')
+        .trim() || 'Patient chart';
+    const activeAdmission = admissions.find(
+      (admission) =>
+        String(pick(admission, 'patientId', 'patient_id') || '') === patientId &&
+        (pick(admission, 'isActive', 'is_active') === true ||
+          pick(admission, 'isActive', 'is_active') === 'true'),
+    );
+
+    setProgrammeBusyId(pkg.id);
+    setNotice(null);
+    try {
+      const created = await request('/billing/invoices', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientId,
+          admissionId: activeAdmission ? pick(activeAdmission, 'id') : undefined,
+          billToName: patientName,
+          billToPhone:
+            String(pick(guardian, 'phone') || pick(patient, 'phone') || '').trim() || undefined,
+          whatsappNumber:
+            String(
+              pick(guardian, 'alternativePhone', 'alternative_phone') || pick(guardian, 'phone') || '',
+            ).trim() || undefined,
+          items,
+          notes: `Programme: ${serviceName} | Package: ${pkg.name} | Mode: ${programmeMode}`,
+        }),
+      } as RequestInit);
+      setNotice({
+        type: 'success',
+        text: `Invoice ${pick(created, 'invoiceNumber', 'invoice_number') || 'created'} for ${pkg.name} is now in the patient billing tab and the billing section.`,
+      });
+      await load();
+      onInvoiceCreated?.();
+    } catch (err: any) {
+      setNotice({
+        type: 'error',
+        text: err?.message || 'Could not create the programme invoice.',
+      });
+    } finally {
+      setProgrammeBusyId(null);
+    }
+  };
+
   const name = [pick(patient, 'firstName', 'first_name'), pick(patient, 'lastName', 'last_name')]
     .filter(Boolean)
     .join(' ')
@@ -323,10 +400,14 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   const tabs: Array<{ id: Tab; label: string; icon: React.ReactNode; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: <UserRound className="w-3.5 h-3.5" /> },
     { id: 'billing', label: 'Billing', icon: <FileText className="w-3.5 h-3.5" />, count: invoices.length },
+    { id: 'programmes', label: 'Programmes', icon: <Activity className="w-3.5 h-3.5" /> },
     { id: 'medication', label: 'Medication', icon: <Pill className="w-3.5 h-3.5" />, count: medications.length },
     { id: 'photos', label: 'Photos', icon: <Camera className="w-3.5 h-3.5" />, count: photos.length },
     { id: 'intake', label: 'Intake Forms', icon: <FileText className="w-3.5 h-3.5" />, count: intakeForms.length },
   ];
+
+  const selectedProgrammeService =
+    programmeServices.find((service) => service.id === programmeServiceId) || programmeServices[0];
 
   const Detail = ({ icon, label, value }: { icon: React.ReactNode; label: string; value: any }) => (
     <div className="flex items-start gap-2.5">
@@ -699,6 +780,154 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                   </table>
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === 'programmes' && (
+            <div className="space-y-5">
+              <div className="bg-card border border-border rounded-2xl shadow-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-serif text-base font-bold text-foreground">
+                      Programmes &amp; Services
+                    </h3>
+                    <p className="text-[11px] text-muted-foreground mt-1">
+                      Select a service and package. Creating a package invoice adds it to this patient’s
+                      Billing tab and to the system Billing section immediately.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-xl border border-border p-1 bg-surface-subtle">
+                    {(['INPATIENT', 'OUTPATIENT'] as ProgrammeMode[]).map((mode) => (
+                      <button
+                        key={mode}
+                        onClick={() => setProgrammeMode(mode)}
+                        disabled={!selectedProgrammeService.modes.includes(mode)}
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-bold tracking-wide transition-all disabled:opacity-30 ${
+                          programmeMode === mode
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {mode.replace('_', ' ')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {programmeServices.map((service) => (
+                    <button
+                      key={service.id}
+                      onClick={() => {
+                        setProgrammeServiceId(service.id);
+                        if (!service.modes.includes(programmeMode)) {
+                          setProgrammeMode(service.modes[0]);
+                        }
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
+                        selectedProgrammeService.id === service.id
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-surface-subtle text-muted-foreground border-border hover:text-foreground'
+                      }`}
+                    >
+                      {service.name}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="p-3 rounded-xl bg-surface-subtle border border-border">
+                  <p className="text-xs font-semibold text-foreground">
+                    {selectedProgrammeService.name}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground mt-1">
+                    {selectedProgrammeService.description}
+                  </p>
+                  {selectedProgrammeService.note && (
+                    <p className="text-[11px] text-warning mt-2">{selectedProgrammeService.note}</p>
+                  )}
+                </div>
+              </div>
+
+              {!selectedProgrammeService.modes.includes(programmeMode) && (
+                <div className="p-3 rounded-xl border border-warning/30 bg-warning-soft text-xs text-warning">
+                  {selectedProgrammeService.name} is only available in{' '}
+                  {selectedProgrammeService.modes.join(' / ').split('_').join(' ')} mode.
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                {selectedProgrammeService.packages.map((pkg) => {
+                  const items = packageItems(pkg, programmeMode);
+                  const total = packageTotal(pkg, programmeMode);
+                  const available = selectedProgrammeService.modes.includes(programmeMode) && items.length > 0;
+                  const busy = programmeBusyId === pkg.id;
+
+                  return (
+                    <div
+                      key={pkg.id}
+                      className="bg-card border border-border rounded-2xl shadow-card p-5 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h4 className="font-serif text-sm font-bold text-foreground">{pkg.name}</h4>
+                          <p className="text-[11px] text-muted-foreground mt-1">{pkg.detail}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-sm font-mono font-bold text-foreground">
+                            {available ? money(total) : 'Price to be added'}
+                          </div>
+                          <div className="text-[9px] uppercase tracking-wider text-muted-foreground">
+                            {programmeMode.replace('_', ' ')}
+                          </div>
+                        </div>
+                      </div>
+
+                      {pkg.includes && pkg.includes.length > 0 && (
+                        <ul className="space-y-1">
+                          {pkg.includes.map((item) => (
+                            <li key={item} className="text-[11px] text-foreground/80 flex gap-2">
+                              <span className="text-primary">•</span>
+                              {item}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {pkg.note && (
+                        <p className="text-[10px] leading-relaxed text-muted-foreground border-t border-border pt-2">
+                          {pkg.note}
+                        </p>
+                      )}
+                      {pkg.source && (
+                        <p className="text-[9px] uppercase tracking-wider text-muted-foreground/70">
+                          Source: {pkg.source}
+                        </p>
+                      )}
+
+                      <div className="flex items-center justify-between gap-3 pt-1">
+                        <span className="text-[10px] text-muted-foreground">
+                          {available ? `${items.length} invoice line item(s)` : 'Invoice disabled'}
+                        </span>
+                        <button
+                          onClick={() => void handleCreateProgrammeInvoice(selectedProgrammeService.name, pkg)}
+                          disabled={!available || !canCreateInvoice || busy}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-primary-foreground text-[11px] font-bold disabled:opacity-40"
+                          title={
+                            !canCreateInvoice
+                              ? 'Your role cannot create invoices'
+                              : !available
+                                ? 'Charges for this package and mode are pending'
+                                : 'Create invoice for this package'
+                          }
+                        >
+                          {busy ? <Activity className="w-3.5 h-3.5 animate-pulse" /> : <FileText className="w-3.5 h-3.5" />}
+                          {busy ? 'Creating…' : 'Create invoice'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 

@@ -10,6 +10,8 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { AuditLog } from '../../common/decorators/audit-log.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { IntakeService } from '../intake/intake.service';
 import { UserRole } from '@calyvia/shared';
 
 @ApiTags('01. Patient Management')
@@ -17,7 +19,10 @@ import { UserRole } from '@calyvia/shared';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) {}
+  constructor(
+    private readonly patientsService: PatientsService,
+    private readonly intakeService: IntakeService,
+  ) {}
 
   @Post()
   @Roles(
@@ -29,8 +34,32 @@ export class PatientsController {
   @AuditLog({ action: 'REGISTER_NEW_PATIENT', resource: 'PATIENT' })
   @ApiOperation({ summary: 'Register a new patient into Calyvia Master Patient Index' })
   @ApiResponse({ status: 201, description: 'Patient registered successfully' })
-  async create(@Body() createPatientDto: CreatePatientDto) {
-    return this.patientsService.create(createPatientDto);
+  async create(
+    @Body() createPatientDto: CreatePatientDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    const patient = await this.patientsService.create(createPatientDto);
+    if (!createPatientDto.intakeForm) return patient;
+
+    try {
+      const intakeForm = await this.intakeService.create(
+        {
+          patientId: patient.id,
+          intakeForm: createPatientDto.intakeForm,
+        },
+        { patient, userId },
+      );
+      return { ...patient, intakeForm };
+    } catch (error: any) {
+      // Registration has already succeeded; report the PDF failure separately
+      // so staff can retry the intake form without re-registering the patient.
+      console.warn('Registration intake PDF could not be saved:', error?.message || error);
+      return {
+        ...patient,
+        intakeForm: null,
+        intakeFormError: error?.message || 'Intake PDF could not be saved.',
+      };
+    }
   }
 
   @Get()

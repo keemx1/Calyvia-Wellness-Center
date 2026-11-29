@@ -533,6 +533,7 @@ export default function AdminDashboardPage() {
     guardianPhone: '',
     guardianWhatsApp: '',
     guardianEmail: '',
+    intakeForm: { ...emptyIntakeForm },
   };
   const [newPatient, setNewPatient] = useState(emptyPatientForm);
 
@@ -959,6 +960,24 @@ export default function AdminDashboardPage() {
 
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+      const intakeForm = {
+        ...newPatient.intakeForm,
+        firstName: newPatient.intakeForm.firstName || newPatient.firstName,
+        lastName: newPatient.intakeForm.lastName || newPatient.lastName,
+        clientSurname: newPatient.intakeForm.clientSurname || newPatient.lastName,
+        gender: newPatient.intakeForm.gender || newPatient.gender,
+        cellPhone: newPatient.intakeForm.cellPhone || newPatient.phone,
+        currentResidence: newPatient.intakeForm.currentResidence || newPatient.county,
+        nextOfKinName: newPatient.intakeForm.nextOfKinName || newPatient.guardianName,
+        nextOfKinPhone:
+          newPatient.intakeForm.nextOfKinPhone ||
+          newPatient.guardianPhone ||
+          newPatient.guardianWhatsApp,
+        nextOfKinEmail: newPatient.intakeForm.nextOfKinEmail || newPatient.guardianEmail,
+        patientFullName:
+          newPatient.intakeForm.patientFullName ||
+          `${newPatient.firstName} ${newPatient.lastName}`.trim(),
+      };
       const res = await fetch(`${apiUrl}/patients`, {
         method: 'POST',
         headers: {
@@ -977,6 +996,7 @@ export default function AdminDashboardPage() {
           guardianPhone: newPatient.guardianPhone || undefined,
           guardianWhatsApp: newPatient.guardianWhatsApp || undefined,
           guardianEmail: newPatient.guardianEmail || undefined,
+          intakeForm,
         }),
       });
       const created = await res.json().catch(() => ({}));
@@ -992,12 +1012,17 @@ export default function AdminDashboardPage() {
             .map((n: any) => `${n.audience || 'GUARDIAN'} ${n.channel}: ${n.status}`)
             .join(', ')
         : 'no recipient numbers available';
+      const intakeSummary = created.intakeFormError
+        ? ` Intake PDF could not be saved: ${created.intakeFormError}`
+        : created.intakeForm
+          ? ' Intake form saved as a PDF in the patient dashboard.'
+          : '';
       setActiveModal(null);
       setNewPatient(emptyPatientForm);
       alert(
         `Patient ${created.firstName} ${created.lastName} registered with CAL-ID ${
           created.registrationNumber || created.calyviaId || created.id
-        }. Welcome messages — ${welcomeSummary}.`,
+        }. Welcome messages — ${welcomeSummary}.${intakeSummary}`,
       );
       fetchPatients();
       fetchDashboardMetrics();
@@ -3103,7 +3128,7 @@ export default function AdminDashboardPage() {
       {/* Modal: Register Patient */}
       {activeModal === 'register_patient' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-border sticky top-0 bg-surface z-10">
               <h3 className="font-serif text-lg font-bold text-foreground">Register New Patient</h3>
               <button onClick={() => setActiveModal(null)} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated">
@@ -3218,6 +3243,31 @@ export default function AdminDashboardPage() {
                     className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
                   />
                 </div>
+              </div>
+
+              <div className="pt-4 border-t border-border space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="font-serif text-base font-bold text-foreground">
+                      Admission &amp; Client Intake Form
+                    </h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      All fields below are saved with the patient as a downloadable PDF.
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary-soft text-primary">
+                    Official two-page form
+                  </span>
+                </div>
+                <AdmissionIntakeForm
+                  value={newPatient.intakeForm}
+                  onChange={(patch) =>
+                    setNewPatient((current) => ({
+                      ...current,
+                      intakeForm: { ...current.intakeForm, ...patch },
+                    }))
+                  }
+                />
               </div>
 
               <div className="pt-2 flex justify-end space-x-2">

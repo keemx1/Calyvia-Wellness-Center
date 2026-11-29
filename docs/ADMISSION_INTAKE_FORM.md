@@ -1,9 +1,14 @@
 # Admission & Client Intake Form
 
-The admission modal now captures every field from the owner's two-page
-`ADMISSION AND INTAKE FORM.pdf`. When an admission is saved:
+The full two-page `ADMISSION AND INTAKE FORM.pdf` is captured in the
+**Register Patient** modal in the patient dashboard. The same form is also
+available in **CRM → Admissions & Referrals → Admit Patient** for staff who
+admit an already-registered patient.
 
-1. `POST /api/v1/crm/admissions` creates the admission exactly as before.
+When registration or admission is saved:
+
+1. `POST /api/v1/patients` (or `POST /api/v1/crm/admissions`) creates the record
+   exactly as before.
 2. The nested `intakeForm` object is stored in `public.admission_intake_forms`.
 3. The owner's form template (`apps/api/assets/admission-intake-form.pdf`) is
    filled and uploaded to the private `patient-documents` bucket under
