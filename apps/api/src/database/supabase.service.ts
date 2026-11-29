@@ -18,6 +18,7 @@ const MODEL_TABLE_MAP: Record<string, string> = {
   lead: 'leads',
   admission: 'admissions',
   admissionIntakeForm: 'admission_intake_forms',
+  clinicalForm: 'clinical_forms',
   room: 'rooms',
   bed: 'beds',
   bedAllocation: 'bed_allocations',
@@ -464,6 +465,7 @@ export class SupabaseService implements OnModuleInit, OnModuleDestroy {
   public lead!: ModelRepository;
   public admission!: ModelRepository;
   public admissionIntakeForm!: ModelRepository;
+  public clinicalForm!: ModelRepository;
   public room!: ModelRepository;
   public bed!: ModelRepository;
   public bedAllocation!: ModelRepository;

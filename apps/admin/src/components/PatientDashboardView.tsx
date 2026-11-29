@@ -29,6 +29,7 @@ import {
   type ProgrammeMode,
   type ProgrammePackage,
 } from './ProgrammeCatalogue';
+import { ClinicalFormsView } from './ClinicalFormsView';
 
 interface PatientDashboardViewProps {
   token: string | null;
@@ -42,7 +43,14 @@ interface PatientDashboardViewProps {
   onDelete?: (id: string, name: string) => Promise<boolean>;
 }
 
-type Tab = 'overview' | 'billing' | 'programmes' | 'medication' | 'photos' | 'intake';
+type Tab =
+  | 'overview'
+  | 'billing'
+  | 'programmes'
+  | 'medication'
+  | 'photos'
+  | 'forms'
+  | 'intake';
 
 const pick = (source: any, ...keys: string[]): any => {
   for (const key of keys) {
@@ -89,6 +97,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   const [medications, setMedications] = useState<any[]>([]);
   const [photos, setPhotos] = useState<any[]>([]);
   const [intakeForms, setIntakeForms] = useState<any[]>([]);
+  const [clinicalFormCount, setClinicalFormCount] = useState(0);
   const [admissions, setAdmissions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -111,6 +120,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${token || ''}` }), [token]);
+  const handleClinicalFormCount = useCallback((count: number) => setClinicalFormCount(count), []);
 
   const request = async (path: string, init?: RequestInit) => {
     const res = await fetch(`${apiUrl}${path}`, { headers, ...(init || {}) });
@@ -403,6 +413,12 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     { id: 'programmes', label: 'Programmes', icon: <Activity className="w-3.5 h-3.5" /> },
     { id: 'medication', label: 'Medication', icon: <Pill className="w-3.5 h-3.5" />, count: medications.length },
     { id: 'photos', label: 'Photos', icon: <Camera className="w-3.5 h-3.5" />, count: photos.length },
+    {
+      id: 'forms',
+      label: 'Clinical Forms',
+      icon: <FileText className="w-3.5 h-3.5" />,
+      count: clinicalFormCount,
+    },
     { id: 'intake', label: 'Intake Forms', icon: <FileText className="w-3.5 h-3.5" />, count: intakeForms.length },
   ];
 
@@ -1087,6 +1103,16 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {tab === 'forms' && (
+            <ClinicalFormsView
+              token={token}
+              apiUrl={apiUrl}
+              patient={patient}
+              admissions={admissions}
+              onCountChange={handleClinicalFormCount}
+            />
           )}
         </>
       )}
