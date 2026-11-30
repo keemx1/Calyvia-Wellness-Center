@@ -17,6 +17,15 @@ The patient record is only created when the final button is pressed. If patient 
 
 The same wizard is also available for existing patients on the **Programme Admission** tab of the patient chart.
 
+### Payment Agreement pricing
+
+The Payment Agreement step prefills the three monthly instalments from the Rehabilitation schedule (inpatient: 100,000 / 80,000 / 80,000 KES). Staff choose one basis:
+
+- **Cash** — the schedule amounts are used as they are.
+- **% Discount** — enter a percentage (0–100); it is applied equally to each instalment and the payable total is recalculated.
+
+The second and third instalment dates default to one and two months from today and can be edited. The chosen basis, discount percentage and discount amount are stored with the form data (`pricingBasis`, `discountPercent`, `discountAmount`). The shared control lives in `ProgrammePaymentPricing.tsx` and is used by both the registration wizard and the patient-chart wizard.
+
 The dialog header shows only the current position (`Step 3 of 12` plus the current step name) and a progress bar; the full list of steps is never shown at once. Required fields are marked with `*` and must be completed before **Next** will advance, including drawn signatures, typed names and dates on every owner form.
 
 The API returns one signed PDF per form and all documents share a `batchId` so they can be treated as one admission packet.

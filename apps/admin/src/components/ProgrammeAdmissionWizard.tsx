@@ -77,6 +77,12 @@ interface ProgrammeAdmissionWizardProps {
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
+export const inMonths = (months: number) => {
+  const date = new Date();
+  date.setMonth(date.getMonth() + months);
+  return date.toISOString().slice(0, 10);
+};
+
 export const PROGRAMMES: Array<{
   id: ProgrammeId;
   name: string;
@@ -259,11 +265,11 @@ export const FORM_ORDER: FormType[] = [
   'RULES_AND_REGULATIONS',
 ];
 
-export const inputClass =
-  'w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary';
+import { inputClass, labelClass } from './ProgrammeFormStyles';
+import { ProgrammePaymentPricing, type PaymentBasis } from './ProgrammePaymentPricing';
 
-export const labelClass =
-  'block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1';
+export { inputClass, labelClass } from './ProgrammeFormStyles';
+export type { PaymentBasis } from './ProgrammePaymentPricing';
 
 export const SignatureCapture: React.FC<{
   label: string;
@@ -388,6 +394,8 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
   const [stepIndex, setStepIndex] = useState(0);
   const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
   const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
+  const [paymentBasis, setPaymentBasis] = useState<PaymentBasis>('CASH');
+  const [discountPercent, setDiscountPercent] = useState('');
   const [admissionType, setAdmissionType] = useState<AdmissionType>('VOLUNTARY');
   const [emergency, setEmergency] = useState(false);
   const [admissionId, setAdmissionId] = useState('');
@@ -422,6 +430,41 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
     const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
     return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
   }, [mode]);
+
+  const discountValue = useMemo(() => {
+    const percent = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+    return paymentBasis === 'DISCOUNT' ? percent : 0;
+  }, [discountPercent, paymentBasis]);
+
+  const payableAmounts = useMemo(
+    () => monthlyAmounts.map((amount) => Math.round(amount * (1 - discountValue / 100))),
+    [discountValue, monthlyAmounts],
+  );
+
+  const baseTotal = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
+  const payableTotal = payableAmounts.reduce((sum, amount) => sum + amount, 0);
+
+  const applyPaymentPricing = (basis: PaymentBasis, percentInput: string) => {
+    const percent = Math.min(100, Math.max(0, Number(percentInput) || 0));
+    const amounts =
+      basis === 'DISCOUNT'
+        ? monthlyAmounts.map((amount) => Math.round(amount * (1 - percent / 100)))
+        : monthlyAmounts;
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    setValues((current) => ({
+      ...current,
+      PAYMENT_AGREEMENT: {
+        ...(current.PAYMENT_AGREEMENT || {}),
+        totalAmount: total ? total.toLocaleString('en-KE') : '',
+        firstInstalment: amounts[0] ? amounts[0].toLocaleString('en-KE') : '',
+        secondInstalment: amounts[1] ? amounts[1].toLocaleString('en-KE') : '',
+        thirdInstalment: amounts[2] ? amounts[2].toLocaleString('en-KE') : '',
+        pricingBasis: basis,
+        discountPercent: basis === 'DISCOUNT' ? String(percent) : '',
+        discountAmount: basis === 'DISCOUNT' ? (baseTotal - total).toLocaleString('en-KE') : '',
+      },
+    }));
+  };
 
   const steps = useMemo<Step[]>(() => {
     const result: Step[] = [
@@ -471,8 +514,11 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
       firstInstalment: monthlyAmounts[0]?.toLocaleString('en-KE') || '',
       secondInstalment: monthlyAmounts[1]?.toLocaleString('en-KE') || '',
       thirdInstalment: monthlyAmounts[2]?.toLocaleString('en-KE') || '',
-      secondDate: '',
-      thirdDate: '',
+      secondDate: inMonths(1),
+      thirdDate: inMonths(2),
+      pricingBasis: 'CASH',
+      discountPercent: '',
+      discountAmount: '',
     };
     const initialSignatures: Record<string, Record<string, SignatureValue>> = {};
     Object.values(FORM_DEFINITIONS).forEach((definition) => {
@@ -491,6 +537,8 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
     setSurrenderItems(Array.from({ length: 15 }, () => ({ item: '', date: '' })));
     setProgramme('rehabilitation');
     setMode('INPATIENT');
+    setPaymentBasis('CASH');
+    setDiscountPercent('');
     setAdmissionType('VOLUNTARY');
     setEmergency(false);
     const active = admissions.find((item: any) => item?.isActive === true || item?.is_active === true);
@@ -619,10 +667,21 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
           <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
         </div>
         {formType === 'PAYMENT_AGREEMENT' && (
-          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground">
-            Monthly instalments only. Amounts are prefilled from the three-month cash Rehabilitation schedule
-            {mode === 'OUTPATIENT' ? '; outpatient pricing is not loaded yet, so edit the amounts manually.' : '.'}
-          </div>
+          <ProgrammePaymentPricing
+            basis={paymentBasis}
+            discountPercent={discountPercent}
+            baseTotal={baseTotal}
+            payableTotal={payableTotal}
+            outpatient={mode === 'OUTPATIENT'}
+            onBasisChange={(basis) => {
+              setPaymentBasis(basis);
+              applyPaymentPricing(basis, discountPercent);
+            }}
+            onDiscountChange={(percent) => {
+              setDiscountPercent(percent);
+              applyPaymentPricing('DISCOUNT', percent);
+            }}
+          />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {definition.fields.map((field) => (

@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 
 import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
+import { ProgrammePaymentPricing, type PaymentBasis } from './ProgrammePaymentPricing';
 import {
   FORM_DEFINITIONS,
   FORM_ORDER,
   PROGRAMMES,
   SignatureCapture,
+  inMonths,
   inputClass,
   labelClass,
   today,
@@ -66,6 +68,8 @@ const EMPTY_PATIENT: PatientDraft = {
 
 const money = (amount: number) => amount.toLocaleString('en-KE');
 
+
+
 /**
  * The full reception admission flow: patient identity, programme choice,
  * care mode, voluntary/involuntary route, optional emergency form, the four
@@ -81,6 +85,8 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
   const [stepIndex, setStepIndex] = useState(0);
   const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
   const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
+  const [paymentBasis, setPaymentBasis] = useState<PaymentBasis>('CASH');
+  const [discountPercent, setDiscountPercent] = useState('');
   const [admissionType, setAdmissionType] = useState<AdmissionType>('VOLUNTARY');
   const [emergency, setEmergency] = useState(false);
   const [values, setValues] = useState<Record<string, Record<string, string>>>({});
@@ -102,6 +108,19 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
     return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
   }, [mode]);
+
+  const discountValue = useMemo(() => {
+    const percent = Math.min(100, Math.max(0, Number(discountPercent) || 0));
+    return paymentBasis === 'DISCOUNT' ? percent : 0;
+  }, [discountPercent, paymentBasis]);
+
+  const payableAmounts = useMemo(
+    () => monthlyAmounts.map((amount) => Math.round(amount * (1 - discountValue / 100))),
+    [discountValue, monthlyAmounts],
+  );
+
+  const baseTotal = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
+  const payableTotal = payableAmounts.reduce((sum, amount) => sum + amount, 0);
 
   const steps = useMemo<Step[]>(() => {
     const result: Step[] = [
@@ -150,6 +169,28 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     }));
   };
 
+  const applyPaymentPricing = (basis: PaymentBasis, percentInput: string) => {
+    const percent = Math.min(100, Math.max(0, Number(percentInput) || 0));
+    const amounts =
+      basis === 'DISCOUNT'
+        ? monthlyAmounts.map((amount) => Math.round(amount * (1 - percent / 100)))
+        : monthlyAmounts;
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    setValues((current) => ({
+      ...current,
+      PAYMENT_AGREEMENT: {
+        ...(current.PAYMENT_AGREEMENT || {}),
+        totalAmount: total ? money(total) : '',
+        firstInstalment: amounts[0] ? money(amounts[0]) : '',
+        secondInstalment: amounts[1] ? money(amounts[1]) : '',
+        thirdInstalment: amounts[2] ? money(amounts[2]) : '',
+        pricingBasis: basis,
+        discountPercent: basis === 'DISCOUNT' ? String(percent) : '',
+        discountAmount: basis === 'DISCOUNT' ? money(baseTotal - total) : '',
+      },
+    }));
+  };
+
   const defaultValues = (formType: FormType): Record<string, string> => {
     const common: Record<string, string> = {
       clientName: patientName,
@@ -171,18 +212,21 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       return { ...common, serviceUserName: patientName };
     }
     if (formType === 'PAYMENT_AGREEMENT') {
-      const total = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
+      const total = payableTotal;
       return {
         ...common,
         patientName,
         sponsorName: patient.guardianName,
         sponsorFullName: patient.guardianName,
         totalAmount: total ? money(total) : '',
-        firstInstalment: monthlyAmounts[0] ? money(monthlyAmounts[0]) : '',
-        secondInstalment: monthlyAmounts[1] ? money(monthlyAmounts[1]) : '',
-        thirdInstalment: monthlyAmounts[2] ? money(monthlyAmounts[2]) : '',
-        secondDate: '',
-        thirdDate: '',
+        firstInstalment: payableAmounts[0] ? money(payableAmounts[0]) : '',
+        secondInstalment: payableAmounts[1] ? money(payableAmounts[1]) : '',
+        secondDate: inMonths(1),
+        thirdInstalment: payableAmounts[2] ? money(payableAmounts[2]) : '',
+        thirdDate: inMonths(2),
+        pricingBasis: paymentBasis,
+        discountPercent: paymentBasis === 'DISCOUNT' ? String(discountValue) : '',
+        discountAmount: paymentBasis === 'DISCOUNT' ? money(baseTotal - payableTotal) : '',
       };
     }
     if (formType === 'CLIENT_SURRENDER_LIST') {
@@ -462,13 +506,21 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
         </div>
         {formType === 'PAYMENT_AGREEMENT' && (
-          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground">
-            Monthly instalments only. Amounts are prefilled from the three-month cash Rehabilitation
-            schedule
-            {mode === 'OUTPATIENT'
-              ? '; outpatient pricing is not loaded yet, so edit the amounts manually.'
-              : '.'}
-          </div>
+          <ProgrammePaymentPricing
+            basis={paymentBasis}
+            discountPercent={discountPercent}
+            baseTotal={baseTotal}
+            payableTotal={payableTotal}
+            outpatient={mode === 'OUTPATIENT'}
+            onBasisChange={(basis) => {
+              setPaymentBasis(basis);
+              applyPaymentPricing(basis, discountPercent);
+            }}
+            onDiscountChange={(percent) => {
+              setDiscountPercent(percent);
+              applyPaymentPricing('DISCOUNT', percent);
+            }}
+          />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {definition.fields.map((field) => (

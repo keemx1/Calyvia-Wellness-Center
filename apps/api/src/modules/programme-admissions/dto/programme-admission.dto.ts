@@ -74,6 +74,20 @@ export class ProgrammeFormDataDto {
   @ApiPropertyOptional() @IsOptional() @IsString() thirdDate?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() witnessName?: string;
 
+  // Payment pricing basis — cash rate or a percentage discount
+  @ApiPropertyOptional({ enum: ['CASH', 'DISCOUNT'] })
+  @IsOptional()
+  @IsIn(['CASH', 'DISCOUNT'])
+  pricingBasis?: 'CASH' | 'DISCOUNT';
+  @ApiPropertyOptional({ example: '10' })
+  @IsOptional()
+  @IsString()
+  discountPercent?: string;
+  @ApiPropertyOptional({ example: '26000' })
+  @IsOptional()
+  @IsString()
+  discountAmount?: string;
+
   // Client surrender list
   @ApiPropertyOptional({ type: Array })
   @IsOptional()
