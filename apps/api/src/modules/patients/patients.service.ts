@@ -273,6 +273,7 @@ export class PatientsService {
           },
           take: query?.limit || 50,
           orderBy: { createdAt: 'desc' },
+          include: { bedAllocations: true },
         });
         return patients.map((p) => this.sanitizePatient(p));
       }

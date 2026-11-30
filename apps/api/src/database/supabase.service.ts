@@ -196,6 +196,45 @@ export class ModelRepository {
     return mapRow(res.rows[0]);
   }
 
+  /**
+   * Patients link to beds through admissions (patient → admission → bed
+   * allocation → bed → room), so the allocation is resolved in one query for
+   * the whole page of patients rather than one query per row.
+   */
+  private async hydratePatientBeds(patients: any[]): Promise<void> {
+    const ids = patients.map((p) => p.id).filter(Boolean);
+    const byPatient = new Map<string, any[]>();
+    if (ids.length > 0) {
+      const res = await this.queryFn(
+        `SELECT ba.id, ba.allocated_at, ad.patient_id, b.id AS bed_id, b.bed_number,
+                r.id AS room_id, r.room_name
+           FROM public."bed_allocations" ba
+           JOIN public."admissions" ad ON ad.id = ba.admission_id
+           JOIN public."beds" b ON b.id = ba.bed_id
+           JOIN public."rooms" r ON r.id = b.room_id
+          WHERE ba.is_active = true AND ad.patient_id = ANY($1::uuid[])
+          ORDER BY ba.allocated_at DESC`,
+        [ids],
+      );
+      for (const row of res.rows) {
+        const list = byPatient.get(row.patient_id) ?? [];
+        list.push({
+          id: row.id,
+          allocatedAt: row.allocated_at,
+          bed: {
+            id: row.bed_id,
+            bedNumber: row.bed_number,
+            room: { id: row.room_id, name: row.room_name },
+          },
+        });
+        byPatient.set(row.patient_id, list);
+      }
+    }
+    for (const patient of patients) {
+      patient.bedAllocations = byPatient.get(patient.id) ?? [];
+    }
+  }
+
   async findMany(args?: {
     where?: Record<string, any>;
     take?: number;
@@ -269,6 +308,9 @@ export class ModelRepository {
           room.beds = bedRes.rows.map(mapRow);
         }
       }
+      if (this.tableName === 'patients' && args.include.bedAllocations) {
+        await this.hydratePatientBeds(rows);
+      }
       if (this.tableName === 'users' && args.include.staffProfile) {
         for (const user of rows) {
           const pRes = await this.queryFn(
@@ -326,6 +368,9 @@ export class ModelRepository {
           [row.id],
         );
         row.emergencyContacts = cRes.rows.map(mapRow);
+      }
+      if (this.tableName === 'patients' && args.include.bedAllocations) {
+        await this.hydratePatientBeds([row]);
       }
       if (this.tableName === 'emergency_contacts' && args.include.patient) {
         const patRes = await this.queryFn(

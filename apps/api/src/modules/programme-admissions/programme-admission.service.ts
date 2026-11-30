@@ -31,6 +31,19 @@ export class ProgrammeAdmissionService {
     return repository;
   }
 
+  private ageFrom(dateOfBirth?: string | Date | null): string {
+    if (!dateOfBirth) return '';
+    const dob = new Date(dateOfBirth);
+    if (Number.isNaN(dob.getTime())) return '';
+    const now = new Date();
+    let age = now.getFullYear() - dob.getFullYear();
+    const birthdayPassed =
+      now.getMonth() > dob.getMonth() ||
+      (now.getMonth() === dob.getMonth() && now.getDate() >= dob.getDate());
+    if (!birthdayPassed) age -= 1;
+    return age >= 0 ? String(age) : '';
+  }
+
   private today(): string {
     return new Date().toLocaleDateString('en-GB');
   }
@@ -75,7 +88,7 @@ export class ProgrammeAdmissionService {
       serviceUserName: name,
       recommendedClient: name,
       clientPhone: patient?.phone || patient?.mobile || '',
-      clientAge: patient?.age ? String(patient.age) : '',
+      clientAge: this.ageFrom(patient?.dateOfBirth || patient?.date_of_birth),
       gender: patient?.gender || '',
       date: this.today(),
       admissionNumber: admission?.admissionNumber || admission?.admission_number || '',

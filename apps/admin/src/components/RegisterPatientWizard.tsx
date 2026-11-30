@@ -32,6 +32,7 @@ import {
 interface PatientDraft {
   firstName: string;
   lastName: string;
+  age: string;
   gender: 'MALE' | 'FEMALE';
   phone: string;
   county: string;
@@ -57,6 +58,7 @@ interface RegisterPatientWizardProps {
 const EMPTY_PATIENT: PatientDraft = {
   firstName: '',
   lastName: '',
+  age: '',
   gender: 'MALE',
   phone: '',
   county: 'Kiambu',
@@ -67,6 +69,13 @@ const EMPTY_PATIENT: PatientDraft = {
 };
 
 const money = (amount: number) => amount.toLocaleString('en-KE');
+
+/** The API stores a date of birth; derive it from the entered age, keeping today's month and day. */
+const birthDateFromAge = (age: number): string => {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - age);
+  return date.toISOString().slice(0, 10);
+};
 
 
 
@@ -267,6 +276,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     if (step.id === 'patient') {
       if (!patient.firstName.trim()) return 'Enter the patient first name.';
       if (!patient.lastName.trim()) return 'Enter the patient last name.';
+      const age = Number(patient.age);
+      if (!patient.age.trim() || !Number.isInteger(age) || age < 0 || age > 120) {
+        return 'Enter the patient age (0–120 years).';
+      }
       if (!patient.phone.trim()) return 'Enter the patient phone number.';
       if (patient.phone.replace(/\D/g, '').length < 9) {
         return 'Enter a valid patient phone number.';
@@ -312,7 +325,7 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
         phone: patient.phone.trim(),
         county: patient.county.trim() || 'Kiambu',
         residentialAddress: patient.county.trim() || 'Ruiru, Kiambu',
-        dateOfBirth: '1995-01-01',
+        dateOfBirth: birthDateFromAge(Number(patient.age)),
         guardianName: patient.guardianName.trim() || undefined,
         guardianPhone: patient.guardianPhone.trim() || undefined,
         guardianWhatsApp: patient.guardianWhatsApp.trim() || undefined,
@@ -410,6 +423,21 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
             className={inputClass}
             value={patient.lastName}
             onChange={(event) => patchPatient({ lastName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>
+            Age (years) <span className="text-destructive">*</span>
+          </label>
+          <input
+            type="number"
+            min={0}
+            max={120}
+            inputMode="numeric"
+            className={`${inputClass} font-mono`}
+            placeholder="e.g. 24"
+            value={patient.age}
+            onChange={(event) => patchPatient({ age: event.target.value })}
           />
         </div>
         <div>

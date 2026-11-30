@@ -413,6 +413,12 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     .join('')
     .toUpperCase();
   const avatar = photos.find((photo) => photo.url)?.url;
+  const activeAllocation = (Array.isArray(patient?.bedAllocations) ? patient.bedAllocations : []).find(
+    (allocation: any) => allocation?.isActive !== false,
+  );
+  const currentBed = activeAllocation?.bed
+    ? `${activeAllocation.bed.room?.name || 'Ward'} · Bed ${activeAllocation.bed.bedNumber}`
+    : 'No bed assigned';
 
   const tabs: Array<{ id: Tab; label: string; icon: React.ReactNode; count?: number }> = [
     { id: 'overview', label: 'Overview', icon: <UserRound className="w-3.5 h-3.5" /> },
@@ -492,6 +498,15 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-elevated text-muted-foreground">
                   {pick(patient, 'gender') || '—'} · {age(pick(patient, 'dateOfBirth', 'date_of_birth'))}
                 </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    activeAllocation
+                      ? 'bg-success-soft text-success'
+                      : 'bg-surface-elevated text-muted-foreground'
+                  }`}
+                >
+                  {currentBed}
+                </span>
               </div>
             </div>
           </div>
@@ -517,24 +532,37 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            onClick={() => setTab(item.id)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all ${
-              tab === item.id
-                ? 'bg-primary text-primary-foreground border-primary'
-                : 'bg-card text-muted-foreground border-border hover:text-foreground'
-            }`}
-          >
-            {item.icon}
-            {item.label}
-            {item.count !== undefined && (
-              <span className="text-[10px] opacity-70">({item.count})</span>
-            )}
-          </button>
-        ))}
+      <div className="bg-card border border-border rounded-2xl shadow-card">
+        <div className="flex gap-1 overflow-x-auto px-2 scrollbar-thin">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              onClick={() => setTab(item.id)}
+              className={`relative inline-flex shrink-0 items-center gap-1.5 px-3.5 py-3 text-xs font-semibold transition-colors ${
+                tab === item.id
+                  ? 'text-primary'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              {item.icon}
+              {item.label}
+              {item.count !== undefined && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                    tab === item.id
+                      ? 'bg-primary-soft text-primary'
+                      : 'bg-surface-elevated text-muted-foreground'
+                  }`}
+                >
+                  {item.count}
+                </span>
+              )}
+              {tab === item.id && (
+                <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {loading && !patient ? (
