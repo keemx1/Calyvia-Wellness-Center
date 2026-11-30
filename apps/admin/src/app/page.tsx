@@ -83,6 +83,10 @@ import { GalleryManager } from '../components/GalleryManager';
 import { AuditTrailView } from '../components/AuditTrailView';
 import { BottomNav } from '../components/BottomNav';
 import { AdmissionIntakeForm, emptyIntakeForm } from '../components/AdmissionIntakeForm';
+import MarketingWorkspace from '../components/workforce/MarketingWorkspace';
+import JanitorWorkspace from '../components/workforce/JanitorWorkspace';
+import SecurityWorkspace from '../components/workforce/SecurityWorkspace';
+import ChefWorkspace from '../components/workforce/ChefWorkspace';
 
 const MODULE_TITLES: Record<string, string> = {
   dashboard: 'Management Dashboard',
@@ -114,10 +118,19 @@ const MODULE_TITLES: Record<string, string> = {
   automation: 'Workflow Automation',
   cms: 'Website Content',
   gallery: 'Website Gallery',
+  digital_marketing: 'Digital Marketing Work Tracker',
+  janitor: 'Janitorial Services',
+  security_operations: 'Security & Facilities Management',
+  chef_operations: 'Chef Management',
 };
 
 export default function AdminDashboardPage() {
   const { user, token, isLoading, defaultModule, updateProfile } = useAuth();
+  const workforceIsManagement = !!user && [
+    UserRole.SUPER_ADMIN,
+    UserRole.FACILITY_ADMIN,
+    UserRole.MANAGEMENT_EXECUTIVE,
+  ].includes(user.role);
   const [activeModule, setActiveModule] = useState<string>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
@@ -2470,6 +2483,10 @@ export default function AdminDashboardPage() {
                         <option value="FINANCE_BILLING">Finance & Billing</option>
                         <option value="INVENTORY_STORE">Stores & Inventory</option>
                         <option value="MANAGEMENT_EXECUTIVE">Management Executive</option>
+                        <option value="DIGITAL_MARKETER">Digital Marketing Officer</option>
+                        <option value="JANITOR">Janitorial Officer</option>
+                        <option value="SECURITY_OFFICER">Security Officer</option>
+                        <option value="CHEF">Chef / Kitchen Officer</option>
                         <option value="SUPER_ADMIN">System Administrator</option>
                       </select>
 
@@ -2576,6 +2593,14 @@ export default function AdminDashboardPage() {
                                         ? 'bg-amber-500/10 text-amber-600 border-amber-500/20'
                                         : emp.role === 'FINANCE_BILLING'
                                         ? 'bg-violet-500/10 text-violet-600 border-violet-500/20'
+                                        : emp.role === 'DIGITAL_MARKETER'
+                                        ? 'bg-pink-500/10 text-pink-600 border-pink-500/20'
+                                        : emp.role === 'JANITOR'
+                                        ? 'bg-orange-500/10 text-orange-600 border-orange-500/20'
+                                        : emp.role === 'SECURITY_OFFICER'
+                                        ? 'bg-indigo-500/10 text-indigo-600 border-indigo-500/20'
+                                        : emp.role === 'CHEF'
+                                        ? 'bg-lime-600/10 text-lime-700 border-lime-600/20'
                                         : 'bg-surface-elevated text-foreground border-border'
                                     }`}
                                   >
@@ -3095,6 +3120,36 @@ export default function AdminDashboardPage() {
             <AutomationView
               token={token}
               apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+            />
+          )}
+
+          {/* Non-clinical workforce workspaces */}
+          {activeModule === 'digital_marketing' && (
+            <MarketingWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'janitor' && (
+            <JanitorWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'security_operations' && (
+            <SecurityWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'chef_operations' && (
+            <ChefWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
             />
           )}
 
@@ -3946,6 +4001,10 @@ export default function AdminDashboardPage() {
                     <option value="FACILITY_ADMIN">Facility Administrator (FACILITY_ADMIN)</option>
                     <option value="MEDICAL_DIRECTOR">Medical Director / Clinical Head (MEDICAL_DIRECTOR)</option>
                     <option value="MANAGEMENT_EXECUTIVE">Management Executive (MANAGEMENT_EXECUTIVE)</option>
+                    <option value="DIGITAL_MARKETER">Digital Marketing Officer (DIGITAL_MARKETER)</option>
+                    <option value="JANITOR">Janitorial Officer (JANITOR)</option>
+                    <option value="SECURITY_OFFICER">Security Officer (SECURITY_OFFICER)</option>
+                    <option value="CHEF">Chef / Kitchen Officer (CHEF)</option>
                   </select>
                 </div>
               </div>
@@ -4162,6 +4221,10 @@ export default function AdminDashboardPage() {
                     <option value="FACILITY_ADMIN">Facility Administrator (FACILITY_ADMIN)</option>
                     <option value="MEDICAL_DIRECTOR">Medical Director (MEDICAL_DIRECTOR)</option>
                     <option value="MANAGEMENT_EXECUTIVE">Management Executive (MANAGEMENT_EXECUTIVE)</option>
+                    <option value="DIGITAL_MARKETER">Digital Marketing Officer (DIGITAL_MARKETER)</option>
+                    <option value="JANITOR">Janitorial Officer (JANITOR)</option>
+                    <option value="SECURITY_OFFICER">Security Officer (SECURITY_OFFICER)</option>
+                    <option value="CHEF">Chef / Kitchen Officer (CHEF)</option>
                     {user?.role === 'SUPER_ADMIN' && <option value="SUPER_ADMIN">System Administrator (SUPER_ADMIN)</option>}
                   </select>
                 </div>

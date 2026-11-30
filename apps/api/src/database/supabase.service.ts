@@ -48,6 +48,8 @@ const MODEL_TABLE_MAP: Record<string, string> = {
   communicationLog: 'communication_logs',
   feedbackSurvey: 'feedback_surveys',
   systemSetting: 'system_settings',
+  staffOperation: 'staff_operations',
+  staffReport: 'staff_reports',
 };
 
 // Key transformation utilities. `table` is supplied where a generic name means
@@ -495,6 +497,8 @@ export class SupabaseService implements OnModuleInit, OnModuleDestroy {
   public communicationLog!: ModelRepository;
   public feedbackSurvey!: ModelRepository;
   public systemSetting!: ModelRepository;
+  public staffOperation!: ModelRepository;
+  public staffReport!: ModelRepository;
 
   constructor() {
     this.initRepositories((sql, params) => this.pool.query(sql, params));

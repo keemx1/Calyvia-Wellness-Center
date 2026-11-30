@@ -21,10 +21,14 @@ import {
   BarChart3,
   Sliders,
   LogOut,
+  Megaphone,
+  SprayCan,
+  ShieldCheck,
+  ChefHat,
   LucideIcon,
 } from 'lucide-react';
 import { useAuth } from './AuthContext';
-import { canAccessModule } from '@calyvia/shared';
+import { canAccessModule, UserRole } from '@calyvia/shared';
 import { NAVIGATION_STRUCTURE } from './Sidebar';
 
 interface BottomNavProps {
@@ -47,13 +51,39 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const { user, logout } = useAuth();
   const [isMoreOpen, setIsMoreOpen] = useState(false);
 
-  // 4 Primary core routes for quick-access bottom bar
-  const primaryTabs: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'patients', label: 'Patients', icon: Users },
-    { id: 'clinical', label: 'Clinical', icon: Stethoscope },
-    { id: 'billing', label: 'Billing', icon: CreditCard },
-  ];
+  // Role-specific quick-access routes for non-clinical staff; clinical defaults otherwise.
+  const primaryTabs: NavItem[] = (() => {
+    switch (user?.role) {
+      case UserRole.DIGITAL_MARKETER:
+        return [
+          { id: 'digital_marketing', label: 'Marketing', icon: Megaphone },
+          { id: 'tasks', label: 'Tasks', icon: FileText },
+        ];
+      case UserRole.JANITOR:
+        return [
+          { id: 'janitor', label: 'Janitor', icon: SprayCan },
+          { id: 'tasks', label: 'Tasks', icon: FileText },
+        ];
+      case UserRole.SECURITY_OFFICER:
+        return [
+          { id: 'security_operations', label: 'Security', icon: ShieldCheck },
+          { id: 'incidents', label: 'Incidents', icon: ShieldAlert },
+          { id: 'tasks', label: 'Tasks', icon: FileText },
+        ];
+      case UserRole.CHEF:
+        return [
+          { id: 'chef_operations', label: 'Chef', icon: ChefHat },
+          { id: 'tasks', label: 'Tasks', icon: FileText },
+        ];
+      default:
+        return [
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { id: 'patients', label: 'Patients', icon: Users },
+          { id: 'clinical', label: 'Clinical', icon: Stethoscope },
+          { id: 'billing', label: 'Billing', icon: CreditCard },
+        ];
+    }
+  })();
 
   // Helper to determine if a primary tab is active (including its submodules)
   const isTabActive = (tabId: string): boolean => {

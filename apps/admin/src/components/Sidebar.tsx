@@ -26,6 +26,10 @@ import {
   PanelLeft,
   Pin,
   Globe,
+  Megaphone,
+  SprayCan,
+  ShieldCheck,
+  ChefHat,
   LucideIcon,
 } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
@@ -170,6 +174,31 @@ export const NAVIGATION_STRUCTURE: NavigationSection[] = [
           { id: 'communication', name: 'SMS & WhatsApp Broadcast' },
           { id: 'feedback', name: 'Patient Feedback & Complaints' },
         ],
+      },
+    ],
+  },
+  {
+    category: 'WORKFORCE WORKSPACES',
+    modules: [
+      {
+        id: 'digital_marketing',
+        name: 'Digital Marketing',
+        icon: Megaphone,
+      },
+      {
+        id: 'janitor',
+        name: 'Janitorial Services',
+        icon: SprayCan,
+      },
+      {
+        id: 'security_operations',
+        name: 'Security & Facilities',
+        icon: ShieldCheck,
+      },
+      {
+        id: 'chef_operations',
+        name: 'Chef & Kitchen',
+        icon: ChefHat,
       },
     ],
   },

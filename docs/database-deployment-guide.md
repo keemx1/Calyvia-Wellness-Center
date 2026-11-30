@@ -62,6 +62,21 @@ Step 7: 07_storage_buckets.sql
 Step 8: 09_verify.sql
 ```
 
+For an existing deployment, apply each additive migration in ascending order after the base scripts:
+
+```
+10_employee_approval_workflow.sql
+11_admin_staff_management.sql
+12_cms_public_content.sql
+13_website_gallery.sql
+14_website_gallery_seed_existing.sql
+15_admission_intake_forms.sql
+16_clinical_forms.sql
+17_workforce_roles_operations.sql
+```
+
+`17_workforce_roles_operations.sql` is required before using the Digital Marketer, Janitor, Security Officer or Chef workspaces.
+
 > [!IMPORTANT]
 > **DO NOT** execute `08_seed_synthetic_data.sql` on a production database. Script 08 contains synthetic demonstration patients and mock billing data intended strictly for development, QA, and UAT environments.
 

@@ -1,0 +1,351 @@
+import { UserRole } from '@calyvia/shared';
+import { CreateWorkRecordDto, SubmitStaffReportDto } from './dto/workforce.dto';
+import { WorkforceActor } from './rules';
+import { WorkforceService } from './workforce.service';
+
+const actor = (id: string, role: UserRole): WorkforceActor => ({ id, role });
+
+function makePrisma() {
+  return {
+    staffOperation: {
+      findUnique: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    staffReport: {
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+    },
+    lead: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    user: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+  };
+}
+
+function makeNotifications() {
+  return {
+    notifyRoles: jest
+      .fn()
+      .mockResolvedValue({ recipients: 2, attempts: 4, delivered: 4, failed: 0 }),
+    notifyUsers: jest
+      .fn()
+      .mockResolvedValue({ recipients: 1, attempts: 2, delivered: 2, failed: 0 }),
+  };
+}
+
+const MANAGER_NOTIFY_ROLES = [UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN];
+
+describe('WorkforceService', () => {
+  let prisma: ReturnType<typeof makePrisma>;
+  let notifications: ReturnType<typeof makeNotifications>;
+  let service: WorkforceService;
+
+  beforeEach(() => {
+    prisma = makePrisma();
+    notifications = makeNotifications();
+    service = new WorkforceService(prisma as any, notifications as any);
+  });
+
+  describe('record visibility', () => {
+    it('shows staff only records they performed or were assigned to', async () => {
+      prisma.staffOperation.findMany.mockResolvedValue([
+        {
+          id: 'own-1',
+          domain: 'JANITOR',
+          recordType: 'JOB_CARD',
+          status: 'Assigned',
+          performedBy: 'janitor-1',
+          assignedTo: null,
+          occurredAt: new Date().toISOString(),
+          data: {},
+        },
+        {
+          id: 'other-1',
+          domain: 'JANITOR',
+          recordType: 'JOB_CARD',
+          status: 'Assigned',
+          performedBy: 'janitor-2',
+          assignedTo: 'janitor-2',
+          occurredAt: new Date().toISOString(),
+          data: {},
+        },
+      ]);
+      const rows = await service.getRecords(actor('janitor-1', UserRole.JANITOR), {
+        domain: 'JANITOR' as any,
+      });
+      expect(rows.map((row) => row.id)).toEqual(['own-1']);
+    });
+
+    it('shows managers all records in the requested domain', async () => {
+      prisma.staffOperation.findMany.mockResolvedValue([
+        { id: 'a', domain: 'CHEF', performedBy: 'chef-1', occurredAt: new Date().toISOString() },
+        { id: 'b', domain: 'CHEF', performedBy: 'chef-2', occurredAt: new Date().toISOString() },
+      ]);
+      const rows = await service.getRecords(actor('manager-1', UserRole.FACILITY_ADMIN), {
+        domain: 'CHEF' as any,
+      });
+      expect(rows).toHaveLength(2);
+    });
+  });
+
+  describe('approval gates and assignment alerts', () => {
+    it('lets only management create janitor job cards and alerts the assigned janitor', async () => {
+      prisma.staffOperation.create.mockImplementation(({ data }: any) => ({ id: 'card-new', ...data }));
+      const dto = {
+        domain: 'JANITOR',
+        recordType: 'JOB_CARD',
+        status: 'Assigned',
+        occurredAt: '2026-11-30',
+        data: { janitorMobileNumber: '0712345678' },
+      } as CreateWorkRecordDto;
+
+      await expect(
+        service.createRecord(actor('janitor-1', UserRole.JANITOR), dto),
+      ).rejects.toThrow(/only the director or facility manager/i);
+
+      await service.createRecord(actor('manager-1', UserRole.FACILITY_ADMIN), dto);
+      expect(notifications.notifyUsers).toHaveBeenCalledWith(
+        [{ id: null, phone: '0712345678' }],
+        expect.stringContaining('janitor job card'),
+      );
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.any(String),
+      );
+    });
+
+    it('blocks staff from publishing content or approving their own requisitions', async () => {
+      await expect(
+        service.createRecord(actor('market-1', UserRole.DIGITAL_MARKETER), {
+          domain: 'MARKETING',
+          recordType: 'CONTENT',
+          status: 'Published',
+          data: {},
+        } as CreateWorkRecordDto),
+      ).rejects.toThrow(/only the director or facility manager/i);
+
+      prisma.staffOperation.findUnique.mockResolvedValue({
+        id: 'req-1',
+        domain: 'CHEF',
+        recordType: 'REQUISITION',
+        status: 'Awaiting Manager Review',
+        performedBy: 'chef-1',
+        data: {},
+      });
+      await expect(
+        service.updateRecord(actor('chef-1', UserRole.CHEF), 'req-1', {
+          status: 'Approved',
+        } as any),
+      ).rejects.toThrow(/only the director or facility manager/i);
+      expect(prisma.staffOperation.update).not.toHaveBeenCalled();
+    });
+
+    it('alerts management when a chef requisition is submitted for review', async () => {
+      prisma.staffOperation.create.mockImplementation(({ data }: any) => ({ id: 'req-new', ...data }));
+      await service.createRecord(actor('chef-1', UserRole.CHEF), {
+        domain: 'CHEF',
+        recordType: 'REQUISITION',
+        status: 'Awaiting Manager Review',
+        data: { items: [] },
+      } as CreateWorkRecordDto);
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.stringContaining('requisition'),
+      );
+    });
+  });
+
+  describe('janitor job card actions', () => {
+    const card = {
+      id: 'card-1',
+      domain: 'JANITOR',
+      recordType: 'JOB_CARD',
+      status: 'Assigned',
+      performedBy: 'manager-1',
+      assignedTo: 'janitor-1',
+      data: { duties: [{ title: 'Mop floor', status: 'Not yet marked' }] },
+    };
+
+    beforeEach(() => {
+      prisma.staffOperation.findUnique.mockResolvedValue(card);
+      prisma.staffOperation.update.mockImplementation(({ data }: any) => ({ ...card, ...data }));
+    });
+
+    it('approves an assigned job card and notifies both managers', async () => {
+      const result = await service.performAction(actor('janitor-1', UserRole.JANITOR), card.id, {
+        action: 'accept',
+      } as any);
+      expect(result.status).toBe('Approved');
+      expect(prisma.staffOperation.update).toHaveBeenCalledWith({
+        where: { id: card.id },
+        data: expect.objectContaining({ status: 'Approved' }),
+      });
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.any(String),
+      );
+    });
+
+    it('declines an assigned job card with a reason and notifies both managers', async () => {
+      const result = await service.performAction(actor('janitor-1', UserRole.JANITOR), card.id, {
+        action: 'decline',
+        note: 'Unable to attend',
+      } as any);
+      expect(result.status).toBe('Declined');
+      expect(result.data.reason).toBe('Unable to attend');
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.any(String),
+      );
+    });
+
+    it('rejects a janitor who is not assigned to the card', async () => {
+      await expect(
+        service.performAction(actor('janitor-2', UserRole.JANITOR), card.id, { action: 'accept' } as any),
+      ).rejects.toThrow();
+      expect(prisma.staffOperation.update).not.toHaveBeenCalled();
+    });
+
+    it('submits a visit with per-duty statuses on complete', async () => {
+      prisma.staffOperation.findMany.mockResolvedValue([]);
+      prisma.staffOperation.create.mockImplementation(({ data }: any) => ({ id: 'visit-1', ...data }));
+      const result = await service.performAction(actor('janitor-1', UserRole.JANITOR), card.id, {
+        action: 'complete',
+        data: { dutyStatuses: [{ title: 'Mop floor', status: 'Completed' }] },
+      } as any);
+      expect(result.status).toBe('Submitted for Review');
+      expect(result.data.visitId).toBe('visit-1');
+      const visitCreate = prisma.staffOperation.create.mock.calls[0][0];
+      expect(visitCreate.data).toEqual(
+        expect.objectContaining({
+          recordType: 'VISIT',
+          status: 'Submitted',
+          data: expect.objectContaining({
+            duties: [{ title: 'Mop floor', status: 'Completed' }],
+            jobCardId: card.id,
+          }),
+        }),
+      );
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.any(String),
+      );
+    });
+  });
+
+  describe('reports and alerts', () => {
+    it('notifies the Director and Facility Manager when a staff report is submitted', async () => {
+      prisma.staffReport.create.mockImplementation(({ data }: any) => ({ id: 'report-1', ...data }));
+      const dto: SubmitStaffReportDto = {
+        domain: 'JANITOR' as any,
+        reportType: 'Weekly Report',
+        summary: 'All duties done',
+      };
+      await service.submitReport(actor('janitor-1', UserRole.JANITOR), dto);
+      expect(prisma.staffReport.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ domain: 'JANITOR', submittedBy: 'janitor-1' }),
+      });
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        MANAGER_NOTIFY_ROLES,
+        expect.stringContaining('JANITOR staff report'),
+      );
+    });
+
+    it('notifies the Director immediately when a critical incident is created', async () => {
+      prisma.staffOperation.create.mockImplementation(({ data }: any) => ({ id: 'incident-1', ...data }));
+      const dto = {
+        domain: 'SECURITY',
+        recordType: 'INCIDENT',
+        status: 'Open',
+        data: { severity: 'Critical' },
+      } as CreateWorkRecordDto;
+      await service.createRecord(actor('sec-1', UserRole.SECURITY_OFFICER), dto);
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(
+        [UserRole.SUPER_ADMIN],
+        expect.stringContaining('Critical security incident'),
+      );
+    });
+
+    it('forces unsatisfactory room inspection status even if Satisfactory was requested', async () => {
+      prisma.staffOperation.create.mockImplementation(({ data }: any) => ({ id: 'inspection-1', ...data }));
+      const dto = {
+        domain: 'SECURITY',
+        recordType: 'ROOM_INSPECTION',
+        status: 'Satisfactory',
+        data: { checklist: [{ item: 'Floor', passed: false }] },
+      } as CreateWorkRecordDto;
+      const created = await service.createRecord(actor('sec-1', UserRole.SECURITY_OFFICER), dto);
+      expect(created.status).toBe('Unsatisfactory');
+      expect(created.data.result).toBe('Unsatisfactory');
+    });
+  });
+
+  describe('security verification', () => {
+    it('forbids a manager from verifying a record they reported', async () => {
+      prisma.staffOperation.findUnique.mockResolvedValue({
+        id: 'visit-1',
+        domain: 'SECURITY',
+        recordType: 'PATROL',
+        performedBy: 'manager-1',
+        data: {},
+      });
+      await expect(
+        service.performAction(actor('manager-1', UserRole.FACILITY_ADMIN), 'visit-1', {
+          action: 'verify',
+        } as any),
+      ).rejects.toThrow(/reporter/i);
+    });
+
+    it('marks an independently reported security record completed and verified', async () => {
+      prisma.staffOperation.findUnique.mockResolvedValue({
+        id: 'visit-2',
+        domain: 'SECURITY',
+        recordType: 'PATROL',
+        performedBy: 'sec-1',
+        data: {},
+      });
+      prisma.staffOperation.update.mockImplementation(({ data }: any) => ({ id: 'visit-2', ...data }));
+      const updated = await service.performAction(
+        actor('manager-1', UserRole.FACILITY_ADMIN),
+        'visit-2',
+        { action: 'verify' } as any,
+      );
+      expect(updated).toEqual(
+        expect.objectContaining({
+          status: 'Completed',
+          data: expect.objectContaining({ action: 'Completed and verified', verified: true }),
+        }),
+      );
+      expect(notifications.notifyRoles).toHaveBeenCalledWith([UserRole.SUPER_ADMIN], expect.any(String));
+    });
+  });
+
+  describe('marketing enquiries', () => {
+    it('notifies the Director with phone and status only on follow-up', async () => {
+      const lead = {
+        id: 'lead-1',
+        phone: '0712345678',
+        followUpStatus: 'New',
+        followUpNote: '',
+        serviceInterest: 'General enquiry',
+      };
+      prisma.lead.findUnique.mockResolvedValue(lead);
+      prisma.lead.update.mockImplementation(({ data }: any) => ({ ...lead, ...data }));
+      await service.followUpLead(actor('market-1', UserRole.DIGITAL_MARKETER), lead.id, {
+        followUpStatus: 'Contacted',
+      } as any);
+      const call = notifications.notifyRoles.mock.calls[0];
+      expect(call[0]).toEqual([UserRole.SUPER_ADMIN]);
+      expect(call[1]).toContain('+254712345678');
+      expect(call[1]).toContain('Contacted');
+      expect(call[1]).not.toContain('General enquiry');
+    });
+  });
+});

@@ -169,3 +169,26 @@ Public endpoint receiving lead submissions directly from `https://calyviawellnes
   "message": "Seeking inpatient detox admission for my brother."
 }
 ```
+
+---
+
+## 7. Non-Clinical Workforce Operations
+
+All `/workforce` routes require a bearer token and an explicit role policy. Staff roles see only their own records; Director/Facility Manager roles see all records in the requested domain.
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `GET` | `/workforce/overview?domain=...` | Role-specific metrics, alerts and recent work |
+| `GET` | `/workforce/records?domain=...` | Work-register records with optional type/status/date filters |
+| `POST` | `/workforce/records` | Create a task, job card, visit, inspection, meal record, etc. |
+| `PATCH` | `/workforce/records/:id` | Update status or record data |
+| `POST` | `/workforce/records/:id/action` | Accept, decline, complete, verify, check out, resolve or review |
+| `GET` | `/workforce/reports?domain=...` | Work reports submitted to the Director |
+| `POST` | `/workforce/reports` | Submit a work report (notifies Director via SMS and WhatsApp) |
+| `GET` | `/workforce/leads` | Marketing enquiry register (CRM leads) |
+| `POST` | `/workforce/leads` | Record a new marketing enquiry |
+| `PATCH` | `/workforce/leads/:id/follow-up` | Update enquiry follow-up and notify Director |
+| `GET` | `/workforce/meal-plan` | Approved standard weekly menu (read-only) |
+| `POST` | `/workforce/reminders/procurement/trigger` | Manual weekly/monthly chef procurement reminder |
+
+See [`WORKFORCE_ROLES.md`](WORKFORCE_ROLES.md) for role mapping, notification rules and deployment notes.

@@ -18,7 +18,11 @@ DO $$ BEGIN
         'ADMISSIONS_FRONT_DESK',
         'FINANCE_BILLING',
         'INVENTORY_STORE',
-        'MANAGEMENT_EXECUTIVE'
+        'MANAGEMENT_EXECUTIVE',
+        'DIGITAL_MARKETER',
+        'JANITOR',
+        'SECURITY_OFFICER',
+        'CHEF'
     );
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;

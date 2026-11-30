@@ -525,6 +525,10 @@ export class SecurityService {
     if (d.includes('admission') || d.includes('front desk') || d.includes('reception')) return UserRole.ADMISSIONS_FRONT_DESK;
     if (d.includes('billing') || d.includes('finance') || d.includes('cashier')) return UserRole.FINANCE_BILLING;
     if (d.includes('inventory') || d.includes('store')) return UserRole.INVENTORY_STORE;
+    if (d.includes('marketing') || d.includes('digital media')) return UserRole.DIGITAL_MARKETER;
+    if (d.includes('janitor') || d.includes('cleaning') || d.includes('housekeeping')) return UserRole.JANITOR;
+    if (d.includes('security') || d.includes('guard')) return UserRole.SECURITY_OFFICER;
+    if (d.includes('chef') || d.includes('kitchen') || d.includes('catering')) return UserRole.CHEF;
     if (d.includes('facility') || d.includes('admin')) return UserRole.FACILITY_ADMIN;
     return UserRole.NURSE;
   }

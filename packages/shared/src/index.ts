@@ -14,6 +14,10 @@ export enum UserRole {
   FINANCE_BILLING = 'FINANCE_BILLING',
   INVENTORY_STORE = 'INVENTORY_STORE',
   MANAGEMENT_EXECUTIVE = 'MANAGEMENT_EXECUTIVE',
+  DIGITAL_MARKETER = 'DIGITAL_MARKETER',
+  JANITOR = 'JANITOR',
+  SECURITY_OFFICER = 'SECURITY_OFFICER',
+  CHEF = 'CHEF',
 }
 
 export enum PatientStatus {
@@ -255,6 +259,13 @@ export enum Permission {
   SYSTEM_SETTINGS_MANAGE = 'system_settings.manage',
   INTEGRATIONS_MANAGE = 'integrations.manage',
   CMS_MANAGE = 'cms.manage',
+
+  // Non-clinical workforce operations
+  MARKETING_WORK_MANAGE = 'marketing.work.manage',
+  JANITOR_WORK_MANAGE = 'janitor.work.manage',
+  SECURITY_WORK_MANAGE = 'security.work.manage',
+  CHEF_WORK_MANAGE = 'chef.work.manage',
+  WORKFORCE_MANAGEMENT_VIEW = 'workforce.management.view',
 }
 
 export const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
@@ -269,6 +280,10 @@ export const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
   [UserRole.FINANCE_BILLING]: 'Cashier & Billing Officer',
   [UserRole.INVENTORY_STORE]: 'Stores & Inventory Officer',
   [UserRole.MANAGEMENT_EXECUTIVE]: 'Management Executive',
+  [UserRole.DIGITAL_MARKETER]: 'Digital Marketing Officer',
+  [UserRole.JANITOR]: 'Janitorial Officer',
+  [UserRole.SECURITY_OFFICER]: 'Security Officer',
+  [UserRole.CHEF]: 'Chef / Kitchen Officer',
 };
 
 export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
@@ -277,13 +292,15 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'clinical', 'detox', 'counselling', 'appointments', 'pharmacy', 'rooms',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
     'discharge', 'aftercare', 'communication', 'feedback',
-    'security', 'system_admin', 'integrations', 'automation', 'cms', 'gallery'
+    'security', 'system_admin', 'integrations', 'automation', 'cms', 'gallery',
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
   ],
   [UserRole.FACILITY_ADMIN]: [
     'dashboard', 'reports', 'patients', 'crm', 'family', 'referrals', 'documents',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
     'discharge', 'aftercare', 'communication', 'feedback',
-    'security', 'system_admin', 'integrations', 'automation', 'cms'
+    'security', 'system_admin', 'integrations', 'automation', 'cms',
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
   ],
   [UserRole.MEDICAL_DIRECTOR]: [
     'dashboard', 'reports', 'patients', 'clinical', 'detox', 'counselling',
@@ -319,8 +336,13 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'inventory', 'pharmacy', 'tasks'
   ],
   [UserRole.MANAGEMENT_EXECUTIVE]: [
-    'dashboard', 'reports', 'crm', 'billing', 'feedback', 'incidents', 'cms'
+    'dashboard', 'reports', 'crm', 'billing', 'feedback', 'incidents', 'cms',
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
   ],
+  [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'tasks'],
+  [UserRole.JANITOR]: ['janitor', 'tasks'],
+  [UserRole.SECURITY_OFFICER]: ['security_operations', 'incidents', 'tasks'],
+  [UserRole.CHEF]: ['chef_operations', 'tasks'],
 };
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
@@ -334,6 +356,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.TASKS_MANAGE, Permission.INVENTORY_MANAGE, Permission.DISCHARGE_MANAGE, Permission.AFTERCARE_MANAGE,
     Permission.COMMUNICATION_MANAGE, Permission.FEEDBACK_MANAGE, Permission.SECURITY_AUDIT_VIEW,
     Permission.SYSTEM_SETTINGS_MANAGE, Permission.INTEGRATIONS_MANAGE, Permission.CMS_MANAGE,
+    Permission.WORKFORCE_MANAGEMENT_VIEW, Permission.MARKETING_WORK_MANAGE,
+    Permission.JANITOR_WORK_MANAGE, Permission.SECURITY_WORK_MANAGE, Permission.CHEF_WORK_MANAGE,
   ],
   [UserRole.MEDICAL_DIRECTOR]: [
     Permission.DASHBOARD_VIEW, Permission.REPORTS_CLINICAL_VIEW, Permission.REPORTS_EXECUTIVE_VIEW,
@@ -382,7 +406,17 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.DASHBOARD_VIEW, Permission.REPORTS_EXECUTIVE_VIEW, Permission.REPORTS_FINANCIAL_VIEW,
     Permission.REPORTS_CLINICAL_VIEW, Permission.CRM_LEADS_MANAGE, Permission.BILLING_VIEW,
     Permission.FEEDBACK_MANAGE, Permission.INCIDENTS_MANAGE, Permission.CMS_MANAGE,
+    Permission.WORKFORCE_MANAGEMENT_VIEW, Permission.MARKETING_WORK_MANAGE,
+    Permission.JANITOR_WORK_MANAGE, Permission.SECURITY_WORK_MANAGE, Permission.CHEF_WORK_MANAGE,
   ],
+  [UserRole.DIGITAL_MARKETER]: [
+    Permission.MARKETING_WORK_MANAGE, Permission.CRM_LEADS_MANAGE, Permission.TASKS_MANAGE,
+  ],
+  [UserRole.JANITOR]: [Permission.JANITOR_WORK_MANAGE, Permission.TASKS_MANAGE],
+  [UserRole.SECURITY_OFFICER]: [
+    Permission.SECURITY_WORK_MANAGE, Permission.INCIDENTS_MANAGE, Permission.TASKS_MANAGE,
+  ],
+  [UserRole.CHEF]: [Permission.CHEF_WORK_MANAGE, Permission.TASKS_MANAGE],
 };
 
 export function canAccessModule(role: UserRole | string | undefined, moduleId: string): boolean {
@@ -404,6 +438,10 @@ export function getDefaultModuleForRole(role: UserRole | string | undefined): st
   if (role === UserRole.ADMISSIONS_FRONT_DESK) return 'patients';
   if (role === UserRole.PHARMACIST) return 'pharmacy';
   if (role === UserRole.INVENTORY_STORE) return 'inventory';
+  if (role === UserRole.DIGITAL_MARKETER) return 'digital_marketing';
+  if (role === UserRole.JANITOR) return 'janitor';
+  if (role === UserRole.SECURITY_OFFICER) return 'security_operations';
+  if (role === UserRole.CHEF) return 'chef_operations';
   return 'dashboard';
 }
 

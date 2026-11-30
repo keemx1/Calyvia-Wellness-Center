@@ -425,7 +425,7 @@ Substance use disorder records carry heightened sensitivity and social stigma. U
 
 ## 6. Strict Least-Privilege Role-Based Access Control (RBAC)
 
-The system defines 11 distinct staff roles:
+The system defines 15 distinct staff roles:
 
 1. `SUPER_ADMIN`: System maintenance, configuration, user account creation.
 2. `FACILITY_ADMIN`: Day-to-day operations, bed definitions, tariff management, staff assignments.
@@ -438,6 +438,12 @@ The system defines 11 distinct staff roles:
 9. `FINANCE_BILLING`: Invoices, receipts, M-Pesa STK push trigger, statements, payment arrangements.
 10. `INVENTORY_STORE`: Kitchen, cleaning, and general consumables stock and procurement.
 11. `MANAGEMENT_EXECUTIVE`: Executive dashboard, read-only analytics, financial performance, clinical KPIs.
+12. `DIGITAL_MARKETER`: Marketing tasks, content approval workflow, enquiries, activities/spend and weekly reports.
+13. `JANITOR`: Visit-based job cards, approval, work reports and supplies/issues.
+14. `SECURITY_OFFICER`: Shift reports, visitor register, room inspections, patrols, incidents and handovers.
+15. `CHEF`: Meal records, kitchen checks, stock, requisitions and procurement reminders.
+
+Non-clinical workforce roles are isolated from patient clinical records and are documented in [`WORKFORCE_ROLES.md`](WORKFORCE_ROLES.md).
 
 ### Access Matrix Summary
 
@@ -460,6 +466,7 @@ The system defines 11 distinct staff roles:
 | **17. Aftercare** | Read | Review | Review | - | CRUD | - | - | - | - | Read |
 | **23. Reports** | Full | Clinical | Clinical | Shift | Therapy | Drug | Lead/Bed | Financial | Stock | Full |
 | **24. Security & Audit** | Full | Audit | - | - | - | - | - | - | - | Audit |
+| **25. Workforce Workspaces** | Full (Director) | - | - | - | - | - | - | - | - | Oversight |
 
 ---
 

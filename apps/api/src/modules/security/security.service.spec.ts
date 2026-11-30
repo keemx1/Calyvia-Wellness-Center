@@ -212,5 +212,24 @@ describe('SecurityService (Authentication & Password Security)', () => {
       expect(canAccessModule(UserRole.SUPER_ADMIN, 'billing')).toBe(true);
       expect(canAccessModule(UserRole.SUPER_ADMIN, 'clinical')).toBe(true);
     });
+
+    it('should confine non-clinical staff roles to their own workspaces', () => {
+      expect(canAccessModule(UserRole.DIGITAL_MARKETER, 'digital_marketing')).toBe(true);
+      expect(canAccessModule(UserRole.DIGITAL_MARKETER, 'clinical')).toBe(false);
+
+      expect(canAccessModule(UserRole.JANITOR, 'janitor')).toBe(true);
+      expect(canAccessModule(UserRole.JANITOR, 'billing')).toBe(false);
+
+      expect(canAccessModule(UserRole.SECURITY_OFFICER, 'security_operations')).toBe(true);
+      expect(canAccessModule(UserRole.SECURITY_OFFICER, 'patients')).toBe(false);
+
+      expect(canAccessModule(UserRole.CHEF, 'chef_operations')).toBe(true);
+      expect(canAccessModule(UserRole.CHEF, 'pharmacy')).toBe(false);
+
+      expect(canAccessModule(UserRole.SUPER_ADMIN, 'digital_marketing')).toBe(true);
+      expect(canAccessModule(UserRole.SUPER_ADMIN, 'janitor')).toBe(true);
+      expect(canAccessModule(UserRole.SUPER_ADMIN, 'security_operations')).toBe(true);
+      expect(canAccessModule(UserRole.SUPER_ADMIN, 'chef_operations')).toBe(true);
+    });
   });
 });
