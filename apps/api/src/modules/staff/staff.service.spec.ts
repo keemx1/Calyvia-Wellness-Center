@@ -1,12 +1,14 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { StaffService } from './staff.service';
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
 import { UserRole } from '@calyvia/shared';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
 describe('StaffService (Admin-Controlled Staff Management)', () => {
   let service: StaffService;
   let mockPrisma: any;
+  let mockCommunication: any;
 
   const mockAdminUser = {
     id: 'admin-uuid-001',
@@ -51,10 +53,15 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
       },
     };
 
+    mockCommunication = {
+      sendMessage: jest.fn().mockResolvedValue({ id: 'msg-001', deliveryStatus: 'SENT' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         StaffService,
         { provide: PrismaService, useValue: mockPrisma },
+        { provide: CommunicationService, useValue: mockCommunication },
       ],
     }).compile();
 
@@ -98,6 +105,53 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
     expect(mockPrisma.user.create).toHaveBeenCalled();
     expect(mockPrisma.staffProfile.create).toHaveBeenCalled();
     expect(mockPrisma.auditLog.create).toHaveBeenCalled();
+    expect(res.credentialDelivery.delivered).toEqual(['SMS', 'WHATSAPP']);
+    expect(mockCommunication.sendMessage).toHaveBeenCalledTimes(2);
+    expect(mockCommunication.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipient: '+254722000111',
+        recipientType: 'STAFF',
+        body: expect.stringContaining('ClinicalSecure#2026'),
+        logBody: expect.not.stringContaining('ClinicalSecure#2026'),
+      }),
+    );
+    expect(JSON.stringify(res)).not.toContain('ClinicalSecure#2026');
+  });
+
+  it('should deliver credentials only on the requested channel', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    await service.createStaffAccount(mockAdminUser, {
+      fullName: 'Janitor John',
+      email: 'john.janitor@calyviawellness.co.ke',
+      phone: '0712345678',
+      department: 'Housekeeping / Janitorial',
+      jobTitle: 'Janitor',
+      role: UserRole.JANITOR,
+      initialPassword: 'Janitor#2026',
+      credentialChannel: 'SMS',
+    });
+
+    expect(mockCommunication.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mockCommunication.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: 'SMS', recipient: '+254712345678' }),
+    );
+  });
+
+  it('should reject staff provisioning without a contact phone', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(
+      service.createStaffAccount(mockAdminUser, {
+        fullName: 'No Phone',
+        email: 'no.phone@calyviawellness.co.ke',
+        department: 'Digital Marketing',
+        jobTitle: 'Marketer',
+        role: UserRole.DIGITAL_MARKETER,
+        initialPassword: 'Password#2026',
+      }),
+    ).rejects.toThrow(/valid contact phone/i);
+    expect(mockPrisma.user.create).not.toHaveBeenCalled();
   });
 
   it('should prevent Facility Administrator from escalating privileges to SUPER_ADMIN', async () => {
@@ -182,7 +236,40 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
     ).rejects.toThrow(ForbiddenException);
   });
 
-  it('should allow administrator to reset staff password with temporary password flag', async () => {
+  it('should allow administrator to reset staff password and deliver credentials by WhatsApp', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      id: 'target-001',
+      email: 'target@calyviawellness.co.ke',
+      fullName: 'Target Staff',
+      phone: '0712345678',
+      role: UserRole.NURSE,
+    });
+
+    const res = await service.resetStaffPassword(mockAdminUser, 'target-001', {
+      newPassword: 'BrandNewPassword#2026',
+      mustChangePassword: true,
+      credentialChannel: 'WHATSAPP',
+    });
+
+    expect(res.success).toBe(true);
+    expect(res.credentialDelivery.delivered).toEqual(['WHATSAPP']);
+    expect(mockPrisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'target-001' },
+        data: expect.objectContaining({ mustChangePassword: true }),
+      }),
+    );
+    expect(mockCommunication.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: 'WHATSAPP',
+        body: expect.stringContaining('BrandNewPassword#2026'),
+        logBody: expect.not.stringContaining('BrandNewPassword#2026'),
+      }),
+    );
+    expect(JSON.stringify(res)).not.toContain('BrandNewPassword#2026');
+  });
+
+  it('should reject a password reset when the employee has no contact phone', async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       id: 'target-001',
       email: 'target@calyviawellness.co.ke',
@@ -190,18 +277,12 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
       role: UserRole.NURSE,
     });
 
-    const res = await service.resetStaffPassword(mockAdminUser, 'target-001', {
-      newPassword: 'BrandNewPassword#2026',
-      mustChangePassword: true,
-    });
-
-    expect(res.success).toBe(true);
-    expect(mockPrisma.user.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 'target-001' },
-        data: expect.objectContaining({ mustChangePassword: true }),
+    await expect(
+      service.resetStaffPassword(mockAdminUser, 'target-001', {
+        newPassword: 'BrandNewPassword#2026',
       }),
-    );
+    ).rejects.toThrow(/valid contact phone/i);
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
   });
 
   it('should allow administrator to suspend and activate staff account', async () => {

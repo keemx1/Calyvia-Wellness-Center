@@ -1,6 +1,8 @@
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength, IsEnum, IsBoolean } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength, IsEnum, IsBoolean, IsIn } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '@calyvia/shared';
+
+export type StaffCredentialChannel = 'BOTH' | 'SMS' | 'WHATSAPP';
 
 export class CreateStaffAccountDto {
   @ApiProperty({ example: 'Nurse Grace Muthoni' })
@@ -47,6 +49,15 @@ export class CreateStaffAccountDto {
   @IsBoolean()
   @IsOptional()
   mustChangePassword?: boolean;
+
+  @ApiPropertyOptional({
+    example: 'BOTH',
+    enum: ['BOTH', 'SMS', 'WHATSAPP'],
+    description: 'Channel used to send the portal login link and one-time credentials to the employee.',
+  })
+  @IsIn(['BOTH', 'SMS', 'WHATSAPP'])
+  @IsOptional()
+  credentialChannel?: StaffCredentialChannel;
 
   @ApiPropertyOptional({ example: 'NCK/RN/2024/8892' })
   @IsString()
@@ -121,6 +132,15 @@ export class ResetStaffPasswordDto {
   @IsBoolean()
   @IsOptional()
   mustChangePassword?: boolean;
+
+  @ApiPropertyOptional({
+    example: 'BOTH',
+    enum: ['BOTH', 'SMS', 'WHATSAPP'],
+    description: 'Channel used to send the refreshed portal login link and one-time credentials.',
+  })
+  @IsIn(['BOTH', 'SMS', 'WHATSAPP'])
+  @IsOptional()
+  credentialChannel?: StaffCredentialChannel;
 }
 
 export class UpdateStaffStatusDto {

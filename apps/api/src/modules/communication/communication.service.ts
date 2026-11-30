@@ -41,6 +41,11 @@ export interface SendMessageDto {
   templateKey?: string;
   /** Values for {{placeholders}} in the template. */
   variables?: Record<string, unknown>;
+  /**
+   * Optional redacted text stored in communication_logs instead of `body`.
+   * Used for one-time credentials so passwords are never persisted in logs.
+   */
+  logBody?: string;
 }
 
 /**
@@ -152,7 +157,7 @@ export class CommunicationService implements OnModuleInit {
         recipientType: (dto.recipientType || 'PATIENT').toUpperCase(),
         recipientPhone: recipient,
         messageType: channel,
-        messageBody: body,
+        messageBody: (dto.logBody ?? body).trim() || body,
         provider: providerName.toUpperCase(),
         providerMessageId,
         deliveryStatus,

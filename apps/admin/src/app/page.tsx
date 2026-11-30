@@ -124,6 +124,34 @@ const MODULE_TITLES: Record<string, string> = {
   chef_operations: 'Chef Management',
 };
 
+const STAFF_DEPARTMENT_OPTIONS = [
+  { value: 'Clinical Operations', label: 'Clinical Operations (Psychiatry / Doctors)' },
+  { value: 'Inpatient Nursing', label: 'Inpatient Nursing (Detox Ward)' },
+  { value: 'Psychological Therapy', label: 'Counselling & Psychology' },
+  { value: 'Pharmacy & Dispensary', label: 'Pharmacy & Dispensary' },
+  { value: 'Admissions & Front Desk', label: 'Admissions & Front Desk' },
+  { value: 'Billing & Finance', label: 'Billing & Finance' },
+  { value: 'Stores & Inventory', label: 'Stores & Inventory' },
+  { value: 'Executive Management & Administration', label: 'Executive Administration' },
+  { value: 'Digital Marketing', label: 'Digital Marketing' },
+  { value: 'Housekeeping / Janitorial', label: 'Housekeeping / Janitorial' },
+  { value: 'Security & Facilities', label: 'Security & Facilities' },
+  { value: 'Kitchen & Catering', label: 'Kitchen & Catering' },
+];
+
+const ROLE_DEPARTMENT_DEFAULTS: Record<string, string> = {
+  DIGITAL_MARKETER: 'Digital Marketing',
+  JANITOR: 'Housekeeping / Janitorial',
+  SECURITY_OFFICER: 'Security & Facilities',
+  CHEF: 'Kitchen & Catering',
+};
+
+const CREDENTIAL_CHANNEL_OPTIONS = [
+  { value: 'BOTH', label: 'SMS + WhatsApp (recommended)' },
+  { value: 'SMS', label: 'SMS only (ByteWave)' },
+  { value: 'WHATSAPP', label: 'WhatsApp only' },
+];
+
 export default function AdminDashboardPage() {
   const { user, token, isLoading, defaultModule, updateProfile } = useAuth();
   const workforceIsManagement = !!user && [
@@ -231,6 +259,7 @@ export default function AdminDashboardPage() {
     role: 'NURSE',
     initialPassword: '',
     mustChangePassword: true,
+    credentialChannel: 'BOTH' as 'BOTH' | 'SMS' | 'WHATSAPP',
     status: 'ACTIVE' as 'ACTIVE' | 'SUSPENDED',
     licenseNumber: '',
     licenseBoard: '',
@@ -259,6 +288,7 @@ export default function AdminDashboardPage() {
   const [resetPasswordForm, setResetPasswordForm] = useState({
     newPassword: '',
     mustChangePassword: true,
+    credentialChannel: 'BOTH' as 'BOTH' | 'SMS' | 'WHATSAPP',
   });
   const [showResetPassword, setShowResetPassword] = useState<boolean>(false);
   const [resettingPassword, setResettingPassword] = useState<boolean>(false);
@@ -338,6 +368,11 @@ export default function AdminDashboardPage() {
       return;
     }
 
+    if (!createStaffForm.phone.trim()) {
+      setCreateStaffError('A contact phone is required so the login credentials can be delivered by SMS/WhatsApp.');
+      return;
+    }
+
     setCreatingStaff(true);
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -354,9 +389,16 @@ export default function AdminDashboardPage() {
 
       if (res.ok) {
         setIsCreateStaffOpen(false);
+        const delivered: string[] = data.credentialDelivery?.delivered || [];
+        const failed: string[] = data.credentialDelivery?.failed || [];
+        const deliveryNote = failed.length
+          ? ` Credential delivery failed via ${failed.join(' and ')}.`
+          : delivered.length
+            ? ` Login credentials sent via ${delivered.join(' and ')}.`
+            : '';
         setStaffActionFeedback({
           type: 'success',
-          message: data.message || `Staff account provisioned successfully for ${createStaffForm.fullName}.`,
+          message: `${data.message || `Staff account provisioned successfully for ${createStaffForm.fullName}.`}${deliveryNote}`,
         });
         setCreateStaffForm({
           fullName: '',
@@ -367,6 +409,7 @@ export default function AdminDashboardPage() {
           role: 'NURSE',
           initialPassword: '',
           mustChangePassword: true,
+          credentialChannel: 'BOTH',
           status: 'ACTIVE',
           licenseNumber: '',
           licenseBoard: '',
@@ -443,6 +486,7 @@ export default function AdminDashboardPage() {
     setResetPasswordForm({
       newPassword: generateStrongPassword(),
       mustChangePassword: true,
+      credentialChannel: 'BOTH',
     });
     setResetPasswordError(null);
     setIsResetPasswordOpen(true);
@@ -455,6 +499,11 @@ export default function AdminDashboardPage() {
 
     if (!resetPasswordForm.newPassword || resetPasswordForm.newPassword.length < 8) {
       setResetPasswordError('Provisioned password must be at least 8 characters long.');
+      return;
+    }
+
+    if (!selectedStaffUser.phone?.trim()) {
+      setResetPasswordError('This employee has no contact phone. Add one before resetting their credentials.');
       return;
     }
 
@@ -474,9 +523,16 @@ export default function AdminDashboardPage() {
 
       if (res.ok) {
         setIsResetPasswordOpen(false);
+        const delivered: string[] = data.credentialDelivery?.delivered || [];
+        const failed: string[] = data.credentialDelivery?.failed || [];
+        const deliveryNote = failed.length
+          ? ` Credential delivery failed via ${failed.join(' and ')}.`
+          : delivered.length
+            ? ` Login credentials sent via ${delivered.join(' and ')}.`
+            : '';
         setStaffActionFeedback({
           type: 'success',
-          message: data.message || `Credentials reset successfully for ${selectedStaffUser.fullName}.`,
+          message: `${data.message || `Credentials reset successfully for ${selectedStaffUser.fullName}.`}${deliveryNote}`,
         });
         await fetchStaffAccounts();
       } else {
@@ -2357,6 +2413,7 @@ export default function AdminDashboardPage() {
                             role: 'NURSE',
                             initialPassword: generateStrongPassword(),
                             mustChangePassword: true,
+                            credentialChannel: 'BOTH',
                             status: 'ACTIVE',
                             licenseNumber: '',
                             licenseBoard: 'Nursing Council of Kenya',
@@ -2456,14 +2513,11 @@ export default function AdminDashboardPage() {
                         className="bg-surface border border-border rounded-xl px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary transition-all"
                       >
                         <option value="ALL">All Departments</option>
-                        <option value="Clinical Operations">Clinical Operations (Psychiatry / Doctors)</option>
-                        <option value="Inpatient Nursing">Inpatient Nursing (Detox Ward)</option>
-                        <option value="Psychological Therapy">Counselling & Psychology</option>
-                        <option value="Pharmacy & Dispensary">Pharmacy & Dispensary</option>
-                        <option value="Admissions & Front Desk">Admissions & Front Desk</option>
-                        <option value="Billing & Finance">Billing & Finance</option>
-                        <option value="Stores & Inventory">Stores & Inventory</option>
-                        <option value="Executive Management & Administration">Executive Administration</option>
+                        {STAFF_DEPARTMENT_OPTIONS.map((department) => (
+                          <option key={department.value} value={department.value}>
+                            {department.label}
+                          </option>
+                        ))}
                       </select>
 
                       {/* Role Filter */}
@@ -3935,7 +3989,9 @@ export default function AdminDashboardPage() {
 
                 {/* Contact Phone */}
                 <div className="space-y-1">
-                  <label className="block text-foreground font-semibold">Contact Phone (+254)</label>
+                  <label className="block text-foreground font-semibold">
+                    Contact Phone (+254) <span className="text-danger">*</span>
+                  </label>
                   <input
                     type="tel"
                     value={createStaffForm.phone}
@@ -3955,14 +4011,11 @@ export default function AdminDashboardPage() {
                     onChange={(e) => setCreateStaffForm({ ...createStaffForm, department: e.target.value })}
                     className="w-full bg-surface-subtle border border-border rounded-xl px-3.5 py-2.5 text-foreground focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
                   >
-                    <option value="Clinical Operations">Clinical Operations (Psychiatry / Doctors)</option>
-                    <option value="Inpatient Nursing">Inpatient Nursing (Detox Ward)</option>
-                    <option value="Psychological Therapy">Counselling & Psychology</option>
-                    <option value="Pharmacy & Dispensary">Pharmacy & Dispensary</option>
-                    <option value="Admissions & Front Desk">Admissions & Front Desk</option>
-                    <option value="Billing & Finance">Billing & Finance</option>
-                    <option value="Stores & Inventory">Stores & Inventory</option>
-                    <option value="Executive Management & Administration">Executive Administration</option>
+                    {STAFF_DEPARTMENT_OPTIONS.map((department) => (
+                      <option key={department.value} value={department.value}>
+                        {department.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -3988,7 +4041,14 @@ export default function AdminDashboardPage() {
                   </label>
                   <select
                     value={createStaffForm.role}
-                    onChange={(e) => setCreateStaffForm({ ...createStaffForm, role: e.target.value })}
+                    onChange={(e) => {
+                      const role = e.target.value;
+                      setCreateStaffForm((previous) => ({
+                        ...previous,
+                        role,
+                        department: ROLE_DEPARTMENT_DEFAULTS[role] || previous.department,
+                      }));
+                    }}
                     className="w-full bg-surface-subtle border border-border rounded-xl px-3.5 py-2.5 text-foreground focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-medium transition-all"
                   >
                     <option value="NURSE">Nurse / Clinical Detox Ward (NURSE)</option>
@@ -4055,6 +4115,29 @@ export default function AdminDashboardPage() {
                   <label htmlFor="createMustChange" className="text-xs text-muted-foreground select-none cursor-pointer">
                     Require employee to change this password on their first successful sign-in
                   </label>
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <label className="text-foreground font-semibold">Send Credentials Via</label>
+                  <select
+                    value={createStaffForm.credentialChannel}
+                    onChange={(e) =>
+                      setCreateStaffForm({
+                        ...createStaffForm,
+                        credentialChannel: e.target.value as 'BOTH' | 'SMS' | 'WHATSAPP',
+                      })
+                    }
+                    className="w-full bg-surface border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-primary text-xs"
+                  >
+                    {CREDENTIAL_CHANNEL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Only the portal link, email address and temporary password are sent. Passwords are redacted from communication logs.
+                  </p>
                 </div>
               </div>
 
@@ -4184,13 +4267,21 @@ export default function AdminDashboardPage() {
 
                 <div className="space-y-1">
                   <label className="block text-foreground font-semibold">Department</label>
-                  <input
-                    type="text"
+                  <select
                     required
                     value={editStaffForm.department}
                     onChange={(e) => setEditStaffForm({ ...editStaffForm, department: e.target.value })}
                     className="w-full bg-surface-subtle border border-border rounded-xl px-3.5 py-2.5 text-foreground focus:outline-none focus:border-primary text-xs"
-                  />
+                  >
+                    {!STAFF_DEPARTMENT_OPTIONS.some((option) => option.value === editStaffForm.department) && (
+                      <option value={editStaffForm.department}>{editStaffForm.department || 'Select department'}</option>
+                    )}
+                    {STAFF_DEPARTMENT_OPTIONS.map((department) => (
+                      <option key={department.value} value={department.value}>
+                        {department.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="space-y-1">
@@ -4208,7 +4299,14 @@ export default function AdminDashboardPage() {
                   <label className="block text-foreground font-semibold">Assigned System Role</label>
                   <select
                     value={editStaffForm.role}
-                    onChange={(e) => setEditStaffForm({ ...editStaffForm, role: e.target.value })}
+                    onChange={(e) => {
+                      const role = e.target.value;
+                      setEditStaffForm((previous) => ({
+                        ...previous,
+                        role,
+                        department: ROLE_DEPARTMENT_DEFAULTS[role] || previous.department,
+                      }));
+                    }}
                     className="w-full bg-surface-subtle border border-border rounded-xl px-3.5 py-2.5 text-foreground focus:outline-none focus:border-primary font-medium text-xs"
                   >
                     <option value="NURSE">Nurse (NURSE)</option>
@@ -4388,6 +4486,29 @@ export default function AdminDashboardPage() {
                   <label htmlFor="resetMustChange" className="text-xs text-muted-foreground select-none cursor-pointer">
                     Force password change upon employee sign-in
                   </label>
+                </div>
+
+                <div className="space-y-1 pt-1">
+                  <label className="text-foreground font-semibold">Send Credentials Via</label>
+                  <select
+                    value={resetPasswordForm.credentialChannel}
+                    onChange={(e) =>
+                      setResetPasswordForm({
+                        ...resetPasswordForm,
+                        credentialChannel: e.target.value as 'BOTH' | 'SMS' | 'WHATSAPP',
+                      })
+                    }
+                    className="w-full bg-surface-subtle border border-border rounded-xl px-3 py-2 text-foreground focus:outline-none focus:border-primary text-xs"
+                  >
+                    {CREDENTIAL_CHANNEL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Sent to {selectedStaffUser.phone || 'the employee contact phone'} as login credentials only.
+                  </p>
                 </div>
               </div>
 

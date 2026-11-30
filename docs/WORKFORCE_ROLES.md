@@ -11,6 +11,27 @@ Calyvia supports four role-specific workspaces in addition to the existing clini
 
 The Director is the `SUPER_ADMIN` role. Notification recipient phone numbers are read from active staff accounts, never from a hardcoded list. Marketing enquiries reuse the existing `leads` CRM register with additional follow-up columns; they must never contain clinical or patient-identifying details.
 
+## Staff provisioning
+
+The **Staff & Tasks** account form provides these departments for all roles, including the four new workspaces:
+
+- Clinical Operations
+- Inpatient Nursing
+- Psychological Therapy
+- Pharmacy & Dispensary
+- Admissions & Front Desk
+- Billing & Finance
+- Stores & Inventory
+- Executive Management & Administration
+- Digital Marketing
+- Housekeeping / Janitorial
+- Security & Facilities
+- Kitchen & Catering
+
+Selecting a new workforce role automatically sets its matching department, while the department remains editable. A contact phone is mandatory because portal credentials are delivered to the employee, not merely displayed to the administrator.
+
+On account creation and on administrator password reset, the API sends only the portal link, institutional email and temporary password to the employee via ByteWave SMS and/or WhatsApp. The selected channel is `BOTH`, `SMS` or `WHATSAPP`. The password is redacted from `communication_logs`, excluded from API responses and excluded from application logs; only a delivery confirmation is stored. The portal URL defaults to `https://portal.calyviawellness.co.ke` and can be overridden with `STAFF_PORTAL_URL` in the API environment.
+
 ## Deployment
 
 Apply `supabase/sql/17_workforce_roles_operations.sql` after `16_clinical_forms.sql`. It is idempotent and:

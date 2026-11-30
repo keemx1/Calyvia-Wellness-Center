@@ -8,19 +8,24 @@ import {
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../database/prisma.service';
 import { SupabaseService } from '../../database/supabase.service';
-import { UserRole } from '@calyvia/shared';
+import { CommunicationChannel, KenyaUtils, UserRole } from '@calyvia/shared';
+import { CommunicationService } from '../communication/communication.service';
 import {
   CreateStaffAccountDto,
   UpdateStaffAccountDto,
   ResetStaffPasswordDto,
   UpdateStaffStatusDto,
+  StaffCredentialChannel,
 } from './dto/staff.dto';
 
 @Injectable()
 export class StaffService {
   private readonly logger = new Logger(StaffService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly communication: CommunicationService,
+  ) {}
 
   private async hashPassword(password: string): Promise<string> {
     return argon2.hash(password, {
@@ -29,6 +34,55 @@ export class StaffService {
       timeCost: 3,
       parallelism: 4,
     });
+  }
+
+  private credentialChannels(channel?: StaffCredentialChannel): CommunicationChannel[] {
+    if (channel === 'SMS') return [CommunicationChannel.SMS];
+    if (channel === 'WHATSAPP') return [CommunicationChannel.WHATSAPP];
+    return [CommunicationChannel.SMS, CommunicationChannel.WHATSAPP];
+  }
+
+  /**
+   * Deliver only the portal login link and one-time credentials. The password is
+   * redacted from communication_logs via `logBody` and is never returned in the
+   * API response or written to the application log.
+   */
+  private async sendStaffCredentials(
+    input: {
+      fullName: string;
+      email: string;
+      password: string;
+      phone: string;
+      channel?: StaffCredentialChannel;
+    },
+  ): Promise<{ delivered: string[]; failed: string[] }> {
+    const channels = this.credentialChannels(input.channel);
+    const portalUrl = (process.env.STAFF_PORTAL_URL || 'https://portal.calyviawellness.co.ke').trim();
+    const body =
+      `Calyvia Wellness staff login: ${portalUrl}\n` +
+      `Email: ${input.email}\n` +
+      `Temporary password: ${input.password}\n` +
+      'You will be asked to change this password at your first sign-in.';
+    const logBody = `Calyvia Wellness staff login credentials delivered to ${input.fullName.trim()}.`;
+    const delivered: string[] = [];
+    const failed: string[] = [];
+
+    for (const channel of channels) {
+      try {
+        await this.communication.sendMessage({
+          recipient: input.phone,
+          channel,
+          body,
+          logBody,
+          recipientType: 'STAFF',
+        });
+        delivered.push(channel);
+      } catch (err: any) {
+        failed.push(channel);
+        this.logger.warn(`Staff credential delivery via ${channel} failed: ${err?.message || 'unknown error'}`);
+      }
+    }
+    return { delivered, failed };
   }
 
   /**
@@ -156,6 +210,12 @@ export class StaffService {
       throw new BadRequestException('Initial temporary password must be at least 8 characters long.');
     }
 
+    // Credentials are delivered by SMS/WhatsApp, so a valid staff phone is required.
+    const recipientPhone = KenyaUtils.normalizePhoneNumber(String(dto.phone ?? ''));
+    if (!/^\+\d{9,15}$/.test(recipientPhone)) {
+      throw new BadRequestException('A valid contact phone is required to deliver the login credentials.');
+    }
+
     let supabaseAuthUserId: string | null = null;
 
     // 4. Provision in Supabase Auth via Admin API (trusted server-side operation)
@@ -256,6 +316,7 @@ export class StaffService {
                 jobTitle: dto.jobTitle,
                 status: initialStatus,
                 mustChangePassword,
+                credentialChannel: dto.credentialChannel ?? 'BOTH',
                 createdBy: adminId,
                 createdAt: new Date().toISOString(),
               },
@@ -276,9 +337,18 @@ export class StaffService {
       throw new BadRequestException(`Failed to create staff record: ${dbErr.message}`);
     }
 
+    const credentialDelivery = await this.sendStaffCredentials({
+      fullName: dto.fullName,
+      email: normalizedEmail,
+      password: dto.initialPassword,
+      phone: recipientPhone,
+      channel: dto.credentialChannel,
+    });
+
     return {
       success: true,
       message: `Staff account for '${dto.fullName}' (${normalizedEmail}) provisioned successfully with role '${dto.role}'.`,
+      credentialDelivery,
       user: {
         id: createdUser?.id || supabaseAuthUserId,
         email: normalizedEmail,
@@ -453,6 +523,11 @@ export class StaffService {
       throw new BadRequestException('New password must be at least 8 characters long.');
     }
 
+    const recipientPhone = KenyaUtils.normalizePhoneNumber(String(targetUser.phone ?? ''));
+    if (!/^\+\d{9,15}$/.test(recipientPhone)) {
+      throw new BadRequestException('A valid contact phone is required to deliver the login credentials.');
+    }
+
     const passwordHash = await this.hashPassword(dto.newPassword);
     const mustChangePassword = dto.mustChangePassword !== false;
 
@@ -490,6 +565,7 @@ export class StaffService {
               newValues: {
                 targetEmail: targetUser.email,
                 mustChangePassword,
+                credentialChannel: dto.credentialChannel ?? 'BOTH',
                 resetBy: adminId,
                 timestamp: new Date().toISOString(),
               },
@@ -502,9 +578,18 @@ export class StaffService {
       throw new BadRequestException('Failed to reset staff account password.');
     }
 
+    const credentialDelivery = await this.sendStaffCredentials({
+      fullName: targetUser.fullName,
+      email: targetUser.email,
+      password: dto.newPassword,
+      phone: recipientPhone,
+      channel: dto.credentialChannel,
+    });
+
     return {
       success: true,
       message: `Password reset successfully for '${targetUser.fullName}'. Employee must change password on next sign-in.`,
+      credentialDelivery,
     };
   }
 

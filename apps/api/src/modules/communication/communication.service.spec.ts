@@ -164,6 +164,19 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       expect(data).not.toHaveProperty('providerRef');
     });
 
+    it('stores a redacted log body when sending one-time credentials', async () => {
+      await service.sendMessage({
+        recipient: '0712345678',
+        channel: CommunicationChannel.SMS,
+        body: 'Temporary password: Secret#123',
+        logBody: 'Staff login credentials delivered.',
+      });
+
+      const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
+      expect(data.messageBody).toBe('Staff login credentials delivered.');
+      expect(data.messageBody).not.toContain('Secret#123');
+    });
+
     it('normalizes Kenyan phone numbers to E.164', async () => {
       const cases: Array<[string, string]> = [
         ['0712345678', '+254712345678'],
