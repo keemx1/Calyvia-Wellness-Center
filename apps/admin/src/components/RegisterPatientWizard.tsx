@@ -224,10 +224,19 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       if (!patient.firstName.trim()) return 'Enter the patient first name.';
       if (!patient.lastName.trim()) return 'Enter the patient last name.';
       if (!patient.phone.trim()) return 'Enter the patient phone number.';
+      if (patient.phone.replace(/\D/g, '').length < 9) {
+        return 'Enter a valid patient phone number.';
+      }
+      if (!patient.county.trim()) return 'Enter the patient county or residence.';
       return null;
     }
     if (!step.formType) return null;
     const definition = FORM_DEFINITIONS[step.formType];
+    for (const field of definition.fields) {
+      if (field.required && !String(values[step.formType]?.[field.key] ?? '').trim()) {
+        return `${field.label} is required.`;
+      }
+    }
     for (const signer of definition.signers) {
       const capture = signatures[step.formType]?.[signer.key];
       if (!capture?.signerName?.trim()) return `${signer.label}: type the full name.`;
@@ -340,7 +349,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className={labelClass}>First name</label>
+          <label className={labelClass}>
+            First name <span className="text-destructive">*</span>
+          </label>
           <input
             className={inputClass}
             value={patient.firstName}
@@ -348,7 +359,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           />
         </div>
         <div>
-          <label className={labelClass}>Last name</label>
+          <label className={labelClass}>
+            Last name <span className="text-destructive">*</span>
+          </label>
           <input
             className={inputClass}
             value={patient.lastName}
@@ -356,7 +369,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           />
         </div>
         <div>
-          <label className={labelClass}>Phone number</label>
+          <label className={labelClass}>
+            Phone number <span className="text-destructive">*</span>
+          </label>
           <input
             className={`${inputClass} font-mono`}
             placeholder="+2547XXXXXXXX"
@@ -376,7 +391,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           </select>
         </div>
         <div className="sm:col-span-2">
-          <label className={labelClass}>County / residence</label>
+          <label className={labelClass}>
+            County / residence <span className="text-destructive">*</span>
+          </label>
           <input
             className={inputClass}
             value={patient.county}
@@ -456,7 +473,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {definition.fields.map((field) => (
             <div key={field.key} className={field.full ? 'sm:col-span-2' : ''}>
-              <label className={labelClass}>{field.label}</label>
+              <label className={labelClass}>
+                {field.label}
+                {field.required && <span className="text-destructive"> *</span>}
+              </label>
               {field.type === 'textarea' ? (
                 <textarea
                   rows={3}
@@ -763,21 +783,19 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
-          <div className="flex flex-wrap gap-1.5 mt-3">
-            {steps.map((item, index) => (
-              <span
-                key={item.id}
-                className={`px-2 py-1 rounded-full text-[10px] font-semibold ${
-                  index === stepIndex
-                    ? 'bg-primary text-primary-foreground'
-                    : index < stepIndex
-                      ? 'bg-primary/10 text-primary'
-                      : 'bg-surface-elevated text-muted-foreground'
-                }`}
-              >
-                {index + 1}. {item.label}
+          <div className="mt-3">
+            <div className="flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <span>
+                Step {stepIndex + 1} of {steps.length}
               </span>
-            ))}
+              <span className="truncate text-primary">{steps[stepIndex]?.label}</span>
+            </div>
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+              <div
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }}
+              />
+            </div>
           </div>
         </div>
 

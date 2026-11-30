@@ -17,6 +17,8 @@ The patient record is only created when the final button is pressed. If patient 
 
 The same wizard is also available for existing patients on the **Programme Admission** tab of the patient chart.
 
+The dialog header shows only the current position (`Step 3 of 12` plus the current step name) and a progress bar; the full list of steps is never shown at once. Required fields are marked with `*` and must be completed before **Next** will advance, including drawn signatures, typed names and dates on every owner form.
+
 The API returns one signed PDF per form and all documents share a `batchId` so they can be treated as one admission packet.
 
 ## Forms and signers

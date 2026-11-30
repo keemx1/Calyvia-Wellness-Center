@@ -44,6 +44,7 @@ interface FieldDefinition {
   label: string;
   type?: 'text' | 'textarea' | 'date';
   full?: boolean;
+  required?: boolean;
   placeholder?: string;
 }
 
@@ -120,8 +121,8 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     name: 'Voluntary Admission',
     description: 'Application for voluntary admission under the Mental Health Act.',
     fields: [
-      { key: 'applicantName', label: 'Full name of applicant', full: true },
-      { key: 'applicantAddress', label: 'Address', full: true },
+      { key: 'applicantName', label: 'Full name of applicant', full: true, required: true },
+      { key: 'applicantAddress', label: 'Address', full: true, required: true },
     ],
     signers: [
       { key: 'applicant', label: 'Client / applicant' },
@@ -133,20 +134,25 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     name: 'Involuntary Admission',
     description: 'Application for involuntary admission by a relative or authorised applicant.',
     fields: [
-      { key: 'applicantName', label: 'Full name of applicant' },
-      { key: 'applicantAddress', label: 'Applicant address' },
-      { key: 'clientName', label: 'Full name of sick person' },
-      { key: 'relationship', label: 'Relationship to client', full: true },
+      { key: 'applicantName', label: 'Full name of applicant', required: true },
+      { key: 'applicantAddress', label: 'Applicant address', required: true },
+      { key: 'clientName', label: 'Full name of sick person', required: true },
+      { key: 'relationship', label: 'Relationship to client', full: true, required: true },
       { key: 'noRelativeName', label: 'If no husband, wife or relative, state name', full: true },
       {
         key: 'circumstances',
         label: 'Circumstances and reason application is not made by a relative',
         type: 'textarea',
         full: true,
+        required: true,
       },
-      { key: 'recommendedClient', label: 'Client recommended for involuntary treatment' },
+      {
+        key: 'recommendedClient',
+        label: 'Client recommended for involuntary treatment',
+        required: true,
+      },
       { key: 'referringDoctor', label: 'Medical practitioner / referring doctor' },
-      { key: 'decision', label: 'Decision (admitted / rejected)' },
+      { key: 'decision', label: 'Decision (admitted / rejected)', required: true },
     ],
     signers: [
       { key: 'applicant', label: 'Applicant' },
@@ -158,20 +164,31 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     name: 'Emergency Admission',
     description: 'Extra document added when the Emergency box is ticked.',
     fields: [
-      { key: 'applicantName', label: 'Full name of applicant' },
-      { key: 'applicantRole', label: 'Police officer / administrative officer / chief' },
+      { key: 'applicantName', label: 'Full name of applicant', required: true },
+      {
+        key: 'applicantRole',
+        label: 'Police officer / administrative officer / chief',
+        required: true,
+      },
       { key: 'applicantAddress', label: 'Address' },
-      { key: 'stationName', label: 'Station or institution', full: true },
-      { key: 'clientName', label: 'Name of sick person' },
+      { key: 'stationName', label: 'Station or institution', full: true, required: true },
+      { key: 'clientName', label: 'Name of sick person', required: true },
       { key: 'clientAddress', label: 'Address of sick person' },
-      { key: 'grounds', label: 'Grounds for emergency request', type: 'textarea', full: true },
+      {
+        key: 'grounds',
+        label: 'Grounds for emergency request',
+        type: 'textarea',
+        full: true,
+        required: true,
+      },
       {
         key: 'custodyPeriod',
         label: 'Jurisdiction and period in custody',
         type: 'textarea',
         full: true,
+        required: true,
       },
-      { key: 'decision', label: 'Decision (admitted / rejected)' },
+      { key: 'decision', label: 'Decision (admitted / rejected)', required: true },
     ],
     signers: [
       { key: 'applicant', label: 'Applicant' },
@@ -183,8 +200,8 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     name: 'Consent to Treatment',
     description: 'Service user acknowledgement of treatment information and billing policy.',
     fields: [
-      { key: 'serviceUserName', label: 'Service user name', full: true },
-      { key: 'admittingStaffName', label: 'Admitting staff name', full: true },
+      { key: 'serviceUserName', label: 'Service user name', full: true, required: true },
+      { key: 'admittingStaffName', label: 'Admitting staff name', full: true, required: true },
     ],
     signers: [
       { key: 'serviceUser', label: 'Service user' },
@@ -196,14 +213,14 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     name: 'Payment Agreement',
     description: 'Monthly instalment plan prefilled from the Rehabilitation fee schedule.',
     fields: [
-      { key: 'patientName', label: 'Patient / service user name', full: true },
-      { key: 'sponsorName', label: 'Parent / guardian / sponsor' },
-      { key: 'totalAmount', label: 'Total amount (KES)' },
-      { key: 'firstInstalment', label: 'First instalment — on admission (KES)' },
-      { key: 'secondInstalment', label: 'Second instalment (KES)' },
-      { key: 'secondDate', label: 'Second instalment date', type: 'date' },
-      { key: 'thirdInstalment', label: 'Third instalment (KES)' },
-      { key: 'thirdDate', label: 'Third instalment date', type: 'date' },
+      { key: 'patientName', label: 'Patient / service user name', full: true, required: true },
+      { key: 'sponsorName', label: 'Parent / guardian / sponsor', required: true },
+      { key: 'totalAmount', label: 'Total amount (KES)', required: true },
+      { key: 'firstInstalment', label: 'First instalment — on admission (KES)', required: true },
+      { key: 'secondInstalment', label: 'Second instalment (KES)', required: true },
+      { key: 'secondDate', label: 'Second instalment date', type: 'date', required: true },
+      { key: 'thirdInstalment', label: 'Third instalment (KES)', required: true },
+      { key: 'thirdDate', label: 'Third instalment date', type: 'date', required: true },
     ],
     signers: [
       { key: 'sponsor', label: 'Parent / guardian / sponsor' },
@@ -224,7 +241,7 @@ export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
     type: 'RULES_AND_REGULATIONS',
     name: 'Rules and Regulations',
     description: 'Client acknowledgement of the residential programme rules.',
-    fields: [{ key: 'clientName', label: 'Client full name', full: true }],
+    fields: [{ key: 'clientName', label: 'Client full name', full: true, required: true }],
     signers: [
       { key: 'client', label: 'Client' },
       { key: 'staff', label: 'Calyvia staff witness' },
@@ -502,6 +519,11 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
     const step = steps[stepIndex];
     if (!step?.formType) return null;
     const definition = FORM_DEFINITIONS[step.formType];
+    for (const field of definition.fields) {
+      if (field.required && !String(values[step.formType]?.[field.key] ?? '').trim()) {
+        return `${field.label} is required.`;
+      }
+    }
     for (const signer of definition.signers) {
       const capture = signatures[step.formType]?.[signer.key];
       if (!capture?.signerName?.trim()) return `${signer.label}: type the full name.`;
@@ -605,7 +627,10 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {definition.fields.map((field) => (
             <div key={field.key} className={field.full ? 'sm:col-span-2' : ''}>
-              <label className={labelClass}>{field.label}</label>
+              <label className={labelClass}>
+                {field.label}
+                {field.required && <span className="text-destructive"> *</span>}
+              </label>
               {field.type === 'textarea' ? (
                 <textarea
                   rows={3}
@@ -912,21 +937,19 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex flex-wrap gap-1.5 mt-3">
-                {steps.map((item, index) => (
-                  <span
-                    key={item.id}
-                    className={`px-2 py-1 rounded-full text-[10px] font-semibold ${
-                      index === stepIndex
-                        ? 'bg-primary text-primary-foreground'
-                        : index < stepIndex
-                          ? 'bg-primary/10 text-primary'
-                          : 'bg-surface-elevated text-muted-foreground'
-                    }`}
-                  >
-                    {index + 1}. {item.label}
+              <div className="mt-3">
+                <div className="flex items-center justify-between gap-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  <span>
+                    Step {stepIndex + 1} of {steps.length}
                   </span>
-                ))}
+                  <span className="truncate text-primary">{steps[stepIndex]?.label}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-elevated">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-300"
+                    style={{ width: `${((stepIndex + 1) / steps.length) * 100}%` }}
+                  />
+                </div>
               </div>
             </div>
             <div className="p-5 sm:p-6">{renderStep()}</div>
