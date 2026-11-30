@@ -1,0 +1,458 @@
+import { Injectable, Logger } from '@nestjs/common';
+import * as fs from 'fs';
+import * as path from 'path';
+import {
+  PDFDocument,
+  PDFImage,
+  PDFFont,
+  PDFPage,
+  StandardFonts,
+  rgb,
+} from 'pdf-lib';
+
+import { ProgrammeFormDataDto } from './dto/programme-admission.dto';
+import { ProgrammeSignatureCapture } from './dto/programme-admission.dto';
+import { PROGRAMME_FORM_NAMES, ProgrammeFormType } from './programme-form-type';
+
+const INK = rgb(0.11, 0.16, 0.17);
+const WHITE = rgb(1, 1, 1);
+
+interface Placement {
+  page?: number;
+  x: number;
+  y: number;
+  width: number;
+  size?: number;
+  bold?: boolean;
+  ys?: number[];
+}
+
+interface SignaturePlacement {
+  page?: number;
+  x: number;
+  y: number;
+  width: number;
+  height?: number;
+  dateX?: number;
+  dateY?: number;
+  dateWidth?: number;
+}
+
+interface FormLayout {
+  template: string;
+  fields: Record<string, Placement>;
+  signatures: Record<string, SignaturePlacement>;
+}
+
+const SURRENDER_ROWS = [
+  614, 584.5, 555.3, 526.1, 497, 467.8, 438.7, 409.5, 380.3, 351.2, 321.6, 292.4, 263.3,
+  234.1, 205,
+];
+
+/** Baselines are measured from the bottom-left of the owner's A4 stationery. */
+const LAYOUTS: Record<ProgrammeFormType, FormLayout> = {
+  [ProgrammeFormType.VOLUNTARY_ADMISSION]: {
+    template: 'VOLUNTARY ADMISSION.pdf',
+    fields: {
+      applicantName: { x: 36, y: 528.9, width: 250 },
+      applicantAddress: { x: 408, y: 528.9, width: 165 },
+      decision: { x: 156, y: 348.9, width: 315 },
+      decisionDate: { x: 479, y: 348.9, width: 100 },
+      admittingOfficerName: { x: 151.8, y: 257.1, width: 160 },
+    },
+    signatures: {
+      applicant: { x: 70.8, y: 447.3, width: 170, dateX: 320.7, dateY: 447.3, dateWidth: 160 },
+      admittingOfficer: {
+        x: 338.9,
+        y: 302.9,
+        width: 160,
+        dateX: 338.9,
+        dateY: 302.9,
+        dateWidth: 160,
+      },
+    },
+  },
+  [ProgrammeFormType.INVOLUNTARY_ADMISSION]: {
+    template: 'INVOLUNTARY ADMISSION FORM Updated.pdf',
+    fields: {
+      applicantName: { x: 54, y: 594.8, width: 145 },
+      applicantAddress: { x: 220, y: 594.8, width: 180 },
+      clientName: { x: 95, y: 556.3, width: 270 },
+      relationship: { x: 300, y: 532.1, width: 200 },
+      noRelativeName: { x: 36, y: 430.9, width: 500 },
+      circumstances: { x: 36, y: 368.3, width: 520, ys: [368.3, 353.9, 339.7] },
+      recommendedClient: { x: 100, y: 291.3, width: 310 },
+      referringDoctor: { x: 90, y: 267.1, width: 290 },
+      decision: { x: 168.2, y: 170.1, width: 250 },
+      admittingOfficerName: { x: 315.7, y: 147.7, width: 220 },
+    },
+    signatures: {
+      applicant: { x: 100, y: 242.9, width: 360, dateX: 452.1, dateY: 242.9, dateWidth: 100 },
+      admittingOfficer: {
+        x: 271.7,
+        y: 147.7,
+        width: 220,
+        dateX: 271.7,
+        dateY: 147.7,
+        dateWidth: 220,
+      },
+    },
+  },
+  [ProgrammeFormType.EMERGENCY_ADMISSION]: {
+    template: 'APPLICATION FOR EMERGENCY ADMISSION.pdf',
+    fields: {
+      applicantName: { x: 45, y: 577.8, width: 380 },
+      applicantAddress: { x: 47, y: 564.9, width: 250 },
+      applicantRole: { x: 314.5, y: 551.9, width: 240 },
+      stationName: { x: 140, y: 528.9, width: 400 },
+      clientName: { x: 200, y: 506.1, width: 255 },
+      clientAddress: { x: 82.8, y: 483.1, width: 240 },
+      grounds: { x: 36, y: 437.3, width: 520, ys: [437.3, 414.3, 391.3] },
+      custodyPeriod: { x: 47, y: 345.5, width: 500, ys: [345.5, 322.5] },
+      decision: { x: 36, y: 116, width: 200 },
+      admittingOfficerName: { x: 145.1, y: 70.2, width: 220 },
+    },
+    signatures: {
+      applicant: { x: 36, y: 276.7, width: 220, dateX: 320, dateY: 276.7, dateWidth: 160 },
+      admittingOfficer: {
+        x: 155.7,
+        y: 93,
+        width: 220,
+        dateX: 400,
+        dateY: 93,
+        dateWidth: 140,
+      },
+    },
+  },
+  [ProgrammeFormType.CONSENT_TO_TREATMENT]: {
+    template: 'Consent to Treatment.pdf',
+    fields: {
+      serviceUserName: { x: 108, y: 322.4, width: 140 },
+      admittingStaffName: { x: 80, y: 299.3, width: 140 },
+    },
+    signatures: {
+      serviceUser: { x: 252, y: 322.4, width: 135, dateX: 396, dateY: 322.4, dateWidth: 140 },
+      admittingStaff: { x: 252, y: 299.3, width: 135, dateX: 396, dateY: 299.3, dateWidth: 140 },
+    },
+  },
+  [ProgrammeFormType.PAYMENT_AGREEMENT]: {
+    template: 'PAYMENT AGREEMENT.pdf',
+    fields: {
+      patientName: { x: 180, y: 669.3, width: 345 },
+      sponsorName: { x: 45, y: 647, width: 250 },
+      totalAmount: { x: 290, y: 633.8, width: 165 },
+      firstInstalment: { x: 210, y: 548.9, width: 140 },
+      secondInstalment: { x: 210, y: 501.7, width: 140 },
+      secondDate: { x: 370, y: 501.7, width: 140 },
+      thirdInstalment: { x: 210, y: 467.8, width: 140 },
+      thirdDate: { x: 370, y: 467.8, width: 140 },
+      sponsorFullName: { x: 36, y: 357.2, width: 430 },
+      witnessName: { x: 36, y: 265.4, width: 430 },
+    },
+    signatures: {
+      sponsor: { x: 100, y: 334.5, width: 190, dateX: 300, dateY: 334.5, dateWidth: 220 },
+      witness: { x: 100, y: 242.7, width: 190, dateX: 300, dateY: 242.7, dateWidth: 220 },
+    },
+  },
+  [ProgrammeFormType.CLIENT_SURRENDER_LIST]: {
+    template: "CLIENT'S SURRENDER LIST FORM.pdf",
+    fields: {
+      clientName: { x: 120, y: 669.3, width: 400 },
+      comments: { x: 36, y: 86.6, width: 520, ys: [86.6, 63.9, 40.7] },
+    },
+    signatures: {
+      client: { x: 150, y: 155.7, width: 210, dateX: 390, dateY: 155.7, dateWidth: 150 },
+      staff: { x: 160, y: 132.5, width: 210, dateX: 390, dateY: 132.5, dateWidth: 150 },
+    },
+  },
+  [ProgrammeFormType.RULES_AND_REGULATIONS]: {
+    template: 'Rules and regulations.pdf',
+    fields: {
+      clientName: { page: 4, x: 36, y: 175.8, width: 130 },
+      date: { page: 4, x: 166.8, y: 175.8, width: 100 },
+    },
+    signatures: {
+      client: {
+        page: 4,
+        x: 36,
+        y: 143.2,
+        width: 130,
+        dateX: 166.8,
+        dateY: 175.8,
+        dateWidth: 100,
+      },
+      staff: { page: 4, x: 36, y: 108, width: 180 },
+    },
+  },
+};
+
+/**
+ * Fills the owner's programme PDFs with staff-captured answers and drawn
+ * signatures. If a template is unavailable a structured summary PDF is still
+ * produced so a completed admission document is never lost.
+ */
+@Injectable()
+export class ProgrammeAdmissionPdfService {
+  private readonly logger = new Logger(ProgrammeAdmissionPdfService.name);
+
+  private templateBytes(template: string): Uint8Array | null {
+    const candidates = [
+      path.join(process.cwd(), 'apps', 'api', 'assets', 'programmes', 'rehab', template),
+      path.join(process.cwd(), 'assets', 'programmes', 'rehab', template),
+      path.join(__dirname, '..', '..', '..', 'assets', 'programmes', 'rehab', template),
+      path.join(__dirname, '..', '..', 'assets', 'programmes', 'rehab', template),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) return fs.readFileSync(file);
+    }
+    this.logger.warn(`Programme form template ${template} not found; using plain PDF.`);
+    return null;
+  }
+
+  private clean(input?: unknown, preserveLines = false): string {
+    let value = String(input ?? '')
+      .replace(/\r\n/g, '\n')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\x20-\x7E\n]/g, '');
+    if (preserveLines) {
+      value = value
+        .split('\n')
+        .map((line) => line.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .join('\n');
+    } else {
+      value = value.replace(/\s+/g, ' ').trim();
+    }
+    return value;
+  }
+
+  private value(source: ProgrammeFormDataDto | undefined, key: string, preserveLines = false): string {
+    return this.clean((source as any)?.[key], preserveLines);
+  }
+
+  private fit(content: string, font: PDFFont, size: number, width: number): string {
+    if (!content) return '';
+    if (font.widthOfTextAtSize(content, size) <= width) return content;
+    let value = content;
+    while (value.length > 3 && font.widthOfTextAtSize(`${value}...`, size) > width) {
+      value = value.slice(0, -1);
+    }
+    return `${value}...`;
+  }
+
+  private wrapLines(content: string, font: PDFFont, size: number, width: number): string[] {
+    const result: string[] = [];
+    for (const paragraph of content.split('\n').filter(Boolean)) {
+      let line = '';
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (line && font.widthOfTextAtSize(candidate, size) > width) {
+          result.push(this.fit(line, font, size, width));
+          line = word;
+        } else {
+          line = candidate;
+        }
+      }
+      if (line) result.push(this.fit(line, font, size, width));
+    }
+    return result;
+  }
+
+  private drawPlacement(
+    page: PDFPage,
+    font: PDFFont,
+    content: string,
+    placement: Placement,
+  ): void {
+    if (!content) return;
+    const size = placement.size ?? 9;
+    const baselines = placement.ys?.length ? placement.ys : [placement.y];
+    const lines = placement.ys
+      ? this.wrapLines(content, font, size, placement.width)
+      : [this.fit(content, font, size, placement.width)];
+
+    lines.slice(0, baselines.length).forEach((line, index) => {
+      if (!line) return;
+      page.drawRectangle({
+        x: placement.x - 1,
+        y: baselines[index] - 2,
+        width: placement.width + 2,
+        height: size + 4,
+        color: WHITE,
+      });
+      page.drawText(line, {
+        x: placement.x,
+        y: baselines[index],
+        size,
+        font,
+        color: INK,
+      });
+    });
+  }
+
+  private async signatureImage(doc: PDFDocument, dataUrl?: string): Promise<PDFImage | null> {
+    if (!dataUrl) return null;
+    const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
+    if (!match) return null;
+    try {
+      const bytes = Buffer.from(match[2], 'base64');
+      return match[1] === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+    } catch {
+      return null;
+    }
+  }
+
+  private async drawSignature(
+    doc: PDFDocument,
+    page: PDFPage,
+    font: PDFFont,
+    capture: ProgrammeSignatureCapture | undefined,
+    placement: SignaturePlacement,
+  ): Promise<void> {
+    const height = placement.height ?? 20;
+    const signerName = this.clean(capture?.signerName);
+    const image = await this.signatureImage(doc, capture?.dataUrl);
+
+    page.drawRectangle({
+      x: placement.x - 1,
+      y: placement.y - 2,
+      width: placement.width + 2,
+      height: height + 4,
+      color: WHITE,
+    });
+
+    if (image) {
+      const scaled = image.scaleToFit(placement.width, height);
+      page.drawImage(image, {
+        x: placement.x,
+        y: placement.y,
+        width: scaled.width,
+        height: scaled.height,
+      });
+      if (signerName) {
+        page.drawText(this.fit(signerName, font, 6.5, placement.width), {
+          x: placement.x,
+          y: placement.y + height + 2,
+          size: 6.5,
+          font,
+          color: INK,
+        });
+      }
+    } else if (signerName) {
+      page.drawText(this.fit(signerName, font, 9, placement.width), {
+        x: placement.x,
+        y: placement.y,
+        size: 9,
+        font,
+        color: INK,
+      });
+    }
+
+    const signedAt = this.clean(capture?.signedAt);
+    if (signedAt && placement.dateX !== undefined && placement.dateY !== undefined) {
+      this.drawPlacement(page, font, signedAt, {
+        x: placement.dateX,
+        y: placement.dateY,
+        width: placement.dateWidth ?? 140,
+        size: 8,
+      });
+    }
+  }
+
+  private drawSurrenderItems(page: PDFPage, font: PDFFont, fields: ProgrammeFormDataDto): void {
+    const items = Array.isArray(fields.surrenderItems) ? fields.surrenderItems : [];
+    SURRENDER_ROWS.forEach((y, index) => {
+      const item = this.clean(items[index]?.item);
+      const date = this.clean(items[index]?.date);
+      if (item) {
+        page.drawRectangle({ x: 68, y: y - 2, width: 260, height: 13, color: WHITE });
+        page.drawText(this.fit(item, font, 9, 260), { x: 69, y, size: 9, font, color: INK });
+      }
+      if (date) {
+        page.drawRectangle({ x: 385, y: y - 2, width: 110, height: 13, color: WHITE });
+        page.drawText(this.fit(date, font, 8, 110), { x: 386, y, size: 8, font, color: INK });
+      }
+    });
+  }
+
+  private async fallbackDocument(
+    formType: ProgrammeFormType,
+    fields: ProgrammeFormDataDto,
+  ): Promise<PDFDocument> {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const entries = Object.entries(fields)
+      .filter(([, value]) => value !== undefined && value !== null && String(value).trim())
+      .map(([key, value]) => [key, String(value)] as const);
+    const perPage = 30;
+    const chunks: Array<Array<readonly [string, string]>> = [];
+    for (let i = 0; i < entries.length; i += perPage) chunks.push(entries.slice(i, i + perPage));
+    if (chunks.length === 0) chunks.push([]);
+
+    chunks.forEach((chunk, pageIndex) => {
+      const page = doc.addPage([595.4, 841.6]);
+      page.drawText(PROGRAMME_FORM_NAMES[formType], {
+        x: 36,
+        y: 800,
+        size: 13,
+        font: bold,
+        color: INK,
+      });
+      page.drawText(`Page ${pageIndex + 1} of ${chunks.length}`, {
+        x: 36,
+        y: 782,
+        size: 8,
+        font,
+        color: INK,
+      });
+      chunk.forEach(([key, value], index) => {
+        const y = 756 - index * 24;
+        page.drawText(`${key}:`, { x: 36, y, size: 8, font: bold, color: INK });
+        page.drawText(this.fit(value, font, 8, 330), { x: 190, y, size: 8, font, color: INK });
+      });
+    });
+    return doc;
+  }
+
+  async generate(data: {
+    formType: ProgrammeFormType;
+    fields: ProgrammeFormDataDto;
+    signatures?: Record<string, ProgrammeSignatureCapture>;
+  }): Promise<{ bytes: Uint8Array; fileName: string }> {
+    const { formType, fields, signatures } = data;
+    const layout = LAYOUTS[formType];
+    const template = this.templateBytes(layout.template);
+    const fileName = `Calyvia-Rehab-${PROGRAMME_FORM_NAMES[formType].replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+
+    if (!template) {
+      const doc = await this.fallbackDocument(formType, fields);
+      return { bytes: await doc.save(), fileName };
+    }
+
+    const doc = await PDFDocument.load(template);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+    for (const [key, placement] of Object.entries(layout.fields)) {
+      const page = doc.getPage(placement.page ?? 0);
+      const content = this.value(fields, key, Boolean(placement.ys?.length));
+      this.drawPlacement(page, placement.bold ? bold : font, content, placement);
+    }
+
+    if (formType === ProgrammeFormType.CLIENT_SURRENDER_LIST) {
+      this.drawSurrenderItems(doc.getPage(0), font, fields);
+    }
+
+    for (const [role, placement] of Object.entries(layout.signatures)) {
+      const page = doc.getPage(placement.page ?? 0);
+      await this.drawSignature(doc, page, font, signatures?.[role], placement);
+    }
+
+    return { bytes: await doc.save(), fileName };
+  }
+}

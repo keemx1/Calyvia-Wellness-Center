@@ -1,0 +1,961 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eraser,
+  FileText,
+  Loader2,
+  PenLine,
+  Plus,
+  X,
+} from 'lucide-react';
+
+import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
+
+type ProgrammeId = 'rehabilitation' | 'teen-wellness' | 'detox' | 'counselling-psychotherapy' | 'aftercare';
+type FormType =
+  | 'VOLUNTARY_ADMISSION'
+  | 'INVOLUNTARY_ADMISSION'
+  | 'EMERGENCY_ADMISSION'
+  | 'CONSENT_TO_TREATMENT'
+  | 'PAYMENT_AGREEMENT'
+  | 'CLIENT_SURRENDER_LIST'
+  | 'RULES_AND_REGULATIONS';
+
+type AdmissionType = 'VOLUNTARY' | 'INVOLUNTARY' | 'EMERGENCY';
+
+interface SignatureValue {
+  signerName: string;
+  signedAt: string;
+  dataUrl: string | null;
+}
+
+interface FieldDefinition {
+  key: string;
+  label: string;
+  type?: 'text' | 'textarea' | 'date';
+  full?: boolean;
+  placeholder?: string;
+}
+
+interface SignerDefinition {
+  key: string;
+  label: string;
+}
+
+interface FormDefinition {
+  type: FormType;
+  name: string;
+  description: string;
+  fields: FieldDefinition[];
+  signers: SignerDefinition[];
+}
+
+interface Step {
+  id: string;
+  label: string;
+  formType?: FormType;
+}
+
+interface ProgrammeAdmissionWizardProps {
+  token: string | null;
+  apiUrl: string;
+  patient: any;
+  admissions?: any[];
+  onCountChange?: (count: number) => void;
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+const PROGRAMMES: Array<{
+  id: ProgrammeId;
+  name: string;
+  description: string;
+  enabled: boolean;
+}> = [
+  {
+    id: 'rehabilitation',
+    name: 'Rehab',
+    description: 'Residential rehabilitation with consent, payment, surrender and rules documents.',
+    enabled: true,
+  },
+  {
+    id: 'teen-wellness',
+    name: 'Teen Wellness',
+    description: 'Forms for this programme will be added after the owner sends the updated intake form.',
+    enabled: false,
+  },
+  {
+    id: 'detox',
+    name: 'Detox',
+    description: 'Forms for this programme will be added after the owner sends the updated intake form.',
+    enabled: false,
+  },
+  {
+    id: 'counselling-psychotherapy',
+    name: 'Counselling & Psychotherapy',
+    description: 'Forms for this programme are being prepared.',
+    enabled: false,
+  },
+  {
+    id: 'aftercare',
+    name: 'Aftercare',
+    description: 'Forms for this programme are being prepared.',
+    enabled: false,
+  },
+];
+
+const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
+  VOLUNTARY_ADMISSION: {
+    type: 'VOLUNTARY_ADMISSION',
+    name: 'Voluntary Admission',
+    description: 'Application for voluntary admission under the Mental Health Act.',
+    fields: [
+      { key: 'applicantName', label: 'Full name of applicant', full: true },
+      { key: 'applicantAddress', label: 'Address', full: true },
+    ],
+    signers: [
+      { key: 'applicant', label: 'Client / applicant' },
+      { key: 'admittingOfficer', label: 'Admitting officer' },
+    ],
+  },
+  INVOLUNTARY_ADMISSION: {
+    type: 'INVOLUNTARY_ADMISSION',
+    name: 'Involuntary Admission',
+    description: 'Application for involuntary admission by a relative or authorised applicant.',
+    fields: [
+      { key: 'applicantName', label: 'Full name of applicant' },
+      { key: 'applicantAddress', label: 'Applicant address' },
+      { key: 'clientName', label: 'Full name of sick person' },
+      { key: 'relationship', label: 'Relationship to client', full: true },
+      { key: 'noRelativeName', label: 'If no husband, wife or relative, state name', full: true },
+      {
+        key: 'circumstances',
+        label: 'Circumstances and reason application is not made by a relative',
+        type: 'textarea',
+        full: true,
+      },
+      { key: 'recommendedClient', label: 'Client recommended for involuntary treatment' },
+      { key: 'referringDoctor', label: 'Medical practitioner / referring doctor' },
+      { key: 'decision', label: 'Decision (admitted / rejected)' },
+    ],
+    signers: [
+      { key: 'applicant', label: 'Applicant' },
+      { key: 'admittingOfficer', label: 'Admitting officer' },
+    ],
+  },
+  EMERGENCY_ADMISSION: {
+    type: 'EMERGENCY_ADMISSION',
+    name: 'Emergency Admission',
+    description: 'Extra document added when the Emergency box is ticked.',
+    fields: [
+      { key: 'applicantName', label: 'Full name of applicant' },
+      { key: 'applicantRole', label: 'Police officer / administrative officer / chief' },
+      { key: 'applicantAddress', label: 'Address' },
+      { key: 'stationName', label: 'Station or institution', full: true },
+      { key: 'clientName', label: 'Name of sick person' },
+      { key: 'clientAddress', label: 'Address of sick person' },
+      { key: 'grounds', label: 'Grounds for emergency request', type: 'textarea', full: true },
+      {
+        key: 'custodyPeriod',
+        label: 'Jurisdiction and period in custody',
+        type: 'textarea',
+        full: true,
+      },
+      { key: 'decision', label: 'Decision (admitted / rejected)' },
+    ],
+    signers: [
+      { key: 'applicant', label: 'Applicant' },
+      { key: 'admittingOfficer', label: 'Admitting officer' },
+    ],
+  },
+  CONSENT_TO_TREATMENT: {
+    type: 'CONSENT_TO_TREATMENT',
+    name: 'Consent to Treatment',
+    description: 'Service user acknowledgement of treatment information and billing policy.',
+    fields: [
+      { key: 'serviceUserName', label: 'Service user name', full: true },
+      { key: 'admittingStaffName', label: 'Admitting staff name', full: true },
+    ],
+    signers: [
+      { key: 'serviceUser', label: 'Service user' },
+      { key: 'admittingStaff', label: 'Admitting staff' },
+    ],
+  },
+  PAYMENT_AGREEMENT: {
+    type: 'PAYMENT_AGREEMENT',
+    name: 'Payment Agreement',
+    description: 'Monthly instalment plan prefilled from the Rehabilitation fee schedule.',
+    fields: [
+      { key: 'patientName', label: 'Patient / service user name', full: true },
+      { key: 'sponsorName', label: 'Parent / guardian / sponsor' },
+      { key: 'totalAmount', label: 'Total amount (KES)' },
+      { key: 'firstInstalment', label: 'First instalment — on admission (KES)' },
+      { key: 'secondInstalment', label: 'Second instalment (KES)' },
+      { key: 'secondDate', label: 'Second instalment date', type: 'date' },
+      { key: 'thirdInstalment', label: 'Third instalment (KES)' },
+      { key: 'thirdDate', label: 'Third instalment date', type: 'date' },
+    ],
+    signers: [
+      { key: 'sponsor', label: 'Parent / guardian / sponsor' },
+      { key: 'witness', label: 'Calyvia staff witness' },
+    ],
+  },
+  CLIENT_SURRENDER_LIST: {
+    type: 'CLIENT_SURRENDER_LIST',
+    name: "Client's Surrender List",
+    description: 'Record of items surrendered by the client on admission.',
+    fields: [{ key: 'comments', label: 'Comments / notes / special arrangements', type: 'textarea', full: true }],
+    signers: [
+      { key: 'client', label: 'Client' },
+      { key: 'staff', label: 'Calyvia staff' },
+    ],
+  },
+  RULES_AND_REGULATIONS: {
+    type: 'RULES_AND_REGULATIONS',
+    name: 'Rules and Regulations',
+    description: 'Client acknowledgement of the residential programme rules.',
+    fields: [{ key: 'clientName', label: 'Client full name', full: true }],
+    signers: [
+      { key: 'client', label: 'Client' },
+      { key: 'staff', label: 'Calyvia staff witness' },
+    ],
+  },
+};
+
+const FORM_ORDER: FormType[] = [
+  'VOLUNTARY_ADMISSION',
+  'INVOLUNTARY_ADMISSION',
+  'EMERGENCY_ADMISSION',
+  'CONSENT_TO_TREATMENT',
+  'PAYMENT_AGREEMENT',
+  'CLIENT_SURRENDER_LIST',
+  'RULES_AND_REGULATIONS',
+];
+
+const inputClass =
+  'w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary';
+
+const labelClass = 'block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1';
+
+const SignatureCapture: React.FC<{
+  label: string;
+  value: SignatureValue;
+  onChange: (value: SignatureValue) => void;
+}> = ({ label, value, onChange }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawing = useRef(false);
+  const hasStroke = useRef(false);
+
+  const point = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * (canvas.width / Math.max(rect.width, 1)),
+      y: (event.clientY - rect.top) * (canvas.height / Math.max(rect.height, 1)),
+    };
+  };
+
+  const start = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const { x, y } = point(event);
+    context.strokeStyle = '#2C4A3E';
+    context.lineWidth = 2;
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(x, y);
+    drawing.current = true;
+    hasStroke.current = true;
+  };
+
+  const move = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawing.current) return;
+    const context = canvasRef.current?.getContext('2d');
+    if (!context) return;
+    const { x, y } = point(event);
+    context.lineTo(x, y);
+    context.stroke();
+  };
+
+  const finish = () => {
+    if (!drawing.current) return;
+    drawing.current = false;
+    if (hasStroke.current && canvasRef.current) {
+      onChange({ ...value, dataUrl: canvasRef.current.toDataURL('image/png') });
+    }
+  };
+
+  const clear = () => {
+    const canvas = canvasRef.current;
+    canvas?.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    hasStroke.current = false;
+    onChange({ ...value, dataUrl: null });
+  };
+
+  return (
+    <div className="rounded-xl border border-border bg-surface p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-foreground">{label}</span>
+        <button
+          type="button"
+          onClick={clear}
+          className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-primary"
+        >
+          <Eraser className="w-3 h-3" /> Clear
+        </button>
+      </div>
+      <canvas
+        ref={canvasRef}
+        width={600}
+        height={110}
+        onPointerDown={start}
+        onPointerMove={move}
+        onPointerUp={finish}
+        onPointerCancel={finish}
+        className="w-full h-24 rounded-lg border border-dashed border-border bg-white touch-none"
+      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label className={labelClass}>Typed full name</label>
+          <input
+            className={inputClass}
+            value={value.signerName}
+            placeholder="Full name exactly as it should appear"
+            onChange={(event) => onChange({ ...value, signerName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Date signed</label>
+          <input
+            type="date"
+            className={inputClass}
+            value={value.signedAt}
+            onChange={(event) => onChange({ ...value, signedAt: event.target.value })}
+          />
+        </div>
+      </div>
+      <p className="text-[10px] text-muted-foreground">
+        Draw the signature above, then type the full name and date. The authenticated staff account is recorded as the witness.
+      </p>
+    </div>
+  );
+};
+
+export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> = ({
+  token,
+  apiUrl,
+  patient,
+  admissions = [],
+  onCountChange,
+}) => {
+  const [forms, setForms] = useState<any[]>([]);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
+  const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
+  const [admissionType, setAdmissionType] = useState<AdmissionType>('VOLUNTARY');
+  const [emergency, setEmergency] = useState(false);
+  const [admissionId, setAdmissionId] = useState('');
+  const [values, setValues] = useState<Record<string, Record<string, string>>>({});
+  const [signatures, setSignatures] = useState<Record<string, Record<string, SignatureValue>>>({});
+  const [surrenderItems, setSurrenderItems] = useState<Array<{ item: string; date: string }>>([]);
+
+  const headers = useMemo(() => ({ Authorization: `Bearer ${token || ''}` }), [token]);
+  const patientName = [patient?.firstName, patient?.lastName].filter(Boolean).join(' ').trim();
+  const patientId = patient?.id;
+
+  const load = useCallback(async () => {
+    if (!patientId) return;
+    try {
+      const response = await fetch(`${apiUrl}/patients/${patientId}/programme-admissions`, { headers });
+      if (!response.ok) throw new Error(`Could not load programme admissions (${response.status})`);
+      const rows = await response.json();
+      const list = Array.isArray(rows) ? rows : [];
+      setForms(list);
+      onCountChange?.(list.length);
+    } catch (err: any) {
+      setError(err?.message || 'Could not load programme admission forms.');
+    }
+  }, [apiUrl, headers, onCountChange, patientId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const monthlyAmounts = useMemo(() => {
+    const service = programmeServices.find((item) => item.id === 'rehabilitation');
+    const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
+    return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
+  }, [mode]);
+
+  const steps = useMemo<Step[]>(() => {
+    const result: Step[] = [
+      { id: 'programme', label: 'Programme' },
+      { id: 'mode', label: 'Care mode' },
+      { id: 'route', label: 'Admission route' },
+    ];
+    if (emergency) {
+      result.push({ id: FORM_DEFINITIONS.EMERGENCY_ADMISSION.type, label: 'Emergency form', formType: 'EMERGENCY_ADMISSION' });
+    }
+    const selected = admissionType === 'INVOLUNTARY' ? 'INVOLUNTARY_ADMISSION' : 'VOLUNTARY_ADMISSION';
+    result.push({ id: selected, label: FORM_DEFINITIONS[selected].name, formType: selected });
+    (['CONSENT_TO_TREATMENT', 'PAYMENT_AGREEMENT', 'CLIENT_SURRENDER_LIST', 'RULES_AND_REGULATIONS'] as FormType[])
+      .forEach((formType) => result.push({ id: formType, label: FORM_DEFINITIONS[formType].name, formType }));
+    result.push({ id: 'review', label: 'Review & save' });
+    return result;
+  }, [admissionType, emergency]);
+
+  useEffect(() => {
+    if (stepIndex >= steps.length) setStepIndex(steps.length - 1);
+  }, [steps.length, stepIndex]);
+
+  const startWizard = () => {
+    const initialValues: Record<string, Record<string, string>> = {};
+    FORM_ORDER.forEach((type) => {
+      initialValues[type] = {
+        clientName: patientName,
+        patientName,
+        applicantName: type === 'VOLUNTARY_ADMISSION' ? patientName : '',
+        recommendedClient: patientName,
+        serviceUserName: patientName,
+        sponsorName: patient?.guardianName || '',
+        witnessName: '',
+        date: today(),
+      };
+    });
+    initialValues.PAYMENT_AGREEMENT = {
+      ...initialValues.PAYMENT_AGREEMENT,
+      patientName,
+      sponsorName: patient?.guardianName || '',
+      totalAmount: monthlyAmounts.reduce((sum, amount) => sum + amount, 0).toLocaleString('en-KE'),
+      firstInstalment: monthlyAmounts[0]?.toLocaleString('en-KE') || '',
+      secondInstalment: monthlyAmounts[1]?.toLocaleString('en-KE') || '',
+      thirdInstalment: monthlyAmounts[2]?.toLocaleString('en-KE') || '',
+      secondDate: '',
+      thirdDate: '',
+    };
+    const initialSignatures: Record<string, Record<string, SignatureValue>> = {};
+    Object.values(FORM_DEFINITIONS).forEach((definition) => {
+      initialSignatures[definition.type] = {};
+      definition.signers.forEach((signer) => {
+        initialSignatures[definition.type][signer.key] = {
+          signerName: signer.key === 'applicant' && definition.type === 'VOLUNTARY_ADMISSION' ? patientName : '',
+          signedAt: today(),
+          dataUrl: null,
+        };
+      });
+    });
+
+    setValues(initialValues);
+    setSignatures(initialSignatures);
+    setSurrenderItems(Array.from({ length: 15 }, () => ({ item: '', date: '' })));
+    setProgramme('rehabilitation');
+    setMode('INPATIENT');
+    setAdmissionType('VOLUNTARY');
+    setEmergency(false);
+    const active = admissions.find((item: any) => item?.isActive === true || item?.is_active === true);
+    setAdmissionId(active?.id || '');
+    setStepIndex(0);
+    setError(null);
+    setNotice(null);
+    setOpen(true);
+  };
+
+  const patchValue = (formType: FormType, key: string, value: string) => {
+    setValues((current) => ({
+      ...current,
+      [formType]: { ...(current[formType] || {}), [key]: value },
+    }));
+  };
+
+  const patchSignature = (formType: FormType, role: string, value: SignatureValue) => {
+    setSignatures((current) => ({
+      ...current,
+      [formType]: { ...(current[formType] || {}), [role]: value },
+    }));
+  };
+
+  const validateStep = (): string | null => {
+    const step = steps[stepIndex];
+    if (!step?.formType) return null;
+    const definition = FORM_DEFINITIONS[step.formType];
+    for (const signer of definition.signers) {
+      const capture = signatures[step.formType]?.[signer.key];
+      if (!capture?.signerName?.trim()) return `${signer.label}: type the full name.`;
+      if (!capture?.dataUrl) return `${signer.label}: draw the signature.`;
+      if (!capture.signedAt) return `${signer.label}: select the date signed.`;
+    }
+    return null;
+  };
+
+  const next = () => {
+    const issue = validateStep();
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    setError(null);
+    setStepIndex((index) => Math.min(index + 1, steps.length - 1));
+  };
+
+  const submit = async () => {
+    if (!patientId) {
+      setError('Patient record is not available.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const formTypes = steps
+        .map((step) => step.formType)
+        .filter((value): value is FormType => Boolean(value));
+      const body = {
+        patientId,
+        ...(admissionId ? { admissionId } : {}),
+        programmeId: programme,
+        programmeName: PROGRAMMES.find((item) => item.id === programme)?.name || 'Rehabilitation',
+        mode,
+        admissionType,
+        emergency,
+        batchId: typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        forms: formTypes.map((type) => ({
+          formType: type,
+          formData: {
+            ...(values[type] || {}),
+            ...(type === 'CLIENT_SURRENDER_LIST' ? { surrenderItems } : {}),
+          },
+          signatures: signatures[type] || {},
+          completedAt: new Date().toISOString(),
+        })),
+      };
+      const response = await fetch(`${apiUrl}/programme-admissions`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.message || `Could not save forms (${response.status})`);
+      }
+      await load();
+      setOpen(false);
+      setNotice(`${formTypes.length} Rehabilitation admission form(s) saved as PDFs.`);
+    } catch (err: any) {
+      setError(err?.message || 'Could not save programme admission forms.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const download = async (form: any) => {
+    try {
+      const response = await fetch(`${apiUrl}/programme-admissions/${form.id}/pdf`, { headers });
+      if (!response.ok) throw new Error(`PDF download failed (${response.status})`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = form.fileName || 'Calyvia-Programme-Form.pdf';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setError(err?.message || 'Could not download the form PDF.');
+    }
+  };
+
+  const renderFormStep = (formType: FormType) => {
+    const definition = FORM_DEFINITIONS[formType];
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-serif text-base font-bold text-foreground">{definition.name}</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
+        </div>
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground">
+            Monthly instalments only. Amounts are prefilled from the three-month cash Rehabilitation schedule
+            {mode === 'OUTPATIENT' ? '; outpatient pricing is not loaded yet, so edit the amounts manually.' : '.'}
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {definition.fields.map((field) => (
+            <div key={field.key} className={field.full ? 'sm:col-span-2' : ''}>
+              <label className={labelClass}>{field.label}</label>
+              {field.type === 'textarea' ? (
+                <textarea
+                  rows={3}
+                  className={inputClass}
+                  value={values[formType]?.[field.key] || ''}
+                  placeholder={field.placeholder}
+                  onChange={(event) => patchValue(formType, field.key, event.target.value)}
+                />
+              ) : (
+                <input
+                  type={field.type === 'date' ? 'date' : 'text'}
+                  className={inputClass}
+                  value={values[formType]?.[field.key] || ''}
+                  placeholder={field.placeholder}
+                  onChange={(event) => patchValue(formType, field.key, event.target.value)}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {formType === 'CLIENT_SURRENDER_LIST' && (
+          <div className="overflow-hidden rounded-xl border border-border">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-surface-elevated text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 w-12">#</th>
+                  <th className="px-3 py-2">Item</th>
+                  <th className="px-3 py-2 w-40">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {surrenderItems.map((item, index) => (
+                  <tr key={index}>
+                    <td className="px-3 py-2 text-muted-foreground">{index + 1}</td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={inputClass}
+                        value={item.item}
+                        placeholder="Item description"
+                        onChange={(event) => {
+                          const nextItems = [...surrenderItems];
+                          nextItems[index] = { ...item, item: event.target.value };
+                          setSurrenderItems(nextItems);
+                        }}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="date"
+                        className={inputClass}
+                        value={item.date}
+                        onChange={(event) => {
+                          const nextItems = [...surrenderItems];
+                          nextItems[index] = { ...item, date: event.target.value };
+                          setSurrenderItems(nextItems);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="space-y-3 pt-3 border-t border-border">
+          {definition.signers.map((signer) => (
+            <SignatureCapture
+              key={signer.key}
+              label={signer.label}
+              value={signatures[formType]?.[signer.key] || { signerName: '', signedAt: today(), dataUrl: null }}
+              onChange={(value) => patchSignature(formType, signer.key, value)}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderStep = () => {
+    const step = steps[stepIndex];
+    if (!step) return null;
+
+    if (step.id === 'programme') {
+      return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {PROGRAMMES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={!item.enabled}
+              onClick={() => setProgramme(item.id)}
+              className={`text-left rounded-2xl border p-4 transition ${
+                programme === item.id
+                  ? 'border-primary bg-primary/5 shadow-xs'
+                  : 'border-border hover:border-primary/40'
+              } ${item.enabled ? '' : 'opacity-50 cursor-not-allowed'}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif text-sm font-bold text-foreground">{item.name}</span>
+                {programme === item.id ? <Check className="w-4 h-4 text-primary" /> : null}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">{item.description}</p>
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    if (step.id === 'mode') {
+      return (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {(['INPATIENT', 'OUTPATIENT'] as ProgrammeMode[]).map((item) => (
+            <button
+              key={item}
+              type="button"
+              onClick={() => setMode(item)}
+              className={`text-left rounded-2xl border p-4 transition ${
+                mode === item ? 'border-primary bg-primary/5 shadow-xs' : 'border-border hover:border-primary/40'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif text-sm font-bold text-foreground">
+                  {item === 'INPATIENT' ? 'In patient' : 'Out patient'}
+                </span>
+                {mode === item ? <Check className="w-4 h-4 text-primary" /> : null}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                {item === 'INPATIENT'
+                  ? 'Residential admission and bed management.'
+                  : 'Treatment while living outside the facility.'}
+              </p>
+            </button>
+          ))}
+        </div>
+      );
+    }
+
+    if (step.id === 'route') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(['VOLUNTARY', 'INVOLUNTARY'] as AdmissionType[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setAdmissionType(item)}
+                className={`text-left rounded-2xl border p-4 transition ${
+                  admissionType === item
+                    ? 'border-primary bg-primary/5 shadow-xs'
+                    : 'border-border hover:border-primary/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-serif text-sm font-bold text-foreground">
+                    {item === 'VOLUNTARY' ? 'Voluntary admission' : 'Involuntary admission'}
+                  </span>
+                  {admissionType === item ? <Check className="w-4 h-4 text-primary" /> : null}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  {item === 'VOLUNTARY'
+                    ? 'Client requests treatment at their own request.'
+                    : 'Application made by a relative or authorised person.'}
+                </p>
+              </button>
+            ))}
+          </div>
+          <label className="flex items-start gap-3 rounded-2xl border border-border bg-surface-subtle p-4 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={emergency}
+              onChange={(event) => setEmergency(event.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-primary"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-foreground">Emergency</span>
+              <span className="block text-[11px] text-muted-foreground mt-0.5">
+                Tick to add the APPLICATION FOR EMERGENCY ADMISSION as an extra step after this form.
+              </span>
+            </span>
+          </label>
+        </div>
+      );
+    }
+
+    if (step.id === 'review') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Review and save</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {steps.filter((item) => item.formType).length} owner forms will be generated as separate PDFs.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border divide-y divide-border">
+            {steps.filter((item) => item.formType).map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                <span className="text-foreground">{FORM_DEFINITIONS[item.formType!].name}</span>
+                <span className="inline-flex items-center gap-1 text-[10px] text-primary">
+                  <Check className="w-3 h-3" /> signed
+                </span>
+              </div>
+            ))}
+          </div>
+          <div>
+            <label className={labelClass}>Link to admission (optional)</label>
+            <select className={inputClass} value={admissionId} onChange={(event) => setAdmissionId(event.target.value)}>
+              <option value="">No admission record</option>
+              {admissions.map((item: any) => (
+                <option key={item.id} value={item.id}>
+                  {item.admissionNumber || item.admission_number || item.id}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      );
+    }
+
+    return renderFormStep(step.formType!);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-card border border-border rounded-2xl shadow-card overflow-hidden">
+        <div className="p-5 border-b border-border flex items-center justify-between gap-3">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Programme Admission</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Owner-controlled admission documents, generated as signed PDFs.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={startWizard}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover shadow-xs"
+          >
+            <Plus className="w-3.5 h-3.5" /> Start admission
+          </button>
+        </div>
+        {notice && <p className="px-5 py-2 text-[11px] text-primary bg-primary/5">{notice}</p>}
+        {error && !open && <p className="px-5 py-2 text-[11px] text-destructive bg-destructive/5">{error}</p>}
+        {forms.length === 0 ? (
+          <p className="p-10 text-center text-xs text-muted-foreground">
+            No programme admission forms saved for this patient yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-surface-elevated text-[10px] uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2">Document</th>
+                  <th className="px-4 py-2">Programme</th>
+                  <th className="px-4 py-2">Mode</th>
+                  <th className="px-4 py-2">Saved</th>
+                  <th className="px-4 py-2 text-right">PDF</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {forms.map((form) => (
+                  <tr key={form.id} className="hover:bg-surface-subtle">
+                    <td className="px-4 py-2 font-semibold text-foreground">{form.formName}</td>
+                    <td className="px-4 py-2 text-muted-foreground">
+                      {form.programmeName || form.programmeId}
+                      {form.emergency ? ' · Emergency' : ''}
+                    </td>
+                    <td className="px-4 py-2 text-muted-foreground">{form.mode}</td>
+                    <td className="px-4 py-2 text-muted-foreground">
+                      {form.createdAt ? new Date(form.createdAt).toLocaleDateString('en-GB') : '—'}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => download(form)}
+                        className="p-2 rounded-lg border border-border text-muted-foreground hover:text-primary hover:border-primary/40"
+                        title="Download signed PDF"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl shadow-2xl">
+            <div className="sticky top-0 z-10 bg-surface border-b border-border px-5 py-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-serif text-lg font-bold text-foreground">Rehabilitation Admission</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {programme === 'rehabilitation' ? patientName : 'Select a programme'} · {mode === 'INPATIENT' ? 'In patient' : 'Out patient'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="p-2 rounded-lg text-muted-foreground hover:bg-surface-elevated"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-3">
+                {steps.map((item, index) => (
+                  <span
+                    key={item.id}
+                    className={`px-2 py-1 rounded-full text-[10px] font-semibold ${
+                      index === stepIndex
+                        ? 'bg-primary text-primary-foreground'
+                        : index < stepIndex
+                          ? 'bg-primary/10 text-primary'
+                          : 'bg-surface-elevated text-muted-foreground'
+                    }`}
+                  >
+                    {index + 1}. {item.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="p-5 sm:p-6">{renderStep()}</div>
+            <div className="sticky bottom-0 bg-surface border-t border-border px-5 py-3 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setStepIndex((index) => Math.max(index - 1, 0));
+                }}
+                disabled={stepIndex === 0 || saving}
+                className="inline-flex items-center gap-1 px-3 py-2 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-surface-elevated disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" /> Back
+              </button>
+              {error && <p className="flex-1 text-center text-[11px] text-destructive">{error}</p>}
+              {stepIndex === steps.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={submit}
+                  disabled={saving}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-60"
+                >
+                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                  {saving ? 'Saving…' : 'Save all forms'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={next}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover"
+                >
+                  <PenLine className="w-3.5 h-3.5" /> Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

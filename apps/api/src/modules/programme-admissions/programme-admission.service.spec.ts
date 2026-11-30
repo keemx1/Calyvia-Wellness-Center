@@ -1,0 +1,183 @@
+import { ProgrammeAdmissionService } from './programme-admission.service';
+import { ProgrammeFormType } from './programme-form-type';
+
+describe('ProgrammeAdmissionService', () => {
+  const upload = jest.fn();
+  const createSignedUrl = jest.fn();
+  const remove = jest.fn();
+  const download = jest.fn();
+  const formCreate = jest.fn();
+  const formFindMany = jest.fn();
+  const formFindUnique = jest.fn();
+  const patientFindUnique = jest.fn();
+  const admissionFindUnique = jest.fn();
+
+  const prisma: any = {
+    client: {
+      storage: {
+        from: jest.fn(() => ({ upload, createSignedUrl, remove, download })),
+      },
+    },
+    patient: { findUnique: patientFindUnique },
+    admission: { findUnique: admissionFindUnique },
+    programmeAdmissionForm: {
+      create: formCreate,
+      findMany: formFindMany,
+      findUnique: formFindUnique,
+    },
+  };
+
+  const pdf: any = {
+    generate: jest.fn(async () => ({
+      bytes: new Uint8Array([37, 80, 68, 70, 45]),
+      fileName: 'Calyvia-Rehab-Test.pdf',
+    })),
+  };
+
+  const dto: any = {
+    patientId: 'patient-1',
+    admissionId: 'admission-1',
+    programmeId: 'rehabilitation',
+    programmeName: 'Rehabilitation',
+    mode: 'INPATIENT',
+    admissionType: 'VOLUNTARY',
+    emergency: false,
+    batchId: 'batch-1',
+    forms: [
+      {
+        formType: ProgrammeFormType.VOLUNTARY_ADMISSION,
+        formData: { applicantName: 'Amina Otieno' },
+        signatures: {
+          applicant: {
+            signerName: 'Amina Otieno',
+            signedAt: '30/11/2026',
+            dataUrl: 'data:image/png;base64,AAAA',
+          },
+        },
+      },
+      {
+        formType: ProgrammeFormType.CONSENT_TO_TREATMENT,
+        formData: { serviceUserName: 'Amina Otieno' },
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    patientFindUnique.mockResolvedValue({
+      id: 'patient-1',
+      firstName: 'Amina',
+      lastName: 'Otieno',
+      phone: '0712345678',
+    });
+    admissionFindUnique.mockResolvedValue({
+      id: 'admission-1',
+      admissionNumber: 'ADM-2026-0042',
+    });
+    upload.mockResolvedValue({ error: null });
+    createSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://signed.example/form.pdf' } });
+    remove.mockResolvedValue([]);
+    formCreate.mockImplementation(async ({ data }: any) => ({
+      id: `form-${data.formType}`,
+      ...data,
+      createdAt: '2026-11-30T09:00:00.000Z',
+    }));
+  });
+
+  it('saves every wizard form under one batch with prefilled patient details', async () => {
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+    const result = await service.create(dto, { userId: 'user-1' });
+
+    expect(result).toHaveLength(2);
+    expect(pdf.generate).toHaveBeenCalledTimes(2);
+    expect(pdf.generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formType: ProgrammeFormType.VOLUNTARY_ADMISSION,
+        fields: expect.objectContaining({ clientName: 'Amina Otieno', date: expect.any(String) }),
+        signatures: expect.objectContaining({ applicant: expect.any(Object) }),
+      }),
+    );
+    expect(upload).toHaveBeenCalledWith(
+      expect.stringMatching(/^programmes\/rehabilitation\/patient-1\/batch-1\/.+-voluntary_admission\.pdf$/),
+      expect.any(Uint8Array),
+      { contentType: 'application/pdf', upsert: false },
+    );
+    expect(formCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        patientId: 'patient-1',
+        admissionId: 'admission-1',
+        batchId: 'batch-1',
+        programmeId: 'rehabilitation',
+        programmeMode: 'INPATIENT',
+        emergency: false,
+        formType: ProgrammeFormType.VOLUNTARY_ADMISSION,
+        createdBy: 'user-1',
+      }),
+    });
+    expect(result[0].url).toBe('https://signed.example/form.pdf');
+  });
+
+  it('removes uploaded PDFs when a database write fails', async () => {
+    formCreate.mockRejectedValueOnce(new Error('database down'));
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+
+    await expect(service.create(dto)).rejects.toThrow('database down');
+    expect(remove).toHaveBeenCalledWith([expect.stringMatching(/^programmes\/rehabilitation\//)]);
+  });
+
+  it('lists saved forms with short-lived signed URLs', async () => {
+    formFindMany.mockResolvedValue([
+      {
+        id: 'form-1',
+        patient_id: 'patient-1',
+        batch_id: 'batch-1',
+        programme_id: 'rehabilitation',
+        programme_name: 'Rehabilitation',
+        programme_mode: 'INPATIENT',
+        admission_type: 'VOLUNTARY',
+        emergency: false,
+        form_type: ProgrammeFormType.PAYMENT_AGREEMENT,
+        pdf_storage_path: 'programmes/rehabilitation/patient-1/batch-1/1-payment.pdf',
+        created_at: '2026-11-30T09:00:00.000Z',
+      },
+    ]);
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+
+    const rows = await service.listForPatient('patient-1');
+
+    expect(formFindMany).toHaveBeenCalledWith({
+      where: { patientId: 'patient-1' },
+      orderBy: { createdAt: 'DESC' },
+      take: 200,
+    });
+    expect(rows[0]).toEqual(
+      expect.objectContaining({
+        id: 'form-1',
+        batchId: 'batch-1',
+        formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+        url: 'https://signed.example/form.pdf',
+      }),
+    );
+  });
+
+  it('downloads a saved programme admission PDF', async () => {
+    formFindUnique.mockResolvedValue({
+      id: 'form-1',
+      form_type: ProgrammeFormType.PAYMENT_AGREEMENT,
+      pdf_storage_path: 'programmes/rehabilitation/patient-1/batch-1/1-payment.pdf',
+    });
+    download.mockResolvedValue({
+      data: { arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer },
+      error: null,
+    });
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+
+    const result = await service.getPdf('form-1');
+
+    expect(download).toHaveBeenCalledWith(
+      'programmes/rehabilitation/patient-1/batch-1/1-payment.pdf',
+    );
+    expect(Array.from(result.bytes)).toEqual([37, 80, 68, 70]);
+    expect(result.fileName).toBe('Calyvia-Rehab-Payment-Agreement.pdf');
+  });
+});

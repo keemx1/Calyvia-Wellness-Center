@@ -16,6 +16,7 @@ import { PrismaService } from './database/prisma.service';
 import { PatientsModule } from './modules/patients/patients.module';
 import { IntakeModule } from './modules/intake/intake.module';
 import { ClinicalFormModule } from './modules/clinical-forms/clinical-form.module';
+import { ProgrammeAdmissionModule } from './modules/programme-admissions/programme-admission.module';
 import { CrmModule } from './modules/crm/crm.module';
 import { FamilyModule } from './modules/family/family.module';
 import { ReferralsModule } from './modules/referrals/referrals.module';
@@ -77,6 +78,7 @@ import * as path from 'path';
     PatientsModule,
     IntakeModule,
     ClinicalFormModule,
+    ProgrammeAdmissionModule,
     CrmModule,
     FamilyModule,
     ReferralsModule,
