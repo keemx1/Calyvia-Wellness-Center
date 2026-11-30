@@ -83,6 +83,7 @@ import { GalleryManager } from '../components/GalleryManager';
 import { AuditTrailView } from '../components/AuditTrailView';
 import { BottomNav } from '../components/BottomNav';
 import { AdmissionIntakeForm, emptyIntakeForm } from '../components/AdmissionIntakeForm';
+import { RegisterPatientWizard } from '../components/RegisterPatientWizard';
 import MarketingWorkspace from '../components/workforce/MarketingWorkspace';
 import JanitorWorkspace from '../components/workforce/JanitorWorkspace';
 import SecurityWorkspace from '../components/workforce/SecurityWorkspace';
@@ -590,22 +591,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  // Patient Registration Form State
-  const emptyPatientForm = {
-    firstName: '',
-    lastName: '',
-    gender: 'MALE',
-    phone: '',
-    county: 'Kiambu',
-    substance: 'Alcohol',
-    guardianName: '',
-    guardianPhone: '',
-    guardianWhatsApp: '',
-    guardianEmail: '',
-    intakeForm: { ...emptyIntakeForm },
-  };
-  const [newPatient, setNewPatient] = useState(emptyPatientForm);
-
   // New Appointment Form State
   const [newAppointment, setNewAppointment] = useState({
     title: '',
@@ -1021,85 +1006,6 @@ export default function AdminDashboardPage() {
       });
     }
   }, []);
-
-  // Handle Register Patient Form Submission
-  const handleRegisterPatientSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPatient.firstName || !newPatient.lastName) return;
-
-    try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-      const intakeForm = {
-        ...newPatient.intakeForm,
-        firstName: newPatient.intakeForm.firstName || newPatient.firstName,
-        lastName: newPatient.intakeForm.lastName || newPatient.lastName,
-        clientSurname: newPatient.intakeForm.clientSurname || newPatient.lastName,
-        gender: newPatient.intakeForm.gender || newPatient.gender,
-        cellPhone: newPatient.intakeForm.cellPhone || newPatient.phone,
-        currentResidence: newPatient.intakeForm.currentResidence || newPatient.county,
-        nextOfKinName: newPatient.intakeForm.nextOfKinName || newPatient.guardianName,
-        nextOfKinPhone:
-          newPatient.intakeForm.nextOfKinPhone ||
-          newPatient.guardianPhone ||
-          newPatient.guardianWhatsApp,
-        nextOfKinEmail: newPatient.intakeForm.nextOfKinEmail || newPatient.guardianEmail,
-        patientFullName:
-          newPatient.intakeForm.patientFullName ||
-          `${newPatient.firstName} ${newPatient.lastName}`.trim(),
-      };
-      const res = await fetch(`${apiUrl}/patients`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          firstName: newPatient.firstName,
-          lastName: newPatient.lastName,
-          gender: newPatient.gender,
-          phone: newPatient.phone || '+254700000000',
-          county: newPatient.county,
-          residentialAddress: 'Ruiru, Kiambu',
-          dateOfBirth: '1995-01-01',
-          guardianName: newPatient.guardianName || undefined,
-          guardianPhone: newPatient.guardianPhone || undefined,
-          guardianWhatsApp: newPatient.guardianWhatsApp || undefined,
-          guardianEmail: newPatient.guardianEmail || undefined,
-          intakeForm,
-        }),
-      });
-      const created = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(created.message || `Patient registration failed (${res.status}).`);
-      }
-
-      const notifications = Array.isArray(created.welcomeNotifications)
-        ? created.welcomeNotifications
-        : [];
-      const welcomeSummary = notifications.length
-        ? notifications
-            .map((n: any) => `${n.audience || 'GUARDIAN'} ${n.channel}: ${n.status}`)
-            .join(', ')
-        : 'no recipient numbers available';
-      const intakeSummary = created.intakeFormError
-        ? ` Intake PDF could not be saved: ${created.intakeFormError}`
-        : created.intakeForm
-          ? ' Intake form saved as a PDF in the patient dashboard.'
-          : '';
-      setActiveModal(null);
-      setNewPatient(emptyPatientForm);
-      alert(
-        `Patient ${created.firstName} ${created.lastName} registered with CAL-ID ${
-          created.registrationNumber || created.calyviaId || created.id
-        }. Welcome messages — ${welcomeSummary}.${intakeSummary}`,
-      );
-      fetchPatients();
-      fetchDashboardMetrics();
-      if (created.id) setSelectedPatientId(created.id);
-    } catch (err: any) {
-      alert(`Could not register patient: ${err?.message || 'Network error'}`);
-    }
-  };
 
   // Handle Book Appointment Form Submission
   const handleBookAppointmentSubmit = async (e: React.FormEvent) => {
@@ -3236,167 +3142,30 @@ export default function AdminDashboardPage() {
 
       {/* Modal: Register Patient */}
       {activeModal === 'register_patient' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-border sticky top-0 bg-surface z-10">
-              <h3 className="font-serif text-lg font-bold text-foreground">Register New Patient</h3>
-              <button onClick={() => setActiveModal(null)} className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <form onSubmit={handleRegisterPatientSubmit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">First Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newPatient.firstName}
-                    onChange={(e) => setNewPatient({ ...newPatient, firstName: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">Last Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={newPatient.lastName}
-                    onChange={(e) => setNewPatient({ ...newPatient, lastName: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-foreground font-semibold mb-1">Phone Number (+254)</label>
-                <input
-                  type="text"
-                  placeholder="+2547XXXXXXXX"
-                  value={newPatient.phone}
-                  onChange={(e) => setNewPatient({ ...newPatient, phone: e.target.value })}
-                  className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary font-mono"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">Gender</label>
-                  <select
-                    value={newPatient.gender}
-                    onChange={(e) => setNewPatient({ ...newPatient, gender: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
-                  >
-                    <option value="MALE">Male</option>
-                    <option value="FEMALE">Female</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">County</label>
-                  <input
-                    type="text"
-                    value={newPatient.county}
-                    onChange={(e) => setNewPatient({ ...newPatient, county: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-border space-y-3">
-                <div className="flex items-center space-x-2 text-foreground font-semibold">
-                  <UserPlus className="w-4 h-4 text-primary" />
-                  <span>Parent / Guardian</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground -mt-2">
-                  A welcome message is sent to the guardian on SMS and WhatsApp using the numbers below.
-                </p>
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">Guardian Full Name</label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Mary Wanjiku"
-                    value={newPatient.guardianName}
-                    onChange={(e) => setNewPatient({ ...newPatient, guardianName: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-foreground font-semibold mb-1">Phone (welcome SMS)</label>
-                    <input
-                      type="text"
-                      placeholder="+2547XXXXXXXX"
-                      value={newPatient.guardianPhone}
-                      onChange={(e) => setNewPatient({ ...newPatient, guardianPhone: e.target.value })}
-                      className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-foreground font-semibold mb-1">WhatsApp Number</label>
-                    <input
-                      type="text"
-                      placeholder="+2547XXXXXXXX"
-                      value={newPatient.guardianWhatsApp}
-                      onChange={(e) => setNewPatient({ ...newPatient, guardianWhatsApp: e.target.value })}
-                      className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary font-mono"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-foreground font-semibold mb-1">Guardian Email (optional)</label>
-                  <input
-                    type="email"
-                    placeholder="guardian@example.co.ke"
-                    value={newPatient.guardianEmail}
-                    onChange={(e) => setNewPatient({ ...newPatient, guardianEmail: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-border space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h4 className="font-serif text-base font-bold text-foreground">
-                      Admission &amp; Client Intake Form
-                    </h4>
-                    <p className="text-[11px] text-muted-foreground">
-                      All fields below are saved with the patient as a downloadable PDF.
-                    </p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary-soft text-primary">
-                    Official two-page form
-                  </span>
-                </div>
-                <AdmissionIntakeForm
-                  value={newPatient.intakeForm}
-                  onChange={(patch) =>
-                    setNewPatient((current) => ({
-                      ...current,
-                      intakeForm: { ...current.intakeForm, ...patch },
-                    }))
-                  }
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end space-x-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveModal(null)}
-                  className="px-4 py-2 border border-border rounded-xl text-foreground font-medium hover:bg-surface-elevated"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 bg-primary text-primary-foreground rounded-xl font-semibold hover:bg-primary-hover shadow-xs"
-                >
-                  Register Patient
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <RegisterPatientWizard
+          token={token}
+          apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+          onClose={() => setActiveModal(null)}
+          onRegistered={(created, savedForms) => {
+            setActiveModal(null);
+            const notifications = Array.isArray(created.welcomeNotifications)
+              ? created.welcomeNotifications
+              : [];
+            const welcomeSummary = notifications.length
+              ? notifications
+                  .map((n: any) => `${n.audience || 'GUARDIAN'} ${n.channel}: ${n.status}`)
+                  .join(', ')
+              : 'no recipient numbers available';
+            alert(
+              `${created.firstName} ${created.lastName} registered with CAL-ID ${
+                created.registrationNumber || created.calyviaId || created.id
+              }. ${savedForms} signed admission form(s) saved. Welcome messages - ${welcomeSummary}.`,
+            );
+            fetchPatients();
+            fetchDashboardMetrics();
+            if (created.id) setSelectedPatientId(created.id);
+          }}
+        />
       )}
 
       {/* Modal: Schedule Appointment */}

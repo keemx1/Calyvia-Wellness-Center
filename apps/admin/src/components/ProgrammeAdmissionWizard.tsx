@@ -16,8 +16,13 @@ import {
 
 import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
 
-type ProgrammeId = 'rehabilitation' | 'teen-wellness' | 'detox' | 'counselling-psychotherapy' | 'aftercare';
-type FormType =
+export type ProgrammeId =
+  | 'rehabilitation'
+  | 'teen-wellness'
+  | 'detox'
+  | 'counselling-psychotherapy'
+  | 'aftercare';
+export type FormType =
   | 'VOLUNTARY_ADMISSION'
   | 'INVOLUNTARY_ADMISSION'
   | 'EMERGENCY_ADMISSION'
@@ -26,9 +31,9 @@ type FormType =
   | 'CLIENT_SURRENDER_LIST'
   | 'RULES_AND_REGULATIONS';
 
-type AdmissionType = 'VOLUNTARY' | 'INVOLUNTARY' | 'EMERGENCY';
+export type AdmissionType = 'VOLUNTARY' | 'INVOLUNTARY' | 'EMERGENCY';
 
-interface SignatureValue {
+export interface SignatureValue {
   signerName: string;
   signedAt: string;
   dataUrl: string | null;
@@ -69,9 +74,9 @@ interface ProgrammeAdmissionWizardProps {
   onCountChange?: (count: number) => void;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toISOString().slice(0, 10);
 
-const PROGRAMMES: Array<{
+export const PROGRAMMES: Array<{
   id: ProgrammeId;
   name: string;
   description: string;
@@ -109,7 +114,7 @@ const PROGRAMMES: Array<{
   },
 ];
 
-const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
+export const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
   VOLUNTARY_ADMISSION: {
     type: 'VOLUNTARY_ADMISSION',
     name: 'Voluntary Admission',
@@ -227,7 +232,7 @@ const FORM_DEFINITIONS: Record<FormType, FormDefinition> = {
   },
 };
 
-const FORM_ORDER: FormType[] = [
+export const FORM_ORDER: FormType[] = [
   'VOLUNTARY_ADMISSION',
   'INVOLUNTARY_ADMISSION',
   'EMERGENCY_ADMISSION',
@@ -237,12 +242,13 @@ const FORM_ORDER: FormType[] = [
   'RULES_AND_REGULATIONS',
 ];
 
-const inputClass =
+export const inputClass =
   'w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:border-primary';
 
-const labelClass = 'block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1';
+export const labelClass =
+  'block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground mb-1';
 
-const SignatureCapture: React.FC<{
+export const SignatureCapture: React.FC<{
   label: string;
   value: SignatureValue;
   onChange: (value: SignatureValue) => void;
@@ -406,11 +412,16 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
       { id: 'mode', label: 'Care mode' },
       { id: 'route', label: 'Admission route' },
     ];
-    if (emergency) {
-      result.push({ id: FORM_DEFINITIONS.EMERGENCY_ADMISSION.type, label: 'Emergency form', formType: 'EMERGENCY_ADMISSION' });
-    }
     const selected = admissionType === 'INVOLUNTARY' ? 'INVOLUNTARY_ADMISSION' : 'VOLUNTARY_ADMISSION';
     result.push({ id: selected, label: FORM_DEFINITIONS[selected].name, formType: selected });
+    // Emergency is an extra form after the chosen voluntary/involuntary route.
+    if (emergency) {
+      result.push({
+        id: FORM_DEFINITIONS.EMERGENCY_ADMISSION.type,
+        label: 'Emergency form',
+        formType: 'EMERGENCY_ADMISSION',
+      });
+    }
     (['CONSENT_TO_TREATMENT', 'PAYMENT_AGREEMENT', 'CLIENT_SURRENDER_LIST', 'RULES_AND_REGULATIONS'] as FormType[])
       .forEach((formType) => result.push({ id: formType, label: FORM_DEFINITIONS[formType].name, formType }));
     result.push({ id: 'review', label: 'Review & save' });

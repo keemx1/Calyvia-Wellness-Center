@@ -4,11 +4,18 @@ The patient chart now has a **Programme Admission** tab. It implements the owner
 
 ## Workflow
 
-1. **Programme** — Rehab, Teen Wellness, Detox, Counselling & Psychotherapy, Aftercare. Only Rehab is enabled.
-2. **Care mode** — In patient or Out patient.
-3. **Admission route** — Voluntary or Involuntary. The **Emergency** checkbox at the bottom adds the Application for Emergency Admission as an extra form after the selected route; it does not replace it.
-4. **Owner forms** — Consent to Treatment, Payment Agreement, Client Surrender List, Rules and Regulations.
-5. **Review & save** — optionally link the documents to an admission record, then save the whole bundle.
+The **Register Patient** button now opens the full admission wizard, so reception can register and admit in one pass:
+
+1. **Patient details** — identity, phone, county and guardian contact details.
+2. **Programme** — Rehab, Teen Wellness, Detox, Counselling & Psychotherapy, Aftercare. Only Rehab is enabled.
+3. **Care mode** — In patient or Out patient.
+4. **Admission route** — Voluntary or Involuntary. The **Emergency** checkbox at the bottom adds the Application for Emergency Admission as an extra form after the selected route; it does not replace it.
+5. **Owner forms** — Consent to Treatment, Payment Agreement, Client Surrender List, Rules and Regulations.
+6. **Register & save** — creates the patient record, then saves the whole signed bundle and generates the PDFs.
+
+The patient record is only created when the final button is pressed. If patient creation succeeds but the PDF bundle fails, the wizard keeps the patient id and the final button retries only the forms.
+
+The same wizard is also available for existing patients on the **Programme Admission** tab of the patient chart.
 
 The API returns one signed PDF per form and all documents share a `batchId` so they can be treated as one admission packet.
 

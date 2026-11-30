@@ -1,0 +1,827 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Loader2,
+  PenLine,
+  UserPlus,
+  X,
+} from 'lucide-react';
+
+import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
+import {
+  FORM_DEFINITIONS,
+  FORM_ORDER,
+  PROGRAMMES,
+  SignatureCapture,
+  inputClass,
+  labelClass,
+  today,
+  type AdmissionType,
+  type FormType,
+  type ProgrammeId,
+  type SignatureValue,
+} from './ProgrammeAdmissionWizard';
+
+interface PatientDraft {
+  firstName: string;
+  lastName: string;
+  gender: 'MALE' | 'FEMALE';
+  phone: string;
+  county: string;
+  guardianName: string;
+  guardianPhone: string;
+  guardianWhatsApp: string;
+  guardianEmail: string;
+}
+
+interface Step {
+  id: string;
+  label: string;
+  formType?: FormType;
+}
+
+interface RegisterPatientWizardProps {
+  token: string | null;
+  apiUrl: string;
+  onClose: () => void;
+  onRegistered: (patient: any, savedForms: number) => void;
+}
+
+const EMPTY_PATIENT: PatientDraft = {
+  firstName: '',
+  lastName: '',
+  gender: 'MALE',
+  phone: '',
+  county: 'Kiambu',
+  guardianName: '',
+  guardianPhone: '',
+  guardianWhatsApp: '',
+  guardianEmail: '',
+};
+
+const money = (amount: number) => amount.toLocaleString('en-KE');
+
+/**
+ * The full reception admission flow: patient identity, programme choice,
+ * care mode, voluntary/involuntary route, optional emergency form, the four
+ * Rehab documents and finally registration + signed PDF generation.
+ */
+export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
+  token,
+  apiUrl,
+  onClose,
+  onRegistered,
+}) => {
+  const [patient, setPatient] = useState<PatientDraft>(EMPTY_PATIENT);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
+  const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
+  const [admissionType, setAdmissionType] = useState<AdmissionType>('VOLUNTARY');
+  const [emergency, setEmergency] = useState(false);
+  const [values, setValues] = useState<Record<string, Record<string, string>>>({});
+  const [signatures, setSignatures] = useState<Record<string, Record<string, SignatureValue>>>({});
+  const [surrenderItems, setSurrenderItems] = useState<Array<{ item: string; date: string }>>(
+    Array.from({ length: 15 }, () => ({ item: '', date: '' })),
+  );
+  const [createdPatient, setCreatedPatient] = useState<any | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const patientName = useMemo(
+    () => [patient.firstName, patient.lastName].filter(Boolean).join(' ').trim(),
+    [patient.firstName, patient.lastName],
+  );
+
+  const monthlyAmounts = useMemo(() => {
+    const service = programmeServices.find((item) => item.id === 'rehabilitation');
+    const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
+    return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
+  }, [mode]);
+
+  const steps = useMemo<Step[]>(() => {
+    const result: Step[] = [
+      { id: 'patient', label: 'Patient details' },
+      { id: 'programme', label: 'Programme' },
+      { id: 'mode', label: 'Care mode' },
+      { id: 'route', label: 'Admission route' },
+    ];
+    const selected =
+      admissionType === 'INVOLUNTARY' ? 'INVOLUNTARY_ADMISSION' : 'VOLUNTARY_ADMISSION';
+    result.push({
+      id: selected,
+      label: FORM_DEFINITIONS[selected].name,
+      formType: selected,
+    });
+    // Emergency is added as an extra step after the chosen route form.
+    if (emergency) {
+      result.push({
+        id: FORM_DEFINITIONS.EMERGENCY_ADMISSION.type,
+        label: 'Emergency form',
+        formType: 'EMERGENCY_ADMISSION',
+      });
+    }
+    (['CONSENT_TO_TREATMENT', 'PAYMENT_AGREEMENT', 'CLIENT_SURRENDER_LIST', 'RULES_AND_REGULATIONS'] as FormType[])
+      .forEach((formType) =>
+        result.push({ id: formType, label: FORM_DEFINITIONS[formType].name, formType }),
+      );
+    result.push({ id: 'review', label: 'Register & save' });
+    return result;
+  }, [admissionType, emergency]);
+
+  const patchPatient = (patch: Partial<PatientDraft>) =>
+    setPatient((current) => ({ ...current, ...patch }));
+
+  const patchValue = (formType: FormType, key: string, value: string) => {
+    setValues((current) => ({
+      ...current,
+      [formType]: { ...(current[formType] || {}), [key]: value },
+    }));
+  };
+
+  const patchSignature = (formType: FormType, role: string, value: SignatureValue) => {
+    setSignatures((current) => ({
+      ...current,
+      [formType]: { ...(current[formType] || {}), [role]: value },
+    }));
+  };
+
+  const defaultValues = (formType: FormType): Record<string, string> => {
+    const common: Record<string, string> = {
+      clientName: patientName,
+      patientName,
+      serviceUserName: patientName,
+      recommendedClient: patientName,
+      date: today(),
+    };
+    if (formType === 'VOLUNTARY_ADMISSION') {
+      return { ...common, applicantName: patientName, applicantAddress: patient.county };
+    }
+    if (formType === 'INVOLUNTARY_ADMISSION') {
+      return { ...common, clientName: patientName, recommendedClient: patientName };
+    }
+    if (formType === 'EMERGENCY_ADMISSION') {
+      return { ...common, clientName: patientName, clientAddress: patient.county };
+    }
+    if (formType === 'CONSENT_TO_TREATMENT') {
+      return { ...common, serviceUserName: patientName };
+    }
+    if (formType === 'PAYMENT_AGREEMENT') {
+      const total = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
+      return {
+        ...common,
+        patientName,
+        sponsorName: patient.guardianName,
+        sponsorFullName: patient.guardianName,
+        totalAmount: total ? money(total) : '',
+        firstInstalment: monthlyAmounts[0] ? money(monthlyAmounts[0]) : '',
+        secondInstalment: monthlyAmounts[1] ? money(monthlyAmounts[1]) : '',
+        thirdInstalment: monthlyAmounts[2] ? money(monthlyAmounts[2]) : '',
+        secondDate: '',
+        thirdDate: '',
+      };
+    }
+    if (formType === 'CLIENT_SURRENDER_LIST') {
+      return { ...common, clientName: patientName };
+    }
+    return { ...common, clientName: patientName };
+  };
+
+  const ensureDefaults = () => {
+    setValues((current) => {
+      const next = { ...current };
+      FORM_ORDER.forEach((formType) => {
+        next[formType] = { ...defaultValues(formType), ...(current[formType] || {}) };
+      });
+      return next;
+    });
+    setSignatures((current) => {
+      const next = { ...current };
+      Object.values(FORM_DEFINITIONS).forEach((definition) => {
+        next[definition.type] = { ...(current[definition.type] || {}) };
+        definition.signers.forEach((signer) => {
+          if (!next[definition.type][signer.key]) {
+            next[definition.type][signer.key] = {
+              signerName: '',
+              signedAt: today(),
+              dataUrl: null,
+            };
+          }
+        });
+      });
+      return next;
+    });
+  };
+
+  const validateStep = (): string | null => {
+    const step = steps[stepIndex];
+    if (!step) return null;
+    if (step.id === 'patient') {
+      if (!patient.firstName.trim()) return 'Enter the patient first name.';
+      if (!patient.lastName.trim()) return 'Enter the patient last name.';
+      if (!patient.phone.trim()) return 'Enter the patient phone number.';
+      return null;
+    }
+    if (!step.formType) return null;
+    const definition = FORM_DEFINITIONS[step.formType];
+    for (const signer of definition.signers) {
+      const capture = signatures[step.formType]?.[signer.key];
+      if (!capture?.signerName?.trim()) return `${signer.label}: type the full name.`;
+      if (!capture?.dataUrl) return `${signer.label}: draw the signature.`;
+      if (!capture.signedAt) return `${signer.label}: select the date signed.`;
+    }
+    return null;
+  };
+
+  const next = () => {
+    const issue = validateStep();
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    if (steps[stepIndex]?.id === 'patient') ensureDefaults();
+    setError(null);
+    setStepIndex((index) => Math.min(index + 1, steps.length - 1));
+  };
+
+  const registerPatient = async () => {
+    const response = await fetch(`${apiUrl}/patients`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        firstName: patient.firstName.trim(),
+        lastName: patient.lastName.trim(),
+        gender: patient.gender,
+        phone: patient.phone.trim(),
+        county: patient.county.trim() || 'Kiambu',
+        residentialAddress: patient.county.trim() || 'Ruiru, Kiambu',
+        dateOfBirth: '1995-01-01',
+        guardianName: patient.guardianName.trim() || undefined,
+        guardianPhone: patient.guardianPhone.trim() || undefined,
+        guardianWhatsApp: patient.guardianWhatsApp.trim() || undefined,
+        guardianEmail: patient.guardianEmail.trim() || undefined,
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(payload.message || `Patient registration failed (${response.status}).`);
+    }
+    if (!payload?.id) throw new Error('Patient registration did not return a patient id.');
+    return payload;
+  };
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    let patientRecord = createdPatient;
+    try {
+      if (!patientRecord) {
+        patientRecord = await registerPatient();
+        setCreatedPatient(patientRecord);
+      }
+
+      const formTypes = steps
+        .map((step) => step.formType)
+        .filter((value): value is FormType => Boolean(value));
+      const body = {
+        patientId: patientRecord.id,
+        programmeId: programme,
+        programmeName: PROGRAMMES.find((item) => item.id === programme)?.name || 'Rehab',
+        mode,
+        admissionType,
+        emergency,
+        batchId:
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        forms: formTypes.map((type) => ({
+          formType: type,
+          formData: {
+            ...(values[type] || {}),
+            ...(type === 'CLIENT_SURRENDER_LIST' ? { surrenderItems } : {}),
+          },
+          signatures: signatures[type] || {},
+          completedAt: new Date().toISOString(),
+        })),
+      };
+      const response = await fetch(`${apiUrl}/programme-admissions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.message || `Could not save admission forms (${response.status}).`);
+      }
+      onRegistered(patientRecord, formTypes.length);
+    } catch (err: any) {
+      const message = err?.message || 'Could not complete the admission.';
+      setError(
+        createdPatient
+          ? `Patient ${patientName} was registered, but the signed forms could not be saved: ${message} Press the save button to retry the forms.`
+          : message,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderPatientStep = () => (
+    <div className="space-y-4">
+      <div>
+        <h3 className="font-serif text-base font-bold text-foreground">Patient details</h3>
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          The patient record is created when the admission is saved at the end.
+        </p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className={labelClass}>First name</label>
+          <input
+            className={inputClass}
+            value={patient.firstName}
+            onChange={(event) => patchPatient({ firstName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Last name</label>
+          <input
+            className={inputClass}
+            value={patient.lastName}
+            onChange={(event) => patchPatient({ lastName: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Phone number</label>
+          <input
+            className={`${inputClass} font-mono`}
+            placeholder="+2547XXXXXXXX"
+            value={patient.phone}
+            onChange={(event) => patchPatient({ phone: event.target.value })}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>Gender</label>
+          <select
+            className={inputClass}
+            value={patient.gender}
+            onChange={(event) => patchPatient({ gender: event.target.value as 'MALE' | 'FEMALE' })}
+          >
+            <option value="MALE">Male</option>
+            <option value="FEMALE">Female</option>
+          </select>
+        </div>
+        <div className="sm:col-span-2">
+          <label className={labelClass}>County / residence</label>
+          <input
+            className={inputClass}
+            value={patient.county}
+            onChange={(event) => patchPatient({ county: event.target.value })}
+          />
+        </div>
+      </div>
+
+      <div className="pt-3 border-t border-border space-y-3">
+        <div className="flex items-center gap-2 text-foreground font-semibold">
+          <UserPlus className="w-4 h-4 text-primary" />
+          <span>Parent / Guardian</span>
+        </div>
+        <p className="text-[11px] text-muted-foreground -mt-2">
+          A welcome message is sent to the guardian on SMS and WhatsApp using the numbers below.
+        </p>
+        <div>
+          <label className={labelClass}>Guardian full name</label>
+          <input
+            className={inputClass}
+            placeholder="e.g. Mary Wanjiku"
+            value={patient.guardianName}
+            onChange={(event) => patchPatient({ guardianName: event.target.value })}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelClass}>Phone (welcome SMS)</label>
+            <input
+              className={`${inputClass} font-mono`}
+              placeholder="+2547XXXXXXXX"
+              value={patient.guardianPhone}
+              onChange={(event) => patchPatient({ guardianPhone: event.target.value })}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>WhatsApp number</label>
+            <input
+              className={`${inputClass} font-mono`}
+              placeholder="+2547XXXXXXXX"
+              value={patient.guardianWhatsApp}
+              onChange={(event) => patchPatient({ guardianWhatsApp: event.target.value })}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={labelClass}>Guardian email (optional)</label>
+          <input
+            type="email"
+            className={inputClass}
+            placeholder="guardian@example.co.ke"
+            value={patient.guardianEmail}
+            onChange={(event) => patchPatient({ guardianEmail: event.target.value })}
+          />
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderFormStep = (formType: FormType) => {
+    const definition = FORM_DEFINITIONS[formType];
+    return (
+      <div className="space-y-4">
+        <div>
+          <h3 className="font-serif text-base font-bold text-foreground">{definition.name}</h3>
+          <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
+        </div>
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground">
+            Monthly instalments only. Amounts are prefilled from the three-month cash Rehabilitation
+            schedule
+            {mode === 'OUTPATIENT'
+              ? '; outpatient pricing is not loaded yet, so edit the amounts manually.'
+              : '.'}
+          </div>
+        )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {definition.fields.map((field) => (
+            <div key={field.key} className={field.full ? 'sm:col-span-2' : ''}>
+              <label className={labelClass}>{field.label}</label>
+              {field.type === 'textarea' ? (
+                <textarea
+                  rows={3}
+                  className={inputClass}
+                  value={values[formType]?.[field.key] || ''}
+                  placeholder={field.placeholder}
+                  onChange={(event) => patchValue(formType, field.key, event.target.value)}
+                />
+              ) : (
+                <input
+                  type={field.type === 'date' ? 'date' : 'text'}
+                  className={inputClass}
+                  value={values[formType]?.[field.key] || ''}
+                  placeholder={field.placeholder}
+                  onChange={(event) => patchValue(formType, field.key, event.target.value)}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {formType === 'CLIENT_SURRENDER_LIST' && (
+          <div className="overflow-hidden rounded-xl border border-border">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-surface-elevated text-[10px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 w-12">#</th>
+                  <th className="px-3 py-2">Item</th>
+                  <th className="px-3 py-2 w-40">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {surrenderItems.map((item, index) => (
+                  <tr key={index}>
+                    <td className="px-3 py-2 text-muted-foreground">{index + 1}</td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={inputClass}
+                        value={item.item}
+                        placeholder="Item description"
+                        onChange={(event) => {
+                          const nextItems = [...surrenderItems];
+                          nextItems[index] = { ...item, item: event.target.value };
+                          setSurrenderItems(nextItems);
+                        }}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        type="date"
+                        className={inputClass}
+                        value={item.date}
+                        onChange={(event) => {
+                          const nextItems = [...surrenderItems];
+                          nextItems[index] = { ...item, date: event.target.value };
+                          setSurrenderItems(nextItems);
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="space-y-3 pt-3 border-t border-border">
+          {definition.signers.map((signer) => (
+            <SignatureCapture
+              key={signer.key}
+              label={signer.label}
+              value={
+                signatures[formType]?.[signer.key] || {
+                  signerName: '',
+                  signedAt: today(),
+                  dataUrl: null,
+                }
+              }
+              onChange={(value) => patchSignature(formType, signer.key, value)}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  const renderStep = () => {
+    const step = steps[stepIndex];
+    if (!step) return null;
+
+    if (step.id === 'patient') return renderPatientStep();
+
+    if (step.id === 'programme') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Programme</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Choose the programme the client is being admitted to.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {PROGRAMMES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                disabled={!item.enabled}
+                onClick={() => setProgramme(item.id)}
+                className={`text-left rounded-2xl border p-4 transition ${
+                  programme === item.id
+                    ? 'border-primary bg-primary/5 shadow-xs'
+                    : 'border-border hover:border-primary/40'
+                } ${item.enabled ? '' : 'opacity-50 cursor-not-allowed'}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-serif text-sm font-bold text-foreground">{item.name}</span>
+                  {programme === item.id ? <Check className="w-4 h-4 text-primary" /> : null}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">{item.description}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (step.id === 'mode') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Care mode</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              In patient or out patient.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(['INPATIENT', 'OUTPATIENT'] as ProgrammeMode[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => {
+                  setMode(item);
+                  setValues((current) => ({
+                    ...current,
+                    PAYMENT_AGREEMENT: {
+                      ...(current.PAYMENT_AGREEMENT || {}),
+                      totalAmount: '',
+                      firstInstalment: '',
+                      secondInstalment: '',
+                      thirdInstalment: '',
+                    },
+                  }));
+                }}
+                className={`text-left rounded-2xl border p-4 transition ${
+                  mode === item
+                    ? 'border-primary bg-primary/5 shadow-xs'
+                    : 'border-border hover:border-primary/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-serif text-sm font-bold text-foreground">
+                    {item === 'INPATIENT' ? 'In patient' : 'Out patient'}
+                  </span>
+                  {mode === item ? <Check className="w-4 h-4 text-primary" /> : null}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  {item === 'INPATIENT'
+                    ? 'Residential admission and bed management.'
+                    : 'Treatment while living outside the facility.'}
+                </p>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    if (step.id === 'route') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Admission route</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Choose voluntary or involuntary admission. Emergency adds a further document.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(['VOLUNTARY', 'INVOLUNTARY'] as AdmissionType[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setAdmissionType(item)}
+                className={`text-left rounded-2xl border p-4 transition ${
+                  admissionType === item
+                    ? 'border-primary bg-primary/5 shadow-xs'
+                    : 'border-border hover:border-primary/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-serif text-sm font-bold text-foreground">
+                    {item === 'VOLUNTARY' ? 'Voluntary admission' : 'Involuntary admission'}
+                  </span>
+                  {admissionType === item ? <Check className="w-4 h-4 text-primary" /> : null}
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1">
+                  {item === 'VOLUNTARY'
+                    ? 'Client requests treatment at their own request.'
+                    : 'Application made by a relative or authorised person.'}
+                </p>
+              </button>
+            ))}
+          </div>
+          <label className="flex items-start gap-3 rounded-2xl border border-border bg-surface-subtle p-4 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={emergency}
+              onChange={(event) => setEmergency(event.target.checked)}
+              className="mt-0.5 w-4 h-4 accent-primary"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-foreground">Emergency</span>
+              <span className="block text-[11px] text-muted-foreground mt-0.5">
+                Tick to add the APPLICATION FOR EMERGENCY ADMISSION as an extra step after this form.
+              </span>
+            </span>
+          </label>
+        </div>
+      );
+    }
+
+    if (step.id === 'review') {
+      return (
+        <div className="space-y-4">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Register and save</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {patientName} will be registered and the signed owner forms generated as separate PDFs.
+            </p>
+          </div>
+          <div className="rounded-xl border border-border divide-y divide-border text-xs">
+            <div className="flex justify-between gap-3 px-3 py-2">
+              <span className="text-muted-foreground">Patient</span>
+              <span className="font-semibold text-foreground">{patientName || '—'}</span>
+            </div>
+            <div className="flex justify-between gap-3 px-3 py-2">
+              <span className="text-muted-foreground">Phone</span>
+              <span className="font-mono text-foreground">{patient.phone || '—'}</span>
+            </div>
+            <div className="flex justify-between gap-3 px-3 py-2">
+              <span className="text-muted-foreground">Programme</span>
+              <span className="text-foreground">
+                {PROGRAMMES.find((item) => item.id === programme)?.name || programme} ·{' '}
+                {mode === 'INPATIENT' ? 'In patient' : 'Out patient'}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3 px-3 py-2">
+              <span className="text-muted-foreground">Route</span>
+              <span className="text-foreground">
+                {admissionType === 'VOLUNTARY' ? 'Voluntary' : 'Involuntary'}
+                {emergency ? ' · Emergency' : ''}
+              </span>
+            </div>
+          </div>
+          <div className="rounded-xl border border-border divide-y divide-border">
+            {steps.filter((item) => item.formType).map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                <span className="text-foreground">{FORM_DEFINITIONS[item.formType!].name}</span>
+                <span className="inline-flex items-center gap-1 text-[10px] text-primary">
+                  <Check className="w-3 h-3" /> signed
+                </span>
+              </div>
+            ))}
+          </div>
+          {createdPatient && (
+            <p className="rounded-xl border border-primary/30 bg-primary/5 p-3 text-[11px] text-foreground">
+              The patient record has already been created. Use the save button to retry the signed
+              forms.
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    return renderFormStep(step.formType!);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs">
+      <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-surface border border-border rounded-2xl shadow-2xl">
+        <div className="sticky top-0 z-10 bg-surface border-b border-border px-5 py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="font-serif text-lg font-bold text-foreground">
+                Register Patient &amp; Admission
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {patientName || 'New patient'} · Rehabilitation
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={saving}
+              className="p-2 rounded-lg text-muted-foreground hover:bg-surface-elevated disabled:opacity-50"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-3">
+            {steps.map((item, index) => (
+              <span
+                key={item.id}
+                className={`px-2 py-1 rounded-full text-[10px] font-semibold ${
+                  index === stepIndex
+                    ? 'bg-primary text-primary-foreground'
+                    : index < stepIndex
+                      ? 'bg-primary/10 text-primary'
+                      : 'bg-surface-elevated text-muted-foreground'
+                }`}
+              >
+                {index + 1}. {item.label}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-5 sm:p-6">{renderStep()}</div>
+
+        <div className="sticky bottom-0 bg-surface border-t border-border px-5 py-3 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setStepIndex((index) => Math.max(index - 1, 0));
+            }}
+            disabled={stepIndex === 0 || saving}
+            className="inline-flex items-center gap-1 px-3 py-2 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-surface-elevated disabled:opacity-40"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" /> Back
+          </button>
+          {error && <p className="flex-1 text-center text-[11px] text-destructive">{error}</p>}
+          {stepIndex === steps.length - 1 ? (
+            <button
+              type="button"
+              onClick={submit}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+              {saving
+                ? 'Registering…'
+                : createdPatient
+                  ? 'Retry signed forms'
+                  : 'Register & save all forms'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={next}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover"
+            >
+              <PenLine className="w-3.5 h-3.5" /> Next
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
