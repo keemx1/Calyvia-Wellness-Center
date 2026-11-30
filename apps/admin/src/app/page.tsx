@@ -84,6 +84,7 @@ import { AuditTrailView } from '../components/AuditTrailView';
 import { BottomNav } from '../components/BottomNav';
 import { AdmissionIntakeForm, emptyIntakeForm } from '../components/AdmissionIntakeForm';
 import { RegisterPatientWizard } from '../components/RegisterPatientWizard';
+import { DonutChart } from '../components/DonutChart';
 import MarketingWorkspace from '../components/workforce/MarketingWorkspace';
 import JanitorWorkspace from '../components/workforce/JanitorWorkspace';
 import SecurityWorkspace from '../components/workforce/SecurityWorkspace';
@@ -188,7 +189,6 @@ export default function AdminDashboardPage() {
     });
   }, []);
 
-  const [trendView, setTrendView] = useState<'weekly' | 'monthly'>('weekly');
 
   // Profile Edit Form State
   const [profileForm, setProfileForm] = useState({
@@ -1490,137 +1490,57 @@ export default function AdminDashboardPage() {
                 {/* Left/Main Column: Trends & Inpatient Census */}
                 <div className="lg:col-span-7 xl:col-span-8 space-y-6">
                   {/* Chart: Clinical Activity */}
-                  <div className="bg-card p-5 sm:p-6 rounded-2xl border border-border shadow-card space-y-4">
+                  {/* Chart: Clinical Activity */}
+                  <div className="bg-card p-5 sm:p-6 rounded-2xl border border-border shadow-card space-y-5">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                       <div>
                         <div className="flex items-center space-x-2">
                           <h2 className="font-serif text-lg font-bold text-foreground">
-                            Clinical Activity & Patient Census Trends
+                            Clinical Activity & Patient Census
                           </h2>
                           <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-surface-subtle text-muted-foreground border border-border">
-                            {trendView === 'weekly' ? '7-Day View' : '4-Week View'}
+                            Live
                           </span>
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {trendView === 'weekly'
-                            ? 'Daily inpatient census, therapy reviews, and clinical admissions across the week'
-                            : 'Rolling weekly inpatient admissions, therapy reviews, and detox discharges across the month'}
+                          Current bed occupancy and today&apos;s therapy session status
                         </p>
                       </div>
-
-                      <div className="flex items-center space-x-2">
-                        {/* Legend */}
-                        <div className="hidden sm:flex items-center space-x-3 text-[11px] text-muted-foreground mr-2">
-                          <span className="flex items-center space-x-1">
-                            <span className="w-2 h-2 rounded-full bg-primary" />
-                            <span>Inpatients</span>
-                          </span>
-                          <span className="flex items-center space-x-1">
-                            <span className="w-2 h-2 rounded-full bg-secondary" />
-                            <span>Therapy</span>
-                          </span>
-                        </div>
-
-                        {/* Period Toggle */}
-                        <div className="flex items-center space-x-1.5 bg-surface-subtle p-1 rounded-xl border border-border text-xs">
-                          <button
-                            onClick={() => setTrendView('weekly')}
-                            className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                              trendView === 'weekly' ? 'bg-surface text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            Weekly
-                          </button>
-                          <button
-                            onClick={() => setTrendView('monthly')}
-                            className={`px-3 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                              trendView === 'monthly' ? 'bg-surface text-foreground shadow-xs font-semibold' : 'text-muted-foreground hover:text-foreground'
-                            }`}
-                          >
-                            Monthly
-                          </button>
-                        </div>
-                      </div>
                     </div>
 
-                    <div className="relative pt-4 pb-2">
-                      {(dashboardMetrics?.census?.occupiedBeds ?? 0) === 0 && (dashboardMetrics?.admissions?.thisMonth ?? 0) === 0 ? (
-                        <div className="h-52 w-full flex flex-col items-center justify-center text-center p-6 rounded-xl bg-surface-subtle border border-dashed border-border space-y-3">
-                          <div className="w-10 h-10 rounded-2xl bg-surface border border-border flex items-center justify-center text-muted-foreground">
-                            <Activity className="w-5 h-5 text-muted-foreground/60" />
-                          </div>
-                          <div>
-                            <p className="text-xs font-semibold text-foreground">No Inpatient Clinical Trends Recorded Yet</p>
-                            <p className="text-[11px] text-muted-foreground max-w-sm mt-1">
-                              Census curves and clinical consultations generate dynamically in real-time as patients are admitted.
-                            </p>
-                          </div>
-                          <div className="flex items-center space-x-2 pt-1">
-                            <button
-                              onClick={() => setActiveModal('register_patient')}
-                              className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-hover shadow-xs transition-all"
-                            >
-                              + Register Patient
-                            </button>
-                            <button
-                              onClick={() => setActiveModule('crm')}
-                              className="px-3 py-1.5 rounded-xl bg-surface border border-border text-foreground text-xs font-medium hover:bg-surface-elevated transition-all"
-                            >
-                              Intake Pipeline &rarr;
-                            </button>
-                          </div>
+                    {(() => {
+                      const totalBeds = dashboardMetrics?.census?.totalBeds ?? 0;
+                      const occupiedBeds = dashboardMetrics?.census?.occupiedBeds ?? 0;
+                      const availableBeds =
+                        dashboardMetrics?.census?.availableBeds ?? Math.max(totalBeds - occupiedBeds, 0);
+                      const completedSessions = dashboardMetrics?.clinical?.completedSessions ?? 0;
+                      const pendingSessions = dashboardMetrics?.clinical?.pendingSessions ?? 0;
+                      const occupancy = dashboardMetrics?.census?.occupancyRatePercentage ?? 0;
+                      return (
+                        <div className="flex flex-col sm:flex-row sm:justify-around gap-8 pt-2">
+                          <DonutChart
+                            title="Bed census"
+                            centerValue={`${occupancy}%`}
+                            centerLabel={`${occupiedBeds} of ${totalBeds} beds`}
+                            emptyText="No beds configured yet. Add beds under Rooms & Beds."
+                            segments={[
+                              { label: 'Occupied', value: occupiedBeds, color: 'var(--primary)' },
+                              { label: 'Available', value: availableBeds, color: 'var(--secondary)' },
+                            ]}
+                          />
+                          <DonutChart
+                            title="Therapy sessions today"
+                            centerValue={`${completedSessions + pendingSessions}`}
+                            centerLabel="scheduled"
+                            emptyText="No therapy sessions scheduled today."
+                            segments={[
+                              { label: 'Completed', value: completedSessions, color: 'var(--primary)' },
+                              { label: 'Pending', value: pendingSessions, color: 'var(--secondary)' },
+                            ]}
+                          />
                         </div>
-                      ) : (
-                        <div className="h-48 w-full">
-                          <svg className="w-full h-full overflow-visible" viewBox="0 0 500 150" preserveAspectRatio="none">
-                            <defs>
-                              <linearGradient id="primaryAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.25" />
-                                <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.0" />
-                              </linearGradient>
-                            </defs>
-                            <line x1="0" y1="30" x2="500" y2="30" stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
-                            <line x1="0" y1="75" x2="500" y2="75" stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
-                            <line x1="0" y1="120" x2="500" y2="120" stroke="var(--border)" strokeDasharray="3 3" strokeWidth="1" />
-                            {trendView === 'weekly' ? (
-                              <>
-                                <path d="M 0 110 Q 80 40, 160 70 T 330 45 T 500 25 L 500 150 L 0 150 Z" fill="url(#primaryAreaGrad)" />
-                                <path d="M 0 110 Q 80 40, 160 70 T 330 45 T 500 25" fill="none" stroke="var(--primary)" strokeWidth="2.5" />
-                                <circle cx="80" cy="55" r="3.5" fill="var(--primary)" />
-                                <circle cx="160" cy="70" r="4" fill="var(--primary)" />
-                                <circle cx="245" cy="50" r="3.5" fill="var(--primary)" />
-                                <circle cx="330" cy="45" r="4" fill="var(--primary)" />
-                                <circle cx="415" cy="35" r="3.5" fill="var(--primary)" />
-                                <circle cx="500" cy="25" r="5" fill="var(--primary)" />
-                              </>
-                            ) : (
-                              <>
-                                <path d="M 0 120 Q 125 75, 250 55 T 500 20 L 500 150 L 0 150 Z" fill="url(#primaryAreaGrad)" />
-                                <path d="M 0 120 Q 125 75, 250 55 T 500 20" fill="none" stroke="var(--primary)" strokeWidth="2.5" />
-                                <circle cx="125" cy="75" r="4" fill="var(--primary)" />
-                                <circle cx="250" cy="55" r="4" fill="var(--primary)" />
-                                <circle cx="375" cy="35" r="4" fill="var(--primary)" />
-                                <circle cx="500" cy="20" r="5" fill="var(--primary)" />
-                              </>
-                            )}
-                          </svg>
-                        </div>
-                      )}
-                      <div className="flex justify-between text-[11px] text-muted-foreground pt-3 border-t border-border/40 font-mono mt-2">
-                        {trendView === 'weekly' ? (
-                          <>
-                            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Week 1 (Intake)</span>
-                            <span>Week 2 (Detox/Stabilization)</span>
-                            <span>Week 3 (Therapy Cadence)</span>
-                            <span>Week 4 (Aftercare Transition)</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Ward Census */}
