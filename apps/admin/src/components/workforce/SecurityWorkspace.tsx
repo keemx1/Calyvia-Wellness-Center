@@ -165,18 +165,10 @@ const initialInspection = () => ({
   photoNote: '',
 });
 
+// Management receives reports; the operational logs are completed by staff.
 const tabsFor = (isManagement: boolean): Tab[] =>
   isManagement
-    ? [
-        'Director Dashboard',
-        'Shift Report',
-        'Visitor Register',
-        'Room Inspection',
-        'Security Patrols',
-        'Incident Reports',
-        'Shift Handover',
-        'Management Reports',
-      ]
+    ? ['Director Dashboard', 'Management Reports']
     : [
         'Shift Report',
         'Visitor Register',

@@ -34,15 +34,17 @@ type FollowUpDraft = {
   note: string;
 };
 
-const WORKSPACE_TABS = [
+// Management reviews what staff report; staff carry out the marketing work.
+const STAFF_TABS = [
   'Overview',
   'My Tasks',
   'Content',
   'Enquiries',
   'Activities & Spend',
   'Weekly Report',
-  'Management',
 ] as const;
+
+const MANAGEMENT_TABS = ['Overview', 'Management'] as const;
 
 const DAILY_ROUTINE = [
   'Check assigned tasks.',
@@ -196,8 +198,8 @@ export default function MarketingWorkspace({
   apiUrl,
   isManagement = false,
 }: MarketingWorkspaceProps) {
-  const tabs = useMemo(
-    () => WORKSPACE_TABS.filter((tab) => tab !== 'Management' || isManagement),
+  const tabs = useMemo<string[]>(
+    () => (isManagement ? [...MANAGEMENT_TABS] : [...STAFF_TABS]),
     [isManagement],
   );
 
@@ -263,8 +265,8 @@ export default function MarketingWorkspace({
   });
 
   useEffect(() => {
-    if (!isManagement && activeTab === 'Management') setActiveTab('Overview');
-  }, [isManagement, activeTab]);
+    if (!tabs.includes(activeTab)) setActiveTab('Overview');
+  }, [tabs, activeTab]);
 
   const load = useCallback(async () => {
     setLoading(true);

@@ -136,12 +136,14 @@ export default function JanitorWorkspace({
   apiUrl: string;
   isManagement?: boolean;
 }) {
-  const tabs = [
-    ...(isManagement ? [TAB_OVERVIEW, TAB_CREATE] : []),
-    TAB_ASSIGNED,
-    TAB_SUBMIT,
-    ...(isManagement ? [TAB_HISTORY, TAB_ISSUES, TAB_REPORTS] : []),
-  ];
+  // Management receives and assigns work; staff carry it out.
+  const tabs = useMemo(
+    () =>
+      isManagement
+        ? [TAB_OVERVIEW, TAB_CREATE, TAB_HISTORY, TAB_REPORTS]
+        : [TAB_ASSIGNED, TAB_SUBMIT, TAB_ISSUES],
+    [isManagement],
+  );
   const [activeTab, setActiveTab] = useState(isManagement ? TAB_OVERVIEW : TAB_ASSIGNED);
 
   const [overview, setOverview] = useState<WorkforceOverview | null>(null);
@@ -203,8 +205,8 @@ export default function JanitorWorkspace({
   }, [refresh]);
 
   useEffect(() => {
-    if (!isManagement && tabs.includes(activeTab) && activeTab !== TAB_ASSIGNED && activeTab !== TAB_SUBMIT) {
-      setActiveTab(TAB_ASSIGNED);
+    if (!tabs.includes(activeTab)) {
+      setActiveTab(isManagement ? TAB_OVERVIEW : TAB_ASSIGNED);
     }
   }, [activeTab, isManagement, tabs]);
 
@@ -1324,7 +1326,7 @@ export default function JanitorWorkspace({
       {activeTab === TAB_ASSIGNED && renderAssignedCards()}
       {activeTab === TAB_SUBMIT && renderSubmitReport()}
       {activeTab === TAB_HISTORY && isManagement && renderHistory()}
-      {activeTab === TAB_ISSUES && isManagement && renderIssues()}
+      {activeTab === TAB_ISSUES && !isManagement && renderIssues()}
       {activeTab === TAB_REPORTS && isManagement && renderReports()}
     </div>
   );
