@@ -37,9 +37,11 @@ import {
   dayOf,
   isChefAlert,
   isCriticalIncident,
+  isJobCardAssignee,
   isManagerRole,
   isLowStock,
   isRecordOwner,
+  normalizeStaffPhone,
   isStalledSecurityAction,
   isSupplyIssue,
   isToday,
@@ -131,6 +133,42 @@ export class WorkforceService {
     }
   }
 
+  /**
+   * Older access tokens do not contain a phone claim. Resolve it from the active
+   * staff account so existing sessions can see phone-assigned job cards.
+   */
+  private async withActorPhone(actor: WorkforceActor): Promise<WorkforceActor> {
+    if (!actor?.id || normalizeStaffPhone(actor.phone)) return actor;
+    try {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actor.id },
+        select: { phone: true },
+      });
+      const phone = user?.phone ?? null;
+      return phone ? { ...actor, phone } : actor;
+    } catch {
+      return actor;
+    }
+  }
+
+  /** Resolve a mobile-number assignment to the active janitor account for that number. */
+  private async resolveJanitorIdByPhone(phone: unknown): Promise<string | null> {
+    const normalized = normalizeStaffPhone(phone);
+    if (!normalized) return null;
+    try {
+      const users =
+        (await this.prisma.user.findMany({
+          where: { role: UserRole.JANITOR, isActive: true },
+          select: { id: true, phone: true },
+        })) ?? [];
+      return (
+        users.find((user: any) => normalizeStaffPhone(user?.phone) === normalized)?.id ?? null
+      );
+    } catch {
+      return null;
+    }
+  }
+
   private async domainRecords(
     actor: WorkforceActor,
     domain: WorkforceDomainEnum,
@@ -147,8 +185,9 @@ export class WorkforceService {
       })) ?? [];
     const fromDay = filters?.from ? dayOf(filters.from) : '';
     const toDay = filters?.to ? dayOf(filters.to) : '';
+    const visibleActor = await this.withActorPhone(actor);
     return rows.filter((row: any) => {
-      if (!isManagerRole(actor?.role, 'read') && !isRecordOwner(actor, row)) return false;
+      if (!isManagerRole(visibleActor?.role, 'read') && !isRecordOwner(visibleActor, row)) return false;
       if (!fromDay && !toDay) return true;
       const day = dayOf(row.occurredAt);
       return Boolean(day) && (!fromDay || day >= fromDay) && (!toDay || day <= toDay);
@@ -173,17 +212,14 @@ export class WorkforceService {
     }
   }
 
-  private assertAssignedJanitor(
+  private async assertAssignedJanitor(
     actor: WorkforceActor,
     record: WorkforceRecordLike,
     allowDirector = false,
-  ): void {
-    const data = record?.data ?? {};
-    const assigned = [record?.assignedTo, data.assignedTo, data.janitorId].some(
-      (candidate) => Boolean(candidate) && String(candidate) === String(actor?.id ?? ''),
-    );
-    if (actor?.role === UserRole.JANITOR && assigned) return;
-    if (allowDirector && actor?.role === UserRole.SUPER_ADMIN) return;
+  ): Promise<void> {
+    const visibleActor = await this.withActorPhone(actor);
+    if (visibleActor?.role === UserRole.JANITOR && isJobCardAssignee(visibleActor, record)) return;
+    if (allowDirector && visibleActor?.role === UserRole.SUPER_ADMIN) return;
     throw new ForbiddenException('Only the assigned janitor may perform this action.');
   }
 
@@ -329,6 +365,13 @@ export class WorkforceService {
     }
     assertStaffMaySetStatus(actor, domain, dto.recordType, status);
 
+    let assignedTo = dto.assignedTo ?? null;
+    if (domain === WorkforceDomainEnum.JANITOR && dto.recordType === 'JOB_CARD' && !assignedTo) {
+      const janitorPhone = data.janitorMobileNumber ?? data.janitorMobile ?? data.phone ?? null;
+      assignedTo = await this.resolveJanitorIdByPhone(janitorPhone);
+      if (assignedTo) data.assignedTo = assignedTo;
+    }
+
     const created = await this.prisma.staffOperation.create({
       data: {
         domain,
@@ -336,7 +379,7 @@ export class WorkforceService {
         title: dto.title ?? null,
         status,
         performedBy: actorId,
-        assignedTo: dto.assignedTo ?? null,
+        assignedTo,
         occurredAt: dto.occurredAt ?? new Date().toISOString(),
         dueAt: dto.dueAt ?? null,
         data,
@@ -357,7 +400,7 @@ export class WorkforceService {
     if (domain === WorkforceDomainEnum.JANITOR && dto.recordType === 'JOB_CARD') {
       const janitorPhone = data.janitorMobileNumber ?? data.janitorMobile ?? data.phone ?? null;
       await this.safeNotifyUsers(
-        [{ id: dto.assignedTo ?? null, phone: janitorPhone }],
+        [{ id: assignedTo, phone: janitorPhone }],
         `New janitor job card${id ? ` (${id})` : ''} assigned for ${dayOf(dto.occurredAt) || 'an upcoming visit'}.`,
       );
       await this.notifyManagers(
@@ -442,7 +485,7 @@ export class WorkforceService {
     status: 'Approved' | 'Declined',
   ): Promise<any> {
     this.assertJanitorCard(record);
-    this.assertAssignedJanitor(actor, record, true);
+    await this.assertAssignedJanitor(actor, record, true);
     const data: Record<string, any> = {
       ...(record.data ?? {}),
       ...(dto.data ?? {}),
@@ -466,7 +509,7 @@ export class WorkforceService {
     dto: WorkRecordActionDto,
   ): Promise<any> {
     this.assertJanitorCard(record);
-    this.assertAssignedJanitor(actor, record);
+    await this.assertAssignedJanitor(actor, record);
     const actionData = dto.data ?? {};
     const hasDutyInput = Boolean(
       actionData.dutyStatuses ?? actionData.duties ?? actionData.assignedDuties,

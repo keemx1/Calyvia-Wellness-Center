@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { UserRole } from '@calyvia/shared';
+import { KenyaUtils, UserRole } from '@calyvia/shared';
 import {
   DOMAIN_ROLES,
   JANITOR,
@@ -16,6 +16,8 @@ import {
 export interface WorkforceActor {
   id: string;
   role: UserRole;
+  /** Normalised or raw staff mobile, used to resolve phone-based job-card assignments. */
+  phone?: string | null;
 }
 
 export interface WorkforceRecordLike {
@@ -80,12 +82,43 @@ function roleOf(actor: WorkforceActor): UserRole | undefined {
   return actor?.role;
 }
 
+/** Normalise a staff phone to E.164, returning '' for unusable values. */
+export function normalizeStaffPhone(value: unknown): string {
+  const normalized = KenyaUtils.normalizePhoneNumber(String(value ?? ''));
+  return /^\+\d{9,15}$/.test(normalized) ? normalized : '';
+}
+
+/**
+ * Job cards created by management may be assigned by mobile number rather than
+ * by an internal user id. Match both so the assigned janitor sees the card.
+ */
+export function isJobCardAssignee(actor: WorkforceActor, record: WorkforceRecordLike): boolean {
+  if (!actor?.id) return false;
+  const data = record?.data ?? {};
+  const byId = [record?.assignedTo, data.assignedTo, data.janitorId].some(
+    (candidate) => Boolean(candidate) && String(candidate) === String(actor.id),
+  );
+  if (byId) return true;
+
+  const actorPhone = normalizeStaffPhone(actor.phone);
+  if (!actorPhone) return false;
+  return [data.janitorMobileNumber, data.janitorMobile, data.phone].some(
+    (candidate) => normalizeStaffPhone(candidate) === actorPhone,
+  );
+}
+
 /** Staff see records they performed or were assigned; assignment may live in `data`. */
 export function isRecordOwner(actor: WorkforceActor, record: WorkforceRecordLike): boolean {
   if (!actor?.id) return false;
   const data = record?.data ?? {};
-  return [record?.performedBy, record?.assignedTo, data.assignedTo, data.janitorId, data.ownerId].some(
+  const byId = [record?.performedBy, record?.assignedTo, data.assignedTo, data.janitorId, data.ownerId].some(
     (candidate) => Boolean(candidate) && String(candidate) === String(actor.id),
+  );
+  if (byId) return true;
+  return (
+    record?.domain === 'JANITOR' &&
+    record?.recordType === 'JOB_CARD' &&
+    isJobCardAssignee(actor, record)
   );
 }
 

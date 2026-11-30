@@ -40,7 +40,11 @@ export class WorkforceController {
   ) {}
 
   private actor(user: any): WorkforceActor {
-    return { id: String(user?.id ?? user?.sub ?? ''), role: user?.role };
+    return {
+      id: String(user?.id ?? user?.sub ?? ''),
+      role: user?.role,
+      phone: user?.phone ?? null,
+    };
   }
 
   @Get('overview')

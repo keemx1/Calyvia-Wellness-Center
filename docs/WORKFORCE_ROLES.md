@@ -76,3 +76,4 @@ Chef procurement reminders are scheduled every Thursday and on the 30th of each 
 - A room deficiency cannot be verified by the officer who reported it.
 - Chef menu changes and requisitions require Facility Manager/Director approval.
 - Staff see only their own work records; management views are role-gated in both the API and the admin portal.
+- Janitor job cards entered with a mobile number are linked to the matching active janitor account at creation. Cards created before that link existed, or by an older token without a phone claim, are also matched by the saved janitor mobile number. The number typed on the card must match the janitor's account phone for the card to appear in “My Assigned Job Cards”.

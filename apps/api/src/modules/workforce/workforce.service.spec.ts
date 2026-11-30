@@ -3,7 +3,7 @@ import { CreateWorkRecordDto, SubmitStaffReportDto } from './dto/workforce.dto';
 import { WorkforceActor } from './rules';
 import { WorkforceService } from './workforce.service';
 
-const actor = (id: string, role: UserRole): WorkforceActor => ({ id, role });
+const actor = (id: string, role: UserRole, phone?: string): WorkforceActor => ({ id, role, phone });
 
 function makePrisma() {
   return {
@@ -25,6 +25,7 @@ function makePrisma() {
     },
     user: {
       findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
     },
   };
 }
@@ -76,11 +77,43 @@ describe('WorkforceService', () => {
           occurredAt: new Date().toISOString(),
           data: {},
         },
+        {
+          id: 'manager-1',
+          domain: 'JANITOR',
+          recordType: 'JOB_CARD',
+          status: 'Assigned',
+          performedBy: 'admin-1',
+          assignedTo: null,
+          occurredAt: new Date().toISOString(),
+          data: { janitorMobileNumber: '0712345678' },
+        },
       ]);
+      const rows = await service.getRecords(actor('janitor-1', UserRole.JANITOR, '0712345678'), {
+        domain: 'JANITOR' as any,
+      });
+      expect(rows.map((row) => row.id)).toEqual(['own-1', 'manager-1']);
+    });
+
+    it('finds phone-assigned cards for existing tokens without a phone claim', async () => {
+      prisma.staffOperation.findMany.mockResolvedValue([
+        {
+          id: 'manager-1',
+          domain: 'JANITOR',
+          recordType: 'JOB_CARD',
+          status: 'Assigned',
+          performedBy: 'admin-1',
+          assignedTo: null,
+          occurredAt: new Date().toISOString(),
+          data: { janitorMobileNumber: '0712345678' },
+        },
+      ]);
+      prisma.user.findUnique.mockResolvedValue({ phone: '+254712345678' });
+
       const rows = await service.getRecords(actor('janitor-1', UserRole.JANITOR), {
         domain: 'JANITOR' as any,
       });
-      expect(rows.map((row) => row.id)).toEqual(['own-1']);
+
+      expect(rows.map((row) => row.id)).toEqual(['manager-1']);
     });
 
     it('shows managers all records in the requested domain', async () => {
@@ -110,9 +143,20 @@ describe('WorkforceService', () => {
         service.createRecord(actor('janitor-1', UserRole.JANITOR), dto),
       ).rejects.toThrow(/only the director or facility manager/i);
 
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'janitor-1', phone: '+254712345678' },
+      ]);
       await service.createRecord(actor('manager-1', UserRole.FACILITY_ADMIN), dto);
+      expect(prisma.staffOperation.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            assignedTo: 'janitor-1',
+            data: expect.objectContaining({ assignedTo: 'janitor-1' }),
+          }),
+        }),
+      );
       expect(notifications.notifyUsers).toHaveBeenCalledWith(
-        [{ id: null, phone: '0712345678' }],
+        [{ id: 'janitor-1', phone: '0712345678' }],
         expect.stringContaining('janitor job card'),
       );
       expect(notifications.notifyRoles).toHaveBeenCalledWith(
