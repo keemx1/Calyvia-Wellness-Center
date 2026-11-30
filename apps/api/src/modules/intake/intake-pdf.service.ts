@@ -6,7 +6,14 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import { AdmissionIntakeFormDto } from './dto/intake-form.dto';
 
 const INK = rgb(0.11, 0.16, 0.17);
-const WHITE = rgb(1, 1, 1);
+
+/**
+ * The owner's form uses dotted lines for handwritten answers. Values are
+ * written just above those baselines instead of replacing the dots inline,
+ * so the printed stationery stays intact and reads like a filled paper form.
+ */
+const ABOVE_LINE_OFFSET = 10;
+const VALUE_SIZE = 8;
 
 interface Placement {
   page: 0 | 1;
@@ -15,7 +22,6 @@ interface Placement {
   width: number;
   size?: number;
   bold?: boolean;
-  mask?: boolean;
 }
 
 interface MultiPlacement {
@@ -69,16 +75,16 @@ const FIELDS: Record<string, Placement> = {
   allergies: { page: 0, x: 323.3, y: 75, width: 220 },
   currentMedication: { page: 0, x: 266.1, y: 52.8, width: 280 },
 
-  everSuicidal: { page: 1, x: 270, y: 490.3, width: 40, mask: false },
+  everSuicidal: { page: 1, x: 270, y: 490.3, width: 40 },
   suicideAttemptHistory: { page: 1, x: 457.9, y: 490.3, width: 100 },
   familyMentalIllness: { page: 1, x: 297.5, y: 467.9, width: 245 },
   familyAddictions: { page: 1, x: 261.5, y: 445.5, width: 280 },
   familySuicideHomicide: { page: 1, x: 325.1, y: 423.1, width: 215 },
 
-  everArrested: { page: 1, x: 470, y: 378.5, width: 65, mask: false },
+  everArrested: { page: 1, x: 470, y: 378.5, width: 65 },
   arrestDetails: { page: 1, x: 405.3, y: 356.1, width: 155 },
   arrestReason: { page: 1, x: 133.4, y: 333.7, width: 405 },
-  currentLegalUndertaking: { page: 1, x: 470, y: 311.3, width: 65, mask: false },
+  currentLegalUndertaking: { page: 1, x: 470, y: 311.3, width: 65 },
   legalDetails: { page: 1, x: 176.8, y: 288.9, width: 360 },
   otherObservations: { page: 1, x: 36, y: 256, width: 520, size: 8 },
 
@@ -193,21 +199,11 @@ export class IntakePdfService {
     placement: Placement,
   ) {
     if (!content) return;
-    const size = placement.size ?? 9;
+    const size = placement.size ?? VALUE_SIZE;
     const text = this.fit(content, font, size, placement.width);
-    if (placement.mask !== false) {
-      page.drawRectangle({
-        x: placement.x - 1,
-        y: placement.y - 2,
-        width: placement.width + 2,
-        height: size + 4,
-        color: WHITE,
-        opacity: 1,
-      });
-    }
     page.drawText(text, {
       x: placement.x,
-      y: placement.y,
+      y: placement.y + ABOVE_LINE_OFFSET,
       size,
       font,
       color: INK,
@@ -221,7 +217,7 @@ export class IntakePdfService {
     placement: MultiPlacement,
   ) {
     if (!content) return;
-    const size = placement.size ?? 9;
+    const size = placement.size ?? VALUE_SIZE;
     const words = content.split(' ').filter(Boolean);
     let wordIndex = 0;
 
@@ -235,15 +231,13 @@ export class IntakePdfService {
         wordIndex += 1;
       }
       const text = this.fit(line, font, size, segment.width);
-      page.drawRectangle({
-        x: segment.x - 1,
-        y: segment.y - 2,
-        width: segment.width + 2,
-        height: size + 4,
-        color: WHITE,
-        opacity: 1,
+      page.drawText(text, {
+        x: segment.x,
+        y: segment.y + ABOVE_LINE_OFFSET,
+        size,
+        font,
+        color: INK,
       });
-      page.drawText(text, { x: segment.x, y: segment.y, size, font, color: INK });
     }
   }
 
@@ -251,8 +245,8 @@ export class IntakePdfService {
     const normalized = mode.toUpperCase().includes('OUTPATIENT') ? 'OUTPATIENT' : 'INPATIENT';
     const placement: Placement =
       normalized === 'OUTPATIENT'
-        ? { page: 0, x: 203, y: 557.5, width: 12, size: 11, bold: true, mask: false }
-        : { page: 0, x: 203, y: 580, width: 12, size: 11, bold: true, mask: false };
+        ? { page: 0, x: 203, y: 557.5, width: 12, size: 11, bold: true }
+        : { page: 0, x: 203, y: 580, width: 12, size: 11, bold: true };
     page.drawText('X', {
       x: placement.x,
       y: placement.y,
