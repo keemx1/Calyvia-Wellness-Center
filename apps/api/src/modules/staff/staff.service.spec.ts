@@ -111,7 +111,12 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
       expect.objectContaining({
         recipient: '+254722000111',
         recipientType: 'STAFF',
-        body: expect.stringContaining('ClinicalSecure#2026'),
+        body: expect.stringContaining(
+          'Portal: https://portal.calyviawellness.co.ke\n' +
+            'Email: dr.faith@calyviawellness.co.ke\n' +
+            'Temporary password: ClinicalSecure#2026\n' +
+            'Do not share these credentials with anyone.',
+        ),
         logBody: expect.not.stringContaining('ClinicalSecure#2026'),
       }),
     );
@@ -262,7 +267,10 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
     expect(mockCommunication.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: 'WHATSAPP',
-        body: expect.stringContaining('BrandNewPassword#2026'),
+        body: expect.stringContaining(
+          'Temporary password: BrandNewPassword#2026\n' +
+            'Do not share these credentials with anyone.',
+        ),
         logBody: expect.not.stringContaining('BrandNewPassword#2026'),
       }),
     );

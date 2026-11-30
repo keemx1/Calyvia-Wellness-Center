@@ -67,6 +67,26 @@ describe('BaileysWhatsAppGateway', () => {
     expect(payload.caption).toBe('Your invoice');
   });
 
+  it('sends the full credential body without a link preview', async () => {
+    const gw = makeGateway();
+    const sendMessage = jest.fn().mockResolvedValue({ key: { id: 'text-1' } });
+    (gw as any).sock = { sendMessage };
+    (gw as any).status = 'open';
+
+    const body =
+      'Calyvia Wellness staff login\n' +
+      'Portal: https://portal.calyviawellness.co.ke\n' +
+      'Email: staff@calyviawellness.co.ke\n' +
+      'Temporary password: Secret#2026\n' +
+      'Do not share these credentials with anyone.';
+
+    await expect(gw.sendText('+254712345678', body)).resolves.toEqual({ messageId: 'text-1' });
+    expect(sendMessage).toHaveBeenCalledWith('254712345678@s.whatsapp.net', {
+      text: body,
+      linkPreview: null,
+    });
+  });
+
   it('resolves pairing waiters when a QR arrives', async () => {
     const gw = makeGateway();
     const waiting = (gw as any).waitForQr(2000);

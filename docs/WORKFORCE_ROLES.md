@@ -30,7 +30,9 @@ The **Staff & Tasks** account form provides these departments for all roles, inc
 
 Selecting a new workforce role automatically sets its matching department, while the department remains editable. A contact phone is mandatory because portal credentials are delivered to the employee, not merely displayed to the administrator.
 
-On account creation and on administrator password reset, the API sends only the portal link, institutional email and temporary password to the employee via ByteWave SMS and/or WhatsApp. The selected channel is `BOTH`, `SMS` or `WHATSAPP`. The password is redacted from `communication_logs`, excluded from API responses and excluded from application logs; only a delivery confirmation is stored. The portal URL defaults to `https://portal.calyviawellness.co.ke` and can be overridden with `STAFF_PORTAL_URL` in the API environment.
+On account creation and on administrator password reset, the API sends only the portal link, institutional email and temporary password to the employee via ByteWave SMS and/or WhatsApp. Every message includes: `Do not share these credentials with anyone. Change this password at your first sign-in.` The selected channel is `BOTH`, `SMS` or `WHATSAPP`. The password is redacted from `communication_logs`, excluded from API responses and excluded from application logs; only a delivery confirmation is stored. The portal URL defaults to `https://portal.calyviawellness.co.ke` and can be overridden with `STAFF_PORTAL_URL` in the API environment.
+
+WhatsApp sends through Baileys report `SENT` when WhatsApp's servers accept the message, not when the employee's phone receives it. A bubble showing “Waiting for this message. This may take a while.” means the recipient number is not currently reachable on WhatsApp; verify the saved staff phone and that the number has WhatsApp installed and online. SMS via ByteWave remains the channel of record for time-sensitive credentials.
 
 ## Deployment
 

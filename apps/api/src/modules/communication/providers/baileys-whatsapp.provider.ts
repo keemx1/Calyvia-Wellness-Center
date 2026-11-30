@@ -361,7 +361,9 @@ export class BaileysWhatsAppGateway {
       );
     }
     const jid = toWhatsAppJid(to);
-    const sent = await this.sock.sendMessage(jid, { text: body });
+    // `linkPreview: null` stops WhatsApp from replacing the credential text with
+    // a rich preview of the portal URL, which can hide the remaining lines.
+    const sent = await this.sock.sendMessage(jid, { text: body, linkPreview: null });
     return { messageId: sent?.key?.id ?? null };
   }
 

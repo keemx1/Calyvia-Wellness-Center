@@ -59,10 +59,11 @@ export class StaffService {
     const channels = this.credentialChannels(input.channel);
     const portalUrl = (process.env.STAFF_PORTAL_URL || 'https://portal.calyviawellness.co.ke').trim();
     const body =
-      `Calyvia Wellness staff login: ${portalUrl}\n` +
+      'Calyvia Wellness staff login\n' +
+      `Portal: ${portalUrl}\n` +
       `Email: ${input.email}\n` +
       `Temporary password: ${input.password}\n` +
-      'You will be asked to change this password at your first sign-in.';
+      'Do not share these credentials with anyone. Change this password at your first sign-in.';
     const logBody = `Calyvia Wellness staff login credentials delivered to ${input.fullName.trim()}.`;
     const delivered: string[] = [];
     const failed: string[] = [];
