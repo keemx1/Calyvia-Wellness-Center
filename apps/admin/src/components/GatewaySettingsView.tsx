@@ -128,13 +128,13 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok && data.success !== false) {
-        throw new Error(data.message || 'ByteWave balance request failed.');
+        throw new Error(data.message || 'SMS balance request failed.');
       }
       setBalance(data);
     } catch (err: any) {
       setBalance({
         success: false,
-        detail: err?.message || 'Network error reading the ByteWave balance.',
+        detail: err?.message || 'Network error reading the SMS balance.',
       });
     } finally {
       setLoadingBalance(false);
@@ -592,12 +592,12 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
               </div>
             ))}
 
-            {/* ByteWave account balance / remaining SMS credits */}
+            {/* SMS gateway account balance / remaining SMS credits */}
             <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <h4 className="text-xs font-semibold text-foreground flex items-center space-x-1.5">
                   <Wallet className="w-4 h-4 text-primary" />
-                  <span>ByteWave balance</span>
+                  <span>SMS gateway balance</span>
                 </h4>
                 <button
                   type="button"
@@ -628,7 +628,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                             maximumFractionDigits: 2,
                           })}`
                         ) : (
-                          <span className="text-sm font-normal">Not reported by ByteWave</span>
+                          <span className="text-sm font-normal">Not reported by gateway</span>
                         )}
                       </p>
                     </div>
@@ -645,7 +645,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                             ≈ {Number(balance.estimatedSmsAvailable).toLocaleString()}
                           </span>
                         ) : (
-                          <span className="text-sm font-normal">Not reported by ByteWave</span>
+                          <span className="text-sm font-normal">Not reported by gateway</span>
                         )}
                       </p>
                     </div>
@@ -655,9 +655,9 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                     balance.estimatedSmsAvailable !== null &&
                     balance.estimatedSmsAvailable !== undefined && (
                       <p className="text-[10px] text-muted-foreground">
-                        ByteWave reports only the KES balance — approximate SMS count at KES{' '}
-                        {balance.costPerSmsKes ?? 0.25} per SMS. Set{' '}
-                        <code className="font-mono">BYTEWAVE_SMS_COST_KES</code> to match your plan.
+                        The gateway reports only the balance — approximate SMS count at{' '}
+                        {balance.costPerSmsKes ?? 0.2} per SMS. Set{' '}
+                        <code className="font-mono">PING_SMS_COST_KES</code> to match your plan.
                       </p>
                     )}
 
@@ -672,15 +672,15 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                     )}
 
                   <p className="text-[10px] text-muted-foreground">
-                    Read live from ByteWave with the saved key. ByteWave has no public top-up API —
+                    Read live from the SMS gateway with the saved credentials. Top-up is done in the provider portal —
                     buy credits in the portal (login required):{' '}
                     <a
-                      href={balance.topUpUrl || 'https://portal.bytewavenetworks.com/'}
+                      href={balance.topUpUrl || 'https://bulk.ping.africa'}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center space-x-1 font-semibold text-primary hover:underline"
                     >
-                      <span>Open ByteWave portal</span>
+                      <span>Open gateway portal</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </p>
@@ -695,7 +695,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
               ) : (
                 <p className="text-[11px] text-danger">
                   {loadingBalance
-                    ? 'Reading balance from ByteWave…'
+                    ? 'Reading balance from the SMS gateway…'
                     : balance?.detail || 'Balance unavailable.'}
                 </p>
               )}
@@ -704,7 +704,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
             <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-2">
               <h4 className="text-xs font-semibold text-foreground flex items-center space-x-1.5">
                 <Smartphone className="w-4 h-4 text-primary" />
-                <span>Test ByteWave SMS</span>
+                <span>Test SMS</span>
               </h4>
               <p className="text-[11px] text-muted-foreground">
                 Sends one real SMS using the credentials saved above. This ignores the{' '}

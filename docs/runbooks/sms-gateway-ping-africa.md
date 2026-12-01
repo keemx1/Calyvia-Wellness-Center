@@ -1,0 +1,26 @@
+# SMS gateway: Ping Africa
+
+Ping Africa is the production SMS gateway. ByteWave remains selectable as a fallback.
+API reference: https://bulk.ping.africa/docs/api
+
+## Switch-over checklist
+
+1. **Create a token.** Log in to https://bulk.ping.africa → Account Settings → API Tokens → Create Token. Copy it immediately; Ping shows it once.
+2. **Set the deployment environment** (Coolify, or `docker-compose.yml` values):
+   - `SMS_PROVIDER=ping`
+   - `PING_API_TOKEN=<token>`
+   - `PING_SENDER_ID=PING-AFRICA` (shared sender; apply for your own under Dashboard → Shortcodes, then change this value)
+3. **Or save in the admin portal:** System → Gateway Settings → SMS. Enter the token under *Ping Africa API token* and choose `ping` as the SMS provider.
+4. **Check the balance and send a test SMS** from the same Gateway Settings screen. The balance card reads `GET /credits/balance`; the test sends a real message to the number you enter.
+5. **Check delivery reports (optional).** Register a callback URL under Dashboard → System → Webhooks for `sms.sent`, `sms.delivered`, `sms.failed`. The API does not yet record these callbacks; delivery is confirmed on the send response only.
+
+## Precedence
+
+- Deployment environment variables win over values saved in the admin portal.
+- `SMS_PROVIDER=mock` is ignored in production and resolves to `ping`.
+- Any unknown value in production also resolves to `ping`.
+- To roll back, set `SMS_PROVIDER=bytewave` and keep the ByteWave variables in place.
+
+## Cost
+
+Each send response reports `credits_charged`, which is recorded as the message cost. If a response omits it, the fallback `PING_SMS_COST_KES` (default `0.20`) is used. The balance card estimates remaining messages with that same rate.

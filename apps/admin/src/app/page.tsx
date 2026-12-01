@@ -150,7 +150,7 @@ const ROLE_DEPARTMENT_DEFAULTS: Record<string, string> = {
 
 const CREDENTIAL_CHANNEL_OPTIONS = [
   { value: 'BOTH', label: 'SMS + WhatsApp (recommended)' },
-  { value: 'SMS', label: 'SMS only (ByteWave)' },
+  { value: 'SMS', label: 'SMS only' },
   { value: 'WHATSAPP', label: 'WhatsApp only' },
 ];
 

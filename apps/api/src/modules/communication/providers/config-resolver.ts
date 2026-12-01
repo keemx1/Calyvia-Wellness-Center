@@ -15,16 +15,21 @@ export interface ConfigResolver {
   get(envVar: string, settingKey: string): Promise<string | undefined>;
 }
 
+/** Production SMS drivers. `mock` is never allowed to send in production. */
+export const PRODUCTION_SMS_PROVIDERS = ['ping', 'bytewave'] as const;
+
 /**
  * The `mock` SMS driver only exists for local development and automated tests.
- * A production deployment must never emit synthetic deliveries, so any other
- * value (including a stale `SMS_PROVIDER=mock` left in Coolify) resolves to
- * ByteWave there. This keeps the gateway honest without a redeploy just to
- * change an environment variable.
+ * A production deployment must never emit synthetic deliveries, so any value
+ * other than a production driver (including a stale `SMS_PROVIDER=mock` left in
+ * Coolify) resolves to Ping Africa there. This keeps the gateway honest without
+ * a redeploy just to change an environment variable.
  */
 export function resolveSmsProviderName(value: string | undefined | null): string {
   const raw = (value || '').trim().toLowerCase();
-  if (process.env.NODE_ENV === 'production' && raw !== 'bytewave') return 'bytewave';
+  if (process.env.NODE_ENV === 'production') {
+    return (PRODUCTION_SMS_PROVIDERS as readonly string[]).includes(raw) ? raw : 'ping';
+  }
   return raw;
 }
 

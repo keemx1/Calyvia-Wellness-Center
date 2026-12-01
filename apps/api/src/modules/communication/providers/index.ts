@@ -5,6 +5,7 @@ import { ConfigResolver, resolveSmsProviderName, resolveWhatsAppProviderName } f
 import { MockSmsProvider } from './mock-sms.provider';
 import { MockWhatsAppProvider } from './mock-whatsapp.provider';
 import { ByteWaveSmsProvider } from './bytewave-sms.provider';
+import { PingAfricaSmsProvider } from './ping-africa-sms.provider';
 import { BaileysWhatsAppProvider, getBaileysGateway } from './baileys-whatsapp.provider';
 
 export * from './sms-provider';
@@ -13,6 +14,7 @@ export * from './config-resolver';
 export * from './mock-sms.provider';
 export * from './mock-whatsapp.provider';
 export * from './bytewave-sms.provider';
+export * from './ping-africa-sms.provider';
 export * from './baileys-whatsapp.provider';
 
 const logger = new Logger('CommunicationProviders');
@@ -42,7 +44,7 @@ class UnavailableWhatsAppProvider implements WhatsAppProvider {
  * Driver selection is driven by configuration so we can move from local dev ->
  * sandbox -> production without code changes:
  *
- *   SMS_PROVIDER       bytewave (production) | mock (local dev/test only)
+ *   SMS_PROVIDER       ping (production default) | bytewave (fallback) | mock (local dev/test only)
  *   WHATSAPP_PROVIDER  mock | baileys
  *
  * The provider name resolves through `ConfigResolver` (deployment env wins,
@@ -50,14 +52,16 @@ class UnavailableWhatsAppProvider implements WhatsAppProvider {
  */
 export async function createSmsProvider(config: ConfigResolver): Promise<SmsProvider> {
   const configured = await config.get('SMS_PROVIDER', 'gateway.sms.provider');
-  // In production this always resolves to ByteWave; `mock` remains available to
-  // local dev and the test suite only.
+  // In production this always resolves to Ping Africa or the ByteWave fallback;
+  // `mock` remains available to local dev and the test suite only.
   const provider =
     resolveSmsProviderName(configured) ||
-    (process.env.NODE_ENV === 'production' ? 'bytewave' : 'mock');
+    (process.env.NODE_ENV === 'production' ? 'ping' : 'mock');
 
   try {
     switch (provider) {
+      case 'ping':
+        return new PingAfricaSmsProvider(config);
       case 'bytewave':
         return new ByteWaveSmsProvider(config);
       case 'mock':

@@ -14,11 +14,17 @@ describe('resolveSmsProviderName', () => {
     expect(resolveSmsProviderName(undefined)).toBe('');
   });
 
-  it('never allows a stale mock setting in production', () => {
+  it('never allows a stale mock setting in production and defaults to Ping Africa', () => {
     process.env.NODE_ENV = 'production';
-    expect(resolveSmsProviderName('mock')).toBe('bytewave');
-    expect(resolveSmsProviderName('')).toBe('bytewave');
-    expect(resolveSmsProviderName(undefined)).toBe('bytewave');
+    expect(resolveSmsProviderName('mock')).toBe('ping');
+    expect(resolveSmsProviderName('')).toBe('ping');
+    expect(resolveSmsProviderName(undefined)).toBe('ping');
+    expect(resolveSmsProviderName('PING')).toBe('ping');
+  });
+
+  it('keeps ByteWave selectable in production as a fallback', () => {
+    process.env.NODE_ENV = 'production';
+    expect(resolveSmsProviderName('bytewave')).toBe('bytewave');
     expect(resolveSmsProviderName('BYTEWAVE')).toBe('bytewave');
   });
 });

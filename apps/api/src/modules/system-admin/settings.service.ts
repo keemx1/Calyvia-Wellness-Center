@@ -36,8 +36,27 @@ export const GATEWAY_SETTINGS: GatewaySettingDef[] = [
     label: 'SMS provider',
     group: 'SMS',
     description:
-      'ByteWave is the production SMS gateway. The mock driver is restricted to local development.',
-    options: ['bytewave'],
+      'Ping Africa is the production SMS gateway. ByteWave remains available as a fallback. The mock driver is restricted to local development.',
+    options: ['ping', 'bytewave'],
+  },
+  {
+    key: 'gateway.sms.ping.api_token',
+    envVar: 'PING_API_TOKEN',
+    label: 'Ping Africa API token',
+    group: 'SMS',
+    description:
+      'Create under bulk.ping.africa → Account Settings → API Tokens. Shown once by Ping, so copy it immediately. Stored encrypted.',
+    secret: true,
+    placeholder: 'Paste the API token',
+  },
+  {
+    key: 'gateway.sms.ping.sender_id',
+    envVar: 'PING_SENDER_ID',
+    label: 'Ping Africa sender ID',
+    group: 'SMS',
+    description:
+      'PING-AFRICA is shared by default. Apply for your own Sender ID under Dashboard → Shortcodes, then enter it here.',
+    placeholder: 'PING-AFRICA',
   },
   {
     key: 'gateway.sms.bytewave.mode',

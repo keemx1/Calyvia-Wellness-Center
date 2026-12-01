@@ -458,7 +458,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       expect(data.provider).toBe('MOCK');
     });
 
-    it('ignores a stale SMS_PROVIDER=mock in production and dispatches via ByteWave', async () => {
+    it('ignores a stale SMS_PROVIDER=mock in production and dispatches via Ping Africa', async () => {
       const originalEnv = process.env.NODE_ENV;
       process.env.NODE_ENV = 'production';
       process.env.SMS_PROVIDER = 'mock';
@@ -467,14 +467,18 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
         .spyOn(globalThis, 'fetch' as any)
         .mockResolvedValue({
           ok: true,
-          status: 200,
-          text: async () => JSON.stringify({ id: 'BW-PROD-1' }),
+          status: 201,
+          text: async () =>
+            JSON.stringify({
+              success: true,
+              message: { id: 'PING-PROD-1', status: 'sent' },
+              credits_charged: '0.20',
+            }),
         } as any);
 
       mockSettings = makeSettings({
-        'gateway.sms.provider': 'bytewave',
-        'gateway.sms.bytewave.api_key': 'prod-key',
-        'gateway.sms.bytewave.api_url': 'https://portal.bytewavenetworks.com/api/http/',
+        'gateway.sms.provider': 'ping',
+        'gateway.sms.ping.api_token': 'ping-prod-token',
       });
       const module: TestingModule = await Test.createTestingModule({
         providers: [
@@ -493,8 +497,9 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
         });
 
         expect(fetchSpy).toHaveBeenCalledTimes(1);
+        expect(String(fetchSpy.mock.calls[0][0])).toBe('https://bulk.ping.africa/api/sms/send');
         const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
-        expect(data.provider).toBe('BYTEWAVE');
+        expect(data.provider).toBe('PING');
         expect(data.deliveryStatus).toBe('SENT');
       } finally {
         if (originalEnv === undefined) delete process.env.NODE_ENV;

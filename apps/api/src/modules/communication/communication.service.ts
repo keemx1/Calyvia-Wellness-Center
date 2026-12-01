@@ -19,6 +19,12 @@ import {
   BYTEWAVE_OAUTH_BASE,
   parseByteWaveBalance,
   byteWaveCostPerSms,
+  PingAfricaSmsProvider,
+  PING_AFRICA_BASE,
+  PING_AFRICA_DEFAULT_SENDER,
+  PING_AFRICA_TOP_UP_URL,
+  pingCostPerSms,
+  resolveSmsProviderName,
 } from './providers';
 import {
   listSmsTemplates,
@@ -368,9 +374,124 @@ export class CommunicationService implements OnModuleInit {
     };
   }
 
+  /** The SMS driver in effect: deployment env wins, then the saved admin setting. */
+  private async activeSmsProvider(): Promise<string> {
+    const fromEnv = (process.env.SMS_PROVIDER || '').trim();
+    const saved = (await this.settings.readSetting('gateway.sms.provider'))?.trim() || '';
+    const fallback = process.env.NODE_ENV === 'production' ? 'ping' : 'mock';
+    return resolveSmsProviderName(fromEnv || saved || fallback);
+  }
+
+  /** Saved Ping Africa credentials only, so the diagnostics test exactly what was saved. */
+  private async pingDbConfig() {
+    const read = async (key: string) => (await this.settings.readSetting(key))?.trim() || '';
+    const token = await read('gateway.sms.ping.api_token');
+    if (!token || token === '[ENCRYPTED_DATA_ACCESS_DENIED]') {
+      throw new BadRequestException(
+        'No usable Ping Africa API token is saved. Save it under Gateway Credentials first ' +
+          '(and make sure ENCRYPTION_MASTER_KEY matches the one used at save time).',
+      );
+    }
+    const senderId = (await read('gateway.sms.ping.sender_id')) || PING_AFRICA_DEFAULT_SENDER;
+    const values: Record<string, string> = {
+      'gateway.sms.ping.api_token': token,
+      'gateway.sms.ping.sender_id': senderId,
+    };
+    return {
+      token,
+      senderId,
+      resolver: { get: async (_envVar: string, key: string) => values[key] },
+    };
+  }
+
+  private async testPingSms(recipient: string) {
+    const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
+    const cfg = await this.pingDbConfig();
+    const redact = (text: string) => this.redactByteWaveSecrets([cfg.token], text);
+
+    try {
+      const result = await new PingAfricaSmsProvider(cfg.resolver).send({
+        to,
+        body: 'Calyvia SMS test. Please ignore.',
+        senderId: cfg.senderId,
+      });
+      return {
+        success: result.status === 'SENT',
+        status: result.status,
+        provider: result.provider,
+        recipient: to,
+        mode: 'token',
+        endpoint: PING_AFRICA_BASE,
+        endpointCorrected: false,
+        senderId: cfg.senderId,
+        providerMessageId: result.providerMessageId,
+        costKes: result.costKes,
+        detail: redact(JSON.stringify(result.raw ?? {})).slice(0, 1000),
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        status: 'FAILED',
+        provider: 'ping',
+        recipient: to,
+        mode: 'token',
+        endpoint: PING_AFRICA_BASE,
+        endpointCorrected: false,
+        senderId: cfg.senderId,
+        providerMessageId: null,
+        costKes: 0,
+        detail: redact(err?.message || String(err)),
+      };
+    }
+  }
+
+  private async getPingBalance() {
+    const cfg = await this.pingDbConfig();
+    const redact = (text: string) => this.redactByteWaveSecrets([cfg.token], text);
+    const costPerSmsKes = pingCostPerSms();
+
+    try {
+      const response = await new PingAfricaSmsProvider(cfg.resolver).getBalance();
+      const raw = redact(JSON.stringify(response.raw ?? {})).slice(0, 2000);
+      const balance = parseByteWaveBalance(response.raw ?? {});
+      // Ping reports one balance figure; the estimate uses the per-SMS rate.
+      const estimatedSmsAvailable =
+        balance.balanceKes !== null ? Math.max(0, Math.floor(balance.balanceKes / costPerSmsKes)) : null;
+      return {
+        success: true,
+        mode: 'token',
+        endpoint: PING_AFRICA_BASE,
+        topUpUrl: PING_AFRICA_TOP_UP_URL,
+        balanceKes: balance.balanceKes,
+        smsAvailable: null,
+        candidates: balance.candidates,
+        costPerSmsKes,
+        estimatedSmsAvailable,
+        raw,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        mode: 'token',
+        endpoint: PING_AFRICA_BASE,
+        topUpUrl: PING_AFRICA_TOP_UP_URL,
+        balanceKes: null,
+        smsAvailable: null,
+        costPerSmsKes,
+        estimatedSmsAvailable: null,
+        candidates: [],
+        raw: null,
+        detail: redact(err?.message || String(err)).slice(0, 500),
+      };
+    }
+  }
+
   async testByteWaveSms(recipient?: string) {
     if (!recipient?.trim()) {
       throw new BadRequestException('Provide a recipient phone number for the test SMS.');
+    }
+    if ((await this.activeSmsProvider()) === 'ping') {
+      return this.testPingSms(recipient);
     }
     const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
     const cfg = await this.byteWaveDbConfig();
@@ -425,6 +546,9 @@ export class CommunicationService implements OnModuleInit {
    * (login required). Never returns the key, even in the raw preview.
    */
   async getByteWaveBalance() {
+    if ((await this.activeSmsProvider()) === 'ping') {
+      return this.getPingBalance();
+    }
     const cfg = await this.byteWaveDbConfig();
     const topUpUrl = 'https://portal.bytewavenetworks.com/';
     const redact = (text: string) =>
