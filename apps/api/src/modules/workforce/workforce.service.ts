@@ -10,7 +10,6 @@ import { PrismaService } from '../../database/prisma.service';
 import {
   CHEF,
   DIRECTOR_ROLES,
-  JANITOR,
   MAX_RECORDS_FETCH,
   MEAL_PLAN_NOTES,
   RECENT_RECORDS_LIMIT,
@@ -31,7 +30,6 @@ import {
   assertDomainAccess,
   assertRecordStatus,
   assertStaffMaySetStatus,
-  assertRecordType,
   chefAlertBody,
   completionRate,
   dayOf,

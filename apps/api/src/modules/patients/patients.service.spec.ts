@@ -59,7 +59,7 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
       },
     };
     communication = {
-      sendMessage: jest.fn().mockResolvedValue({ status: 'SENT', provider: 'BYTEWAVE' }),
+      sendMessage: jest.fn().mockResolvedValue({ status: 'SENT', provider: 'PING' }),
     };
 
     const module: TestingModule = await Test.createTestingModule({

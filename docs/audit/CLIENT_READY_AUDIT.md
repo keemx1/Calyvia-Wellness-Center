@@ -9,11 +9,11 @@
 
 ## 1. Executive summary
 
-The system is **fundamentally functional** for the core clinical, admissions, billing, communication, and administration workflows. The main production integrations are real: ByteWave SMS, Baileys WhatsApp, Supabase PostgreSQL, and Safaricom M-Pesa Paybill STK Push.
+The system is **fundamentally functional** for the core clinical, admissions, billing, communication, and administration workflows. The main production integrations are real: Ping Africa SMS (live token/test still required after the gateway migration), Baileys WhatsApp, Supabase PostgreSQL, and Safaricom M-Pesa Paybill STK Push.
 
 The client-facing picture is now honest:
 
-- **Working:** authentication, patient registry, admissions intake, billing/invoices with the official letterhead, M-Pesa confirmation flow, ByteWave SMS, WhatsApp invoice PDFs, templates, reports, audit logs, facility config, role-based navigation, and website content publishing (careers, vlogs, announcements).
+- **Working:** authentication, patient registry, admissions intake, billing/invoices with the official letterhead, M-Pesa confirmation flow, Ping Africa SMS gateway configuration, WhatsApp invoice PDFs, templates, reports, audit logs, facility config, role-based navigation, and website content publishing (careers, vlogs, announcements).
 - **Empty by design:** several modules returned empty arrays from production because no records have been entered yet. Empty is not the same as broken.
 - **Stubbed / not implemented:** automation scheduling, CIWA/COWS capture, clinical-outcome tracking, forced password-change enforcement, deep dependency health checks, and header alert feed are explicitly reported as unavailable rather than shown as successful.
 - **Dev/test only:** mock SMS and mock WhatsApp drivers remain in the codebase for tests but are blocked in production. Synthetic seed SQL is explicitly UAT/dev only.
@@ -35,10 +35,10 @@ All local validation passes: **21 test suites / 171 tests**, API build clean, ad
 | Patient dashboard | Details, guardian, billing, medication, optional Supabase photos | Medications join `prescriptions → admissions → prescription_items → medications`; no invented `patient_id` column. |
 | Billing | Manual/auto invoices, official Calyvia letterhead PDF, separate SMS phone and WhatsApp fields, delete actions, failed deliveries in red | Invoice metadata encoded in `invoices.notes` (`Bill to`, `Phone`, `WhatsApp`, `Source`); no DB migration required. Deletion removes payments/line items first. |
 | M-Pesa | Production Paybill STK Push, persistent modal until confirmation, green-tick success, idempotent callbacks, ledger as `MPESA_STK` | Callback URL tested: exact JSON returned `HTTP/1.1 200 OK` and `{"ResultCode":1,"ResultDesc":"Rejected. Missing callback identifiers"}`. Real request IDs; payment messaging failures never trigger Safaricom retries. |
-| Payment receipts | Paid invoice PDF via WhatsApp and SMS receipt via ByteWave | Independent `Promise.allSettled` dispatch with documented recipient priorities. |
-| SMS | Real ByteWave delivery to test recipient `0703377395` | `status=success`, `Delivered`, cost `0.25`, sender `BytewaveSMS`. Production `SMS_PROVIDER=mock` is forcibly resolved to `bytewave`. |
+| Payment receipts | Paid invoice PDF via WhatsApp and SMS receipt via Ping Africa | Independent `Promise.allSettled` dispatch with documented recipient priorities. Live Ping Africa receipt delivery still needs a production token. |
+| SMS | Ping Africa driver configured for production | Bearer-token send (`POST /api/sms/send`) and balance (`GET /credits/balance`) implemented. Production `SMS_PROVIDER=mock` is forcibly resolved to `ping`. Live send/balance verification is still required. |
 | WhatsApp | Baileys session live; invoice PDFs and document refs sent | Production status `status=open`, `connected=true`, no QR. Production mock provider is blocked and resolves to `baileys`. |
-| Gateway credentials | Only ByteWave + WhatsApp settings; OAuth client ID/secret hidden | Secrets are encrypted/never echoed. ByteWave balance UI showed `KES 47.10`, estimate `≈188`, top-up portal link; API `remaining_balance=Ksh47.10`. |
+| Gateway credentials | Only Ping Africa + WhatsApp settings; API token hidden | Secrets are encrypted/never echoed. Ping token/sender can be saved in Gateway Credentials; balance and test-SMS diagnostics use the saved token. |
 | Templates | 21 grouped templates, previews, save/reset | Server-side save/reset restricted to `SUPER_ADMIN`; non-super-admin UI is now read-only. |
 | Reports | Financial and clinical-outcome endpoints live; CSV export downloads real data | Fabricated `+14.2%` and `0.0%` placeholders removed; untracked outcomes return `null`. |
 | Audit log | UI wired to `/audit-logs`; fabricated localhost session row removed | Read from real API. |
@@ -90,7 +90,7 @@ These features are now explicitly reported as unavailable rather than disguised 
 
 | Item | Production position |
 | :--- | :--- |
-| SMS mock driver | Blocked. Stale `SMS_PROVIDER=mock` resolves to `bytewave`; mock is dev/test only. |
+| SMS mock driver | Blocked. Stale `SMS_PROVIDER=mock` resolves to `ping`; mock is dev/test only. |
 | WhatsApp mock driver | Blocked. Stale `WHATSAPP_PROVIDER=mock` resolves to `baileys`; mock is dev/test only. |
 | Synthetic seed SQL (`supabase/sql/08_seed_synthetic_data.sql`) | Explicitly marked `STRICTLY SYNTHETIC`; dev/UAT only. |
 | Production test/mock records | **Deleted.** Removed the test patient and guardian, 3 test invoices and their line items, 4 M-Pesa test payments, 5 M-Pesa callback rows, and all 11 test-related communication logs (including `MOCK-SMS-1795681871308-41440`). |
@@ -122,7 +122,7 @@ These features are now explicitly reported as unavailable rather than disguised 
 - Header notification center now reports the real tracked state instead of “all vitals normal”.
 - Dashboard returns `null` for untracked ward/vitals/outcome metrics and filters M-Pesa revenue to the current month.
 - Health endpoint downgraded to honest liveness.
-- `coolify.env`, `docker-compose.yml`, `.env.example`, and production env loading sanitized: no committed secrets, required compose secrets, production ignores local `.env`, ByteWave sender `BytewaveSMS`, `MPESA_ENVIRONMENT=production`, callback IP allowlist empty.
+- `coolify.env`, `docker-compose.yml`, `.env.example`, and production env loading sanitized: no committed secrets, required compose secrets, production ignores local `.env`, Ping Africa sender `PING-AFRICA`, `MPESA_ENVIRONMENT=production`, callback IP allowlist empty.
 - Temporary audit login file deleted.
 - Production test/mock data deleted: test patients/guardian, invoices, line items, M-Pesa payments/callbacks, all test-related communication logs, and two unused developer super-admin accounts.
 

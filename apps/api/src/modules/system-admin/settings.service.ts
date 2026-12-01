@@ -36,8 +36,8 @@ export const GATEWAY_SETTINGS: GatewaySettingDef[] = [
     label: 'SMS provider',
     group: 'SMS',
     description:
-      'Ping Africa is the production SMS gateway. ByteWave remains available as a fallback. The mock driver is restricted to local development.',
-    options: ['ping', 'bytewave'],
+      'Ping Africa is the production SMS gateway. The mock driver is restricted to local development.',
+    options: ['ping'],
   },
   {
     key: 'gateway.sms.ping.api_token',
@@ -57,45 +57,6 @@ export const GATEWAY_SETTINGS: GatewaySettingDef[] = [
     description:
       'PING-AFRICA is shared by default. Apply for your own Sender ID under Dashboard → Shortcodes, then enter it here.',
     placeholder: 'PING-AFRICA',
-  },
-  {
-    key: 'gateway.sms.bytewave.mode',
-    envVar: 'BYTEWAVE_API_MODE',
-    label: 'ByteWave API mode',
-    group: 'SMS',
-    description: 'HTTP uses the simple key endpoint; OAuth2 uses client credentials against /api/v3/.',
-    options: ['http', 'oauth2'],
-  },
-  {
-    key: 'gateway.sms.bytewave.api_url',
-    envVar: 'BYTEWAVE_API_URL',
-    label: 'ByteWave API endpoint',
-    group: 'SMS',
-    description:
-      'HTTP: https://portal.bytewavenetworks.com/api/http/ — OAuth2: https://portal.bytewavenetworks.com/api/v3/',
-    placeholder: 'https://portal.bytewavenetworks.com/api/http/',
-  },
-  {
-    key: 'gateway.sms.bytewave.api_key',
-    envVar: 'BYTEWAVE_API_KEY',
-    label: 'ByteWave API key',
-    group: 'SMS',
-    description:
-      'HTTP API key, or the combined oc_sk_ key for OAuth2 (auto-split when client id/secret are empty). Stored encrypted.',
-    secret: true,
-    placeholder: 'Paste the key from the portal',
-  },
-  // OAuth client id/secret are intentionally NOT exposed here. This deployment
-  // uses ByteWave's HTTP key; the driver still supports oauth2 from the
-  // environment or a combined oc_sk_ key, but operators no longer see fields
-  // they must never fill in.
-  {
-    key: 'gateway.sms.bytewave.sender_id',
-    envVar: 'BYTEWAVE_SENDER_ID',
-    label: 'ByteWave sender ID',
-    group: 'SMS',
-    description: 'Registered sender name or shortcode shown to recipients.',
-    placeholder: 'CALYVIA',
   },
   {
     key: 'gateway.whatsapp.provider',

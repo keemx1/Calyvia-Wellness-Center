@@ -14,7 +14,7 @@ describe('resolveSmsProviderName', () => {
     expect(resolveSmsProviderName(undefined)).toBe('');
   });
 
-  it('never allows a stale mock setting in production and defaults to Ping Africa', () => {
+  it('never allows a stale mock setting in production and always uses Ping Africa', () => {
     process.env.NODE_ENV = 'production';
     expect(resolveSmsProviderName('mock')).toBe('ping');
     expect(resolveSmsProviderName('')).toBe('ping');
@@ -22,9 +22,8 @@ describe('resolveSmsProviderName', () => {
     expect(resolveSmsProviderName('PING')).toBe('ping');
   });
 
-  it('keeps ByteWave selectable in production as a fallback', () => {
+  it('maps a leftover legacy provider setting in production to Ping Africa', () => {
     process.env.NODE_ENV = 'production';
-    expect(resolveSmsProviderName('bytewave')).toBe('bytewave');
-    expect(resolveSmsProviderName('BYTEWAVE')).toBe('bytewave');
+    expect(resolveSmsProviderName('legacy-gateway')).toBe('ping');
   });
 });

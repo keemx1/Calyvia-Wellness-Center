@@ -2,7 +2,7 @@
  * SMS provider abstraction.
  *
  * Per ADR-001 the gateway layer stays provider-agnostic so another aggregator can
- * be added without touching business logic. ByteWave is the production driver;
+ * be added without touching business logic. Ping Africa is the production driver;
  * `mock` exists for local development and tests. Every driver implements this contract.
  */
 
@@ -18,7 +18,7 @@ export interface SmsSendInput {
 export type SmsDeliveryStatus = 'QUEUED' | 'SENT' | 'FAILED';
 
 export interface SmsSendResult {
-  /** Which driver produced this result, e.g. 'bytewave', 'mock'. */
+  /** Which driver produced this result, e.g. 'ping', 'mock'. */
   provider: string;
   /** Gateway-assigned message id, stored as `provider_message_id`. */
   providerMessageId: string | null;

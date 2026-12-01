@@ -102,14 +102,9 @@ secret** — it is the identity of the linked account (see §5).
 - **Logs.** The mock and Baileys drivers log message bodies at `debug`/`log` level.
   Ensure production log levels do not retain patient identifiers.
 
-## 6. Alternative worth pursuing
+## 6. Official alternative
 
-ByteWave Networks resells a **"WhatsApp API"** product (visible on the registration
-wizard at `portal.bytewavenetworks.com`). If that is the official WhatsApp Business
-Cloud API or a sanctioned BSP, it removes the ban risk entirely and should replace
-Baileys. **Action:** ask ByteWave whether their WhatsApp API is officially sanctioned.
-
-The official path is WhatsApp Business Cloud API via Meta, which requires:
+The supported path is WhatsApp Business Cloud API via Meta, which requires:
 
 - A verified Meta Business account
 - A dedicated business phone number

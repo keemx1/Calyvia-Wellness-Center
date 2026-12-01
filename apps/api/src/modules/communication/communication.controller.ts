@@ -114,25 +114,25 @@ export class CommunicationController {
   @Roles(UserRole.SUPER_ADMIN)
   @AuditLog({ action: 'TEST_SMS_GATEWAY', resource: 'SYSTEM_SETTING' })
   @ApiOperation({
-    summary: 'Send one real SMS using the saved ByteWave credentials',
+    summary: 'Send one real SMS using the saved Ping Africa token',
     description:
       'SUPER_ADMIN only. Tests the credentials saved in Gateway Credentials directly, even when ' +
       'SMS_PROVIDER is overridden by the deployment environment. The API key is never returned.',
   })
   async testSmsGateway(@Body() body?: { recipient?: string }) {
-    return this.communicationService.testByteWaveSms(body?.recipient);
+    return this.communicationService.testSms(body?.recipient);
   }
 
   @Get('sms-gateway/balance')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiOperation({
-    summary: 'Read the ByteWave account balance and remaining SMS credits',
+    summary: 'Read the Ping Africa account balance and remaining SMS credits',
     description:
-      'SUPER_ADMIN only. Uses the credentials saved in Gateway Credentials. The API key is ' +
-      'never returned. ByteWave has no public top-up API; the response links to the portal.',
+      'SUPER_ADMIN only. Uses the token saved in Gateway Credentials. The token is never ' +
+      'returned. Ping Africa has no top-up API; the response links to the Ping Africa portal.',
   })
   async smsGatewayBalance() {
-    return this.communicationService.getByteWaveBalance();
+    return this.communicationService.getSmsBalance();
   }
 
   @Post('whatsapp/pair')

@@ -271,11 +271,11 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
           recipientPhone: '+254712345678',
           messageType: 'SMS',
           messageBody: 'Hello there',
-          providerMessageId: 'BW-123',
+          providerMessageId: 'PING-123',
           deliveryStatus: 'SENT',
-          provider: 'BYTEWAVE',
+          provider: 'PING',
           sentAt: new Date('2026-11-19T10:00:00Z'),
-          costKes: 0.25,
+          costKes: 0.2,
         },
       ]);
 
@@ -287,10 +287,10 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
         recipient: '+254712345678',
         channel: 'SMS',
         body: 'Hello there',
-        providerRef: 'BW-123',
+        providerRef: 'PING-123',
         status: 'SENT',
-        provider: 'BYTEWAVE',
-        costKes: 0.25,
+        provider: 'PING',
+        costKes: 0.2,
       });
     });
 
@@ -311,12 +311,11 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
     it('stays bootable and reports a FAILED dispatch when a driver cannot be constructed', async () => {
       // A misconfigured gateway must not take the whole API down.
       delete process.env.SMS_PROVIDER;
-      delete process.env.BYTEWAVE_API_URL;
-      delete process.env.BYTEWAVE_API_KEY;
+      delete process.env.PING_API_TOKEN;
 
       mockSettings = makeSettings({
-        'gateway.sms.provider': 'bytewave',
-        // deliberately no api_url / api_key
+        'gateway.sms.provider': 'ping',
+        // deliberately no api_token
       });
 
       const module: TestingModule = await Test.createTestingModule({
@@ -341,7 +340,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       // The attempt is still recorded so there is an audit trail of the failure.
       const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
       expect(data.deliveryStatus).toBe('FAILED');
-      expect(data.provider).toBe('BYTEWAVE');
+      expect(data.provider).toBe('PING');
       expect(data.providerMessageId).toBeNull();
     });
   });
@@ -351,20 +350,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
    * and the deployment environment always wins.
    */
   describe('gateway configuration resolution', () => {
-    const ENV_KEYS = [
-      'SMS_PROVIDER',
-      'BYTEWAVE_API_MODE',
-      'BYTEWAVE_API_URL',
-      'BYTEWAVE_API_KEY',
-      'BYTEWAVE_CLIENT_ID',
-      'BYTEWAVE_CLIENT_SECRET',
-      'BYTEWAVE_SENDER_ID',
-      'BYTEWAVE_KEY_PARAM',
-      'BYTEWAVE_PARAM_TO',
-      'BYTEWAVE_PARAM_MESSAGE',
-      'BYTEWAVE_PARAM_SENDER',
-      'BYTEWAVE_ID_FIELD',
-    ] as const;
+    const ENV_KEYS = ['SMS_PROVIDER', 'PING_API_TOKEN', 'PING_SENDER_ID', 'PING_SMS_COST_KES'] as const;
     const saved: Record<string, string | undefined> = {};
 
     beforeEach(() => {
@@ -381,20 +367,20 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }
     });
 
-    it('dispatches using ByteWave credentials stored in system_settings when the environment is empty', async () => {
+    it('dispatches using Ping Africa credentials stored in system_settings when the environment is empty', async () => {
       const fetchSpy = jest
         .spyOn(globalThis, 'fetch' as any)
         .mockResolvedValue({
           ok: true,
-          status: 200,
-          text: async () => JSON.stringify({ id: 'BW-999', status: 'sent' }),
+          status: 201,
+          text: async () =>
+            JSON.stringify({ success: true, message: { id: 'PING-999', status: 'sent' }, credits_charged: '0.20' }),
         } as any);
 
       mockSettings = makeSettings({
-        'gateway.sms.provider': 'bytewave',
-        'gateway.sms.bytewave.api_url': 'https://portal.bytewavenetworks.com/api/http/',
-        'gateway.sms.bytewave.api_key': 'db-stored-key',
-        'gateway.sms.bytewave.sender_id': 'CALYVIA',
+        'gateway.sms.provider': 'ping',
+        'gateway.sms.ping.api_token': 'db-stored-key',
+        'gateway.sms.ping.sender_id': 'CALYVIA',
       });
 
       const module: TestingModule = await Test.createTestingModule({
@@ -416,16 +402,17 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       // The DB-configured driver really ran, with no environment override.
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       const [url, init] = fetchSpy.mock.calls[0] as any[];
-      const parsedUrl = new URL(String(url));
-      expect(parsedUrl.pathname).toBe('/api/http/sms/send');
-      expect(parsedUrl.searchParams.get('api_token')).toBe('db-stored-key');
-      expect(parsedUrl.searchParams.get('recipient')).toBe('254712345678');
-      expect(parsedUrl.searchParams.get('sender')).toBe('CALYVIA');
-      expect((init as any).method).toBe('GET');
+      expect(String(url)).toBe('https://bulk.ping.africa/api/sms/send');
+      expect((init as any).headers.Authorization).toBe('Bearer db-stored-key');
+      expect(JSON.parse((init as any).body)).toEqual({
+        recipient: '+254712345678',
+        message: 'Reminder from system_settings config',
+        sender_id: 'CALYVIA',
+      });
 
       const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
-      expect(data.provider).toBe('BYTEWAVE');
-      expect(data.providerMessageId).toBe('BW-999');
+      expect(data.provider).toBe('PING');
+      expect(data.providerMessageId).toBe('PING-999');
       expect(data.deliveryStatus).toBe('SENT');
     });
 
@@ -434,7 +421,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
 
       const fetchSpy = jest.spyOn(globalThis, 'fetch' as any);
 
-      mockSettings = makeSettings({ 'gateway.sms.provider': 'bytewave' });
+      mockSettings = makeSettings({ 'gateway.sms.provider': 'ping' });
 
       const module: TestingModule = await Test.createTestingModule({
         providers: [
@@ -452,7 +439,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
         body: 'env wins',
       });
 
-      // mock won over the DB's "bytewave", so no HTTP call and a MOCK ref.
+      // mock won over the DB's "ping" setting, so no HTTP call and a MOCK ref.
       expect(fetchSpy).not.toHaveBeenCalled();
       const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
       expect(data.provider).toBe('MOCK');
@@ -507,21 +494,20 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }
     });
 
-    it('tests the saved ByteWave key even when SMS_PROVIDER=mock and api_url is invalid', async () => {
+    it('tests the saved Ping Africa token and sends a real SMS even when SMS_PROVIDER=mock', async () => {
       process.env.SMS_PROVIDER = 'mock';
       const fetchSpy = jest
         .spyOn(globalThis, 'fetch' as any)
         .mockResolvedValue({
           ok: true,
-          status: 200,
-          text: async () => JSON.stringify({ id: 'BW-TEST-1' }),
+          status: 201,
+          text: async () =>
+            JSON.stringify({ success: true, message: { id: 'PING-TEST-1', status: 'sent' }, credits_charged: '0.20' }),
         } as any);
 
       mockSettings = makeSettings({
-        'gateway.sms.bytewave.api_key': 'saved-test-key',
-        // A real misconfiguration seen in production: someone saved an email here.
-        'gateway.sms.bytewave.api_url': 'someone@example.com',
-        'gateway.sms.bytewave.sender_id': 'BytwaveSMS',
+        'gateway.sms.ping.api_token': 'saved-test-key',
+        'gateway.sms.ping.sender_id': 'PING-AFRICA',
       });
       const module: TestingModule = await Test.createTestingModule({
         providers: [
@@ -532,42 +518,35 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }).compile();
       const localService = module.get<CommunicationService>(CommunicationService);
 
-      const result = await localService.testByteWaveSms('0703377395');
+      const result = await localService.testSms('0703377395');
 
       expect(result).toMatchObject({
         success: true,
         status: 'SENT',
+        provider: 'ping',
         recipient: '+254703377395',
-        endpoint: 'https://portal.bytewavenetworks.com/api/http/',
-        endpointCorrected: true,
+        endpoint: 'https://bulk.ping.africa/api',
+        providerMessageId: 'PING-TEST-1',
       });
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const url = new URL(String(fetchSpy.mock.calls[0][0]));
-      expect(url.pathname).toBe('/api/http/sms/send');
-      expect(url.searchParams.get('api_token')).toBe('saved-test-key');
-      expect(url.searchParams.get('recipient')).toBe('254703377395');
+      expect(String(fetchSpy.mock.calls[0][0])).toBe('https://bulk.ping.africa/api/sms/send');
+      expect((fetchSpy.mock.calls[0][1] as any).headers.Authorization).toBe('Bearer saved-test-key');
       // Secrets are never echoed back to the caller.
       expect(JSON.stringify(result)).not.toContain('saved-test-key');
     });
 
-    it('refuses to claim success when no saved key exists', async () => {
-      await expect(service.testByteWaveSms('0703377395')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+    it('refuses to claim success when no saved token exists', async () => {
+      await expect(service.testSms('0703377395')).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('reads the ByteWave balance with the saved key without echoing it', async () => {
+    it('reads the Ping balance with the saved token without echoing it', async () => {
       const fetchSpy = jest.spyOn(globalThis, 'fetch' as any).mockResolvedValue({
         ok: true,
         status: 200,
-        text: async () =>
-          JSON.stringify({ status: 'success', data: { balance: 'KES 150.25', sms_balance: '600' } }),
+        text: async () => JSON.stringify({ balance: 106.6 }),
       } as any);
 
-      mockSettings = makeSettings({
-        'gateway.sms.bytewave.api_key': 'saved-balance-key',
-        'gateway.sms.bytewave.api_url': 'https://portal.bytewavenetworks.com/api/http/',
-      });
+      mockSettings = makeSettings({ 'gateway.sms.ping.api_token': 'saved-balance-key' });
       const module: TestingModule = await Test.createTestingModule({
         providers: [
           CommunicationService,
@@ -577,69 +556,28 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }).compile();
       const localService = module.get<CommunicationService>(CommunicationService);
 
-      const result = await localService.getByteWaveBalance();
+      const result = await localService.getSmsBalance();
 
       expect(result).toMatchObject({
         success: true,
-        mode: 'http',
-        balanceKes: 150.25,
-        smsAvailable: 600,
-        estimatedSmsAvailable: null,
-      });
-      expect(result.topUpUrl).toContain('portal.bytewavenetworks.com');
-      const url = new URL(String(fetchSpy.mock.calls[0][0]));
-      expect(url.pathname).toBe('/api/http/balance');
-      expect(url.searchParams.get('api_token')).toBe('saved-balance-key');
-      expect(JSON.stringify(result)).not.toContain('saved-balance-key');
-    });
-
-    it('estimates SMS available when the portal only reports a KES balance', async () => {
-      jest.spyOn(globalThis, 'fetch' as any).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () =>
-          JSON.stringify({
-            status: 'success',
-            message: null,
-            data: { remaining_balance: 'Ksh50.40', expired_on: '14th Oct 25, 12:13 PM' },
-          }),
-      } as any);
-
-      mockSettings = makeSettings({
-        'gateway.sms.bytewave.api_key': 'saved-balance-key',
-        'gateway.sms.bytewave.api_url': 'https://portal.bytewavenetworks.com/api/http/',
-      });
-      const module: TestingModule = await Test.createTestingModule({
-        providers: [
-          CommunicationService,
-          { provide: PrismaService, useValue: mockPrisma },
-          { provide: SystemSettingsService, useValue: mockSettings },
-        ],
-      }).compile();
-      const localService = module.get<CommunicationService>(CommunicationService);
-
-      const result = await localService.getByteWaveBalance();
-
-      expect(result).toMatchObject({
-        success: true,
-        balanceKes: 50.4,
+        balanceKes: 106.6,
         smsAvailable: null,
-        estimatedSmsAvailable: 201,
-        costPerSmsKes: 0.25,
+        costPerSmsKes: 0.2,
+        estimatedSmsAvailable: 533,
+        topUpUrl: 'https://bulk.ping.africa',
       });
+      expect(String(fetchSpy.mock.calls[0][0])).toBe('https://bulk.ping.africa/api/credits/balance');
+      expect(JSON.stringify(result)).not.toContain('saved-balance-key');
     });
 
     it('reports a failed balance lookup instead of inventing numbers', async () => {
       jest.spyOn(globalThis, 'fetch' as any).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ status: 'error', message: 'bad token' }),
+        ok: false,
+        status: 401,
+        text: async () => JSON.stringify({ message: 'Unauthenticated.' }),
       } as any);
 
-      mockSettings = makeSettings({
-        'gateway.sms.bytewave.api_key': 'bad-key',
-        'gateway.sms.bytewave.api_url': 'https://portal.bytewavenetworks.com/api/http/',
-      });
+      mockSettings = makeSettings({ 'gateway.sms.ping.api_token': 'bad-key' });
       const module: TestingModule = await Test.createTestingModule({
         providers: [
           CommunicationService,
@@ -649,7 +587,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }).compile();
       const localService = module.get<CommunicationService>(CommunicationService);
 
-      const result = await localService.getByteWaveBalance();
+      const result = await localService.getSmsBalance();
 
       expect(result).toMatchObject({ success: false, balanceKes: null, smsAvailable: null });
       expect(JSON.stringify(result)).not.toContain('bad-key');

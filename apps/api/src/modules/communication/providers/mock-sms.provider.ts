@@ -20,8 +20,8 @@ export class MockSmsProvider implements SmsProvider {
       provider: this.name,
       providerMessageId: `MOCK-SMS-${Date.now()}-${Math.floor(Math.random() * 100000)}`,
       status: 'SENT',
-      // Ksh 0.25 is the ByteWave unit price; mock uses it so cost reporting looks realistic.
-      costKes: Number((segments * 0.25).toFixed(2)),
+      // Matches the Ping Africa fallback rate so mock cost reporting looks realistic.
+      costKes: Number((segments * 0.2).toFixed(2)),
       raw: { mocked: true, segments },
     };
   }

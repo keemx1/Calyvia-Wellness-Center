@@ -14,17 +14,11 @@ import {
   createWhatsAppProvider,
   bootstrapWhatsApp,
   getBaileysGateway,
-  ByteWaveSmsProvider,
-  BYTEWAVE_HTTP_BASE,
-  BYTEWAVE_OAUTH_BASE,
-  parseByteWaveBalance,
-  byteWaveCostPerSms,
   PingAfricaSmsProvider,
   PING_AFRICA_BASE,
   PING_AFRICA_DEFAULT_SENDER,
   PING_AFRICA_TOP_UP_URL,
   pingCostPerSms,
-  resolveSmsProviderName,
 } from './providers';
 import {
   listSmsTemplates,
@@ -318,71 +312,107 @@ export class CommunicationService implements OnModuleInit {
   }
 
   /**
-   * Send one REAL SMS through the credentials saved in Gateway Credentials.
+   * Send one REAL SMS through the Ping Africa token saved in Gateway Credentials.
    *
-   * The normal send path honours the deployment's SMS_PROVIDER override (which may
-   * still be `mock`). This diagnostic deliberately reads the saved ByteWave rows
-   * directly so an operator can verify a key immediately after saving it. It never
-   * returns the key, and an invalid saved endpoint falls back to the driver default
-   * rather than pretending the test succeeded.
+   * The normal send path honours the deployment's SMS_PROVIDER override. This
+   * diagnostic reads the saved token directly so an operator can verify it right
+   * after saving. It never returns the token.
    */
-  private redactByteWaveSecrets(secrets: string[], text: string): string {
+  async testSms(recipient?: string) {
+    if (!recipient?.trim()) {
+      throw new BadRequestException('Provide a recipient phone number for the test SMS.');
+    }
+    const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
+    const cfg = await this.pingDbConfig();
+    const redact = (text: string) => this.redactSecrets([cfg.token], text);
+
+    try {
+      const result = await new PingAfricaSmsProvider(cfg.resolver).send({
+        to,
+        body: 'Calyvia SMS test. Please ignore.',
+        senderId: cfg.senderId,
+      });
+      return {
+        success: result.status === 'SENT',
+        status: result.status,
+        provider: result.provider,
+        recipient: to,
+        endpoint: PING_AFRICA_BASE,
+        senderId: cfg.senderId,
+        providerMessageId: result.providerMessageId,
+        costKes: result.costKes,
+        detail: redact(JSON.stringify(result.raw ?? {})).slice(0, 1000),
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        status: 'FAILED',
+        provider: 'ping',
+        recipient: to,
+        endpoint: PING_AFRICA_BASE,
+        senderId: cfg.senderId,
+        providerMessageId: null,
+        costKes: 0,
+        detail: redact(err?.message || String(err)),
+      };
+    }
+  }
+
+  /**
+   * Account balance from Ping Africa, read with the saved token. Ping has no
+   * top-up API, so the response links to the Ping Africa portal.
+   */
+  async getSmsBalance() {
+    const cfg = await this.pingDbConfig();
+    const redact = (text: string) => this.redactSecrets([cfg.token], text);
+    const costPerSmsKes = pingCostPerSms();
+
+    try {
+      const response = await new PingAfricaSmsProvider(cfg.resolver).getBalance();
+      const raw = redact(JSON.stringify(response.raw ?? {})).slice(0, 2000);
+      const reported = Number((response.raw as any)?.balance);
+      const balanceKes = Number.isFinite(reported) ? reported : null;
+      return {
+        success: true,
+        endpoint: PING_AFRICA_BASE,
+        topUpUrl: PING_AFRICA_TOP_UP_URL,
+        balanceKes,
+        smsAvailable: null,
+        costPerSmsKes,
+        // Ping reports one balance figure; the estimate uses the per-SMS rate.
+        // Work in whole cents so 106.6 / 0.2 is 533, not 532 from float drift.
+        estimatedSmsAvailable:
+          balanceKes !== null
+            ? Math.max(
+                0,
+                Math.floor(Math.round(balanceKes * 100) / Math.round(costPerSmsKes * 100)),
+              )
+            : null,
+        raw,
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        endpoint: PING_AFRICA_BASE,
+        topUpUrl: PING_AFRICA_TOP_UP_URL,
+        balanceKes: null,
+        smsAvailable: null,
+        costPerSmsKes,
+        estimatedSmsAvailable: null,
+        raw: null,
+        detail: redact(err?.message || String(err)).slice(0, 500),
+      };
+    }
+  }
+
+  /** Replace every secret in diagnostic output so it can never reach the UI or logs. */
+  private redactSecrets(secrets: string[], text: string): string {
     return secrets
       .filter(Boolean)
       .reduce((acc, secret) => acc.split(secret).join('<redacted>'), text);
   }
 
-  /** Saved credentials only — the diagnostic endpoints test what the UI saved. */
-  private async byteWaveDbConfig() {
-    const read = async (key: string) => (await this.settings.readSetting(key))?.trim() || '';
-    const apiKey = await read('gateway.sms.bytewave.api_key');
-    if (!apiKey || apiKey === '[ENCRYPTED_DATA_ACCESS_DENIED]') {
-      throw new BadRequestException(
-        'No usable ByteWave API key is saved. Save it under Gateway Credentials first ' +
-          '(and make sure ENCRYPTION_MASTER_KEY matches the one used at save time).',
-      );
-    }
-
-    const savedMode = (await read('gateway.sms.bytewave.mode')).toLowerCase();
-    const mode: 'http' | 'oauth2' =
-      savedMode === 'oauth2' || (!savedMode && /^oc_sk_/i.test(apiKey)) ? 'oauth2' : 'http';
-    const defaultUrl = mode === 'oauth2' ? BYTEWAVE_OAUTH_BASE : BYTEWAVE_HTTP_BASE;
-    const savedUrl = await read('gateway.sms.bytewave.api_url');
-    const apiUrl = /^https?:\/\//i.test(savedUrl) ? savedUrl : defaultUrl;
-    const senderId = (await read('gateway.sms.bytewave.sender_id')) || 'CALYVIA';
-    const clientId = await read('gateway.sms.bytewave.client_id');
-    const clientSecret = await read('gateway.sms.bytewave.client_secret');
-
-    // DB-only resolver: the point of these endpoints is to use exactly what was saved.
-    const values: Record<string, string> = {
-      'gateway.sms.bytewave.mode': mode,
-      'gateway.sms.bytewave.api_url': apiUrl,
-      'gateway.sms.bytewave.api_key': apiKey,
-      'gateway.sms.bytewave.client_id': clientId,
-      'gateway.sms.bytewave.client_secret': clientSecret,
-      'gateway.sms.bytewave.sender_id': senderId,
-    };
-    return {
-      mode,
-      apiUrl,
-      savedUrl,
-      senderId,
-      apiKey,
-      clientId,
-      clientSecret,
-      resolver: { get: async (_envVar: string, key: string) => values[key] },
-    };
-  }
-
-  /** The SMS driver in effect: deployment env wins, then the saved admin setting. */
-  private async activeSmsProvider(): Promise<string> {
-    const fromEnv = (process.env.SMS_PROVIDER || '').trim();
-    const saved = (await this.settings.readSetting('gateway.sms.provider'))?.trim() || '';
-    const fallback = process.env.NODE_ENV === 'production' ? 'ping' : 'mock';
-    return resolveSmsProviderName(fromEnv || saved || fallback);
-  }
-
-  /** Saved Ping Africa credentials only, so the diagnostics test exactly what was saved. */
+  /** Saved Ping Africa credentials only, so the diagnostics test exactly what the UI saved. */
   private async pingDbConfig() {
     const read = async (key: string) => (await this.settings.readSetting(key))?.trim() || '';
     const token = await read('gateway.sms.ping.api_token');
@@ -402,200 +432,6 @@ export class CommunicationService implements OnModuleInit {
       senderId,
       resolver: { get: async (_envVar: string, key: string) => values[key] },
     };
-  }
-
-  private async testPingSms(recipient: string) {
-    const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
-    const cfg = await this.pingDbConfig();
-    const redact = (text: string) => this.redactByteWaveSecrets([cfg.token], text);
-
-    try {
-      const result = await new PingAfricaSmsProvider(cfg.resolver).send({
-        to,
-        body: 'Calyvia SMS test. Please ignore.',
-        senderId: cfg.senderId,
-      });
-      return {
-        success: result.status === 'SENT',
-        status: result.status,
-        provider: result.provider,
-        recipient: to,
-        mode: 'token',
-        endpoint: PING_AFRICA_BASE,
-        endpointCorrected: false,
-        senderId: cfg.senderId,
-        providerMessageId: result.providerMessageId,
-        costKes: result.costKes,
-        detail: redact(JSON.stringify(result.raw ?? {})).slice(0, 1000),
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        status: 'FAILED',
-        provider: 'ping',
-        recipient: to,
-        mode: 'token',
-        endpoint: PING_AFRICA_BASE,
-        endpointCorrected: false,
-        senderId: cfg.senderId,
-        providerMessageId: null,
-        costKes: 0,
-        detail: redact(err?.message || String(err)),
-      };
-    }
-  }
-
-  private async getPingBalance() {
-    const cfg = await this.pingDbConfig();
-    const redact = (text: string) => this.redactByteWaveSecrets([cfg.token], text);
-    const costPerSmsKes = pingCostPerSms();
-
-    try {
-      const response = await new PingAfricaSmsProvider(cfg.resolver).getBalance();
-      const raw = redact(JSON.stringify(response.raw ?? {})).slice(0, 2000);
-      const balance = parseByteWaveBalance(response.raw ?? {});
-      // Ping reports one balance figure; the estimate uses the per-SMS rate.
-      const estimatedSmsAvailable =
-        balance.balanceKes !== null ? Math.max(0, Math.floor(balance.balanceKes / costPerSmsKes)) : null;
-      return {
-        success: true,
-        mode: 'token',
-        endpoint: PING_AFRICA_BASE,
-        topUpUrl: PING_AFRICA_TOP_UP_URL,
-        balanceKes: balance.balanceKes,
-        smsAvailable: null,
-        candidates: balance.candidates,
-        costPerSmsKes,
-        estimatedSmsAvailable,
-        raw,
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        mode: 'token',
-        endpoint: PING_AFRICA_BASE,
-        topUpUrl: PING_AFRICA_TOP_UP_URL,
-        balanceKes: null,
-        smsAvailable: null,
-        costPerSmsKes,
-        estimatedSmsAvailable: null,
-        candidates: [],
-        raw: null,
-        detail: redact(err?.message || String(err)).slice(0, 500),
-      };
-    }
-  }
-
-  async testByteWaveSms(recipient?: string) {
-    if (!recipient?.trim()) {
-      throw new BadRequestException('Provide a recipient phone number for the test SMS.');
-    }
-    if ((await this.activeSmsProvider()) === 'ping') {
-      return this.testPingSms(recipient);
-    }
-    const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
-    const cfg = await this.byteWaveDbConfig();
-
-    let result;
-    try {
-      result = await new ByteWaveSmsProvider(cfg.resolver).send({
-        to,
-        body: 'Calyvia ByteWave test. Please ignore.',
-        senderId: cfg.senderId,
-      });
-    } catch (err: any) {
-      // A driver construction failure must never look like a successful test.
-      return {
-        success: false,
-        status: 'FAILED',
-        recipient: to,
-        mode: cfg.mode,
-        endpoint: cfg.apiUrl,
-        endpointCorrected: cfg.apiUrl !== cfg.savedUrl,
-        senderId: cfg.senderId,
-        providerMessageId: null,
-        costKes: 0,
-        detail: this.redactByteWaveSecrets(
-          [cfg.apiKey, cfg.clientId, cfg.clientSecret],
-          err?.message || String(err),
-        ),
-      };
-    }
-
-    return {
-      success: result.status === 'SENT',
-      status: result.status,
-      provider: result.provider,
-      recipient: to,
-      mode: cfg.mode,
-      endpoint: cfg.apiUrl,
-      endpointCorrected: cfg.apiUrl !== cfg.savedUrl,
-      senderId: cfg.senderId,
-      providerMessageId: result.providerMessageId,
-      costKes: result.costKes,
-      detail: this.redactByteWaveSecrets(
-        [cfg.apiKey, cfg.clientId, cfg.clientSecret],
-        JSON.stringify(result.raw ?? {}),
-      ).slice(0, 1000),
-    };
-  }
-
-  /**
-   * Account balance / remaining SMS credits, read with the saved ByteWave key.
-   * Top-up is not exposed by the portal API, so the UI links to the portal
-   * (login required). Never returns the key, even in the raw preview.
-   */
-  async getByteWaveBalance() {
-    if ((await this.activeSmsProvider()) === 'ping') {
-      return this.getPingBalance();
-    }
-    const cfg = await this.byteWaveDbConfig();
-    const topUpUrl = 'https://portal.bytewavenetworks.com/';
-    const redact = (text: string) =>
-      this.redactByteWaveSecrets([cfg.apiKey, cfg.clientId, cfg.clientSecret], text);
-
-    try {
-      const response = await new ByteWaveSmsProvider(cfg.resolver).getBalance();
-      const raw = redact(JSON.stringify(response.raw ?? {})).slice(0, 2000);
-      let parsed: any;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        parsed = { raw };
-      }
-      const balance = parseByteWaveBalance(parsed);
-      const costPerSmsKes = byteWaveCostPerSms();
-      // The portal only exposes a KES balance. Offer a clearly-labelled estimate
-      // rather than leaving the "SMS available" card empty.
-      const estimatedSmsAvailable =
-        balance.smsAvailable === null && balance.balanceKes !== null
-          ? Math.max(0, Math.floor(balance.balanceKes / costPerSmsKes))
-          : null;
-      return {
-        success: true,
-        mode: cfg.mode,
-        endpoint: cfg.apiUrl,
-        topUpUrl,
-        ...balance,
-        costPerSmsKes,
-        estimatedSmsAvailable,
-        raw,
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        mode: cfg.mode,
-        endpoint: cfg.apiUrl,
-        topUpUrl,
-        balanceKes: null,
-        smsAvailable: null,
-        costPerSmsKes: byteWaveCostPerSms(),
-        estimatedSmsAvailable: null,
-        candidates: [],
-        raw: null,
-        detail: redact(err?.message || String(err)).slice(0, 500),
-      };
-    }
   }
 
   /** Request a WhatsApp pairing code for a phone number (headless linking). */

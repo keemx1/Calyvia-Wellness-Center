@@ -1,6 +1,6 @@
 # SMS gateway: Ping Africa
 
-Ping Africa is the production SMS gateway. ByteWave remains selectable as a fallback.
+Ping Africa is the only SMS gateway in this build.
 API reference: https://bulk.ping.africa/docs/api
 
 ## Switch-over checklist
@@ -11,15 +11,15 @@ API reference: https://bulk.ping.africa/docs/api
    - `PING_API_TOKEN=<token>`
    - `PING_SENDER_ID=PING-AFRICA` (shared sender; apply for your own under Dashboard → Shortcodes, then change this value)
 3. **Or save in the admin portal:** System → Gateway Settings → SMS. Enter the token under *Ping Africa API token* and choose `ping` as the SMS provider.
-4. **Check the balance and send a test SMS** from the same Gateway Settings screen. The balance card reads `GET /credits/balance`; the test sends a real message to the number you enter.
-5. **Check delivery reports (optional).** Register a callback URL under Dashboard → System → Webhooks for `sms.sent`, `sms.delivered`, `sms.failed`. The API does not yet record these callbacks; delivery is confirmed on the send response only.
+4. **Apply `supabase/sql/19_remove_legacy_sms_gateway_settings.sql`.** This deletes retired SMS settings and normalizes any saved provider value to `ping`.
+5. **Check the balance and send a test SMS** from the same Gateway Settings screen. The balance card reads `GET /credits/balance`; the test sends a real message to the number you enter.
+6. **Check delivery reports (optional).** Register a callback URL under Dashboard → System → Webhooks for `sms.sent`, `sms.delivered`, `sms.failed`. The API does not yet record these callbacks; delivery is confirmed on the send response only.
 
 ## Precedence
 
 - Deployment environment variables win over values saved in the admin portal.
 - `SMS_PROVIDER=mock` is ignored in production and resolves to `ping`.
-- Any unknown value in production also resolves to `ping`.
-- To roll back, set `SMS_PROVIDER=bytewave` and keep the ByteWave variables in place.
+- Any unknown or legacy provider value in production also resolves to `ping`; there is no alternate SMS driver to roll back to. Fix the saved token or deployment variable instead.
 
 ## Cost
 
