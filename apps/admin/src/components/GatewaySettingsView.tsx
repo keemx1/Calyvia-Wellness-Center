@@ -655,9 +655,11 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                     balance.estimatedSmsAvailable !== null &&
                     balance.estimatedSmsAvailable !== undefined && (
                       <p className="text-[10px] text-muted-foreground">
-                        The gateway reports only the balance — approximate SMS count at{' '}
-                        {balance.costPerSmsKes ?? 0.2} per SMS. Set{' '}
-                        <code className="font-mono">PING_SMS_COST_KES</code> to match your plan.
+                        Ping reports credits, not an SMS count. Estimated at{' '}
+                        {balance.costPerSmsKes ?? 0.2} credits per local SMS
+                        {balance.costSource === 'ping'
+                          ? ' (live Ping price).'
+                          : ' (using PING_SMS_COST_KES fallback; Ping price unavailable).'}
                       </p>
                     )}
 
@@ -672,8 +674,8 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                     )}
 
                   <p className="text-[10px] text-muted-foreground">
-                    Read live from the SMS gateway with the saved credentials. Top-up is done in the provider portal —
-                    buy credits in the portal (login required):{' '}
+                    Balance and price are read live from Ping Africa with the effective credentials. Top-up is done
+                    in the provider portal — buy credits there (login required):{' '}
                     <a
                       href={balance.topUpUrl || 'https://bulk.ping.africa'}
                       target="_blank"

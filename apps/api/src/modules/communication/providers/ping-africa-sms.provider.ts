@@ -18,6 +18,7 @@ import { ConfigResolver } from './config-resolver';
 
 export const PING_AFRICA_BASE = 'https://bulk.ping.africa/api';
 export const PING_AFRICA_TOP_UP_URL = 'https://bulk.ping.africa';
+export const PING_AFRICA_PRICING_URL = `${PING_AFRICA_BASE}/credits/pricing`;
 export const PING_AFRICA_DEFAULT_SENDER = 'PING-AFRICA';
 const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -36,6 +37,41 @@ function parseBody(text: string): any {
   } catch {
     return { raw: text };
   }
+}
+
+export interface PingSmsUnitPrice {
+  /** Credits charged for one local SMS segment. */
+  creditsPerUnit: number;
+  /** Where the price came from, so the UI can label estimates honestly. */
+  source: 'ping' | 'fallback';
+}
+
+/**
+ * Read the live local-SMS unit price from Ping's public pricing endpoint.
+ * Falls back to PING_SMS_COST_KES when Ping cannot be reached or the price is
+ * missing/invalid, so a pricing outage never breaks the balance card.
+ */
+export async function pingSmsUnitPrice(): Promise<PingSmsUnitPrice> {
+  const fallback = pingCostPerSms();
+  try {
+    const res = await fetch(PING_AFRICA_PRICING_URL, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const body = parseBody(await res.text());
+      const row = (body?.pricing ?? []).find(
+        (item: any) => item?.service_type === 'sms_local' && item?.is_active !== false,
+      );
+      const value = Number(row?.credits_per_unit ?? row?.creditsPerUnit);
+      if (Number.isFinite(value) && value > 0) {
+        return { creditsPerUnit: value, source: 'ping' };
+      }
+    }
+  } catch {
+    // Fall through to the configured rate.
+  }
+  return { creditsPerUnit: fallback, source: 'fallback' };
 }
 
 export class PingAfricaSmsProvider implements SmsProvider {

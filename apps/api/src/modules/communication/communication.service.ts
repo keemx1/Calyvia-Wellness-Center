@@ -18,7 +18,7 @@ import {
   PING_AFRICA_BASE,
   PING_AFRICA_DEFAULT_SENDER,
   PING_AFRICA_TOP_UP_URL,
-  pingCostPerSms,
+  pingSmsUnitPrice,
 } from './providers';
 import {
   listSmsTemplates,
@@ -365,7 +365,8 @@ export class CommunicationService implements OnModuleInit {
   async getSmsBalance() {
     const cfg = await this.pingConfig();
     const redact = (text: string) => this.redactSecrets([cfg.token], text);
-    const costPerSmsKes = pingCostPerSms();
+    const price = await pingSmsUnitPrice();
+    const costPerSmsKes = price.creditsPerUnit;
 
     try {
       const response = await new PingAfricaSmsProvider(cfg.resolver).getBalance();
@@ -379,7 +380,8 @@ export class CommunicationService implements OnModuleInit {
         balanceKes,
         smsAvailable: null,
         costPerSmsKes,
-        // Ping reports one balance figure; the estimate uses the per-SMS rate.
+        costSource: price.source,
+        // Ping reports one balance figure; the estimate uses Ping's live local-SMS price.
         // Work in whole cents so 106.6 / 0.2 is 533, not 532 from float drift.
         estimatedSmsAvailable:
           balanceKes !== null
@@ -398,6 +400,7 @@ export class CommunicationService implements OnModuleInit {
         balanceKes: null,
         smsAvailable: null,
         costPerSmsKes,
+        costSource: price.source,
         estimatedSmsAvailable: null,
         raw: null,
         detail: redact(err?.message || String(err)).slice(0, 500),

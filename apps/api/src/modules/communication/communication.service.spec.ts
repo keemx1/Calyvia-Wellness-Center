@@ -575,12 +575,24 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       await expect(service.testSms('0703377395')).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('reads the Ping balance with the saved token without echoing it', async () => {
-      const fetchSpy = jest.spyOn(globalThis, 'fetch' as any).mockResolvedValue({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ balance: 106.6 }),
-      } as any);
+    it('reads the Ping balance and live SMS price without echoing the token', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch' as any).mockImplementation(async (url: string) => {
+        if (String(url).includes('/credits/pricing')) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                pricing: [{ service_type: 'sms_local', credits_per_unit: '0.2500', is_active: true }],
+              }),
+          } as any;
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ balance: 100 }),
+        } as any;
+      });
 
       mockSettings = makeSettings({ 'gateway.sms.ping.api_token': 'saved-balance-key' });
       const module: TestingModule = await Test.createTestingModule({
@@ -596,14 +608,52 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
 
       expect(result).toMatchObject({
         success: true,
-        balanceKes: 106.6,
+        balanceKes: 100,
         smsAvailable: null,
-        costPerSmsKes: 0.2,
-        estimatedSmsAvailable: 533,
+        costPerSmsKes: 0.25,
+        costSource: 'ping',
+        estimatedSmsAvailable: 400,
         topUpUrl: 'https://bulk.ping.africa',
       });
-      expect(String(fetchSpy.mock.calls[0][0])).toBe('https://bulk.ping.africa/api/credits/balance');
+      const urls = fetchSpy.mock.calls.map((call) => String(call[0]));
+      expect(urls).toContain('https://bulk.ping.africa/api/credits/pricing');
+      expect(urls).toContain('https://bulk.ping.africa/api/credits/balance');
       expect(JSON.stringify(result)).not.toContain('saved-balance-key');
+    });
+
+    it('falls back to PING_SMS_COST_KES when Ping pricing is unavailable', async () => {
+      process.env.PING_SMS_COST_KES = '0.30';
+      const fetchSpy = jest.spyOn(globalThis, 'fetch' as any).mockImplementation(async (url: string) => {
+        if (String(url).includes('/credits/pricing')) {
+          return { ok: false, status: 503, text: async () => 'unavailable' } as any;
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ balance: 90 }),
+        } as any;
+      });
+
+      mockSettings = makeSettings({ 'gateway.sms.ping.api_token': 'saved-balance-key' });
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          CommunicationService,
+          { provide: PrismaService, useValue: mockPrisma },
+          { provide: SystemSettingsService, useValue: mockSettings },
+        ],
+      }).compile();
+      const localService = module.get<CommunicationService>(CommunicationService);
+
+      const result = await localService.getSmsBalance();
+
+      expect(result).toMatchObject({
+        success: true,
+        balanceKes: 90,
+        costPerSmsKes: 0.3,
+        costSource: 'fallback',
+        estimatedSmsAvailable: 300,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     });
 
     it('reports a failed balance lookup instead of inventing numbers', async () => {

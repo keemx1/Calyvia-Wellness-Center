@@ -24,4 +24,6 @@ API reference: https://bulk.ping.africa/docs/api
 
 ## Cost
 
-Each send response reports `credits_charged`, which is recorded as the message cost. If a response omits it, the fallback `PING_SMS_COST_KES` (default `0.20`) is used. The balance card estimates remaining messages with that same rate.
+Each send response reports `credits_charged`, which is recorded as the message cost. If a response omits it, the fallback `PING_SMS_COST_KES` (default `0.20`) is used.
+
+The balance card reads the live local-SMS price from the public `GET /credits/pricing` endpoint (`service_type=sms_local`) and divides the credit balance by that price to show **≈ SMS available**. Ping reports credits, not a remaining-message count. If the pricing endpoint is unavailable, `PING_SMS_COST_KES` is used as a fallback and the UI labels the estimate accordingly. Credit top-ups are purchased in the Ping portal; no top-up API is used.
