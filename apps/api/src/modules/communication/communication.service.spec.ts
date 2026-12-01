@@ -535,7 +535,43 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       expect(JSON.stringify(result)).not.toContain('saved-test-key');
     });
 
-    it('refuses to claim success when no saved token exists', async () => {
+    it('uses PING_API_TOKEN from the deployment environment for diagnostics', async () => {
+      process.env.PING_API_TOKEN = 'coolify-test-key';
+      process.env.PING_SENDER_ID = 'CALYVIA';
+      const fetchSpy = jest.spyOn(globalThis, 'fetch' as any).mockResolvedValue({
+        ok: true,
+        status: 201,
+        text: async () =>
+          JSON.stringify({ success: true, message: { id: 'PING-ENV-1', status: 'sent' }, credits_charged: '0.20' }),
+      } as any);
+
+      mockSettings = makeSettings();
+      const module: TestingModule = await Test.createTestingModule({
+        providers: [
+          CommunicationService,
+          { provide: PrismaService, useValue: mockPrisma },
+          { provide: SystemSettingsService, useValue: mockSettings },
+        ],
+      }).compile();
+      const localService = module.get<CommunicationService>(CommunicationService);
+
+      const result = await localService.testSms('0703377395');
+
+      expect(result).toMatchObject({
+        success: true,
+        status: 'SENT',
+        providerMessageId: 'PING-ENV-1',
+        senderId: 'CALYVIA',
+      });
+      const [, init] = fetchSpy.mock.calls[0] as any[];
+      expect(init.headers.Authorization).toBe('Bearer coolify-test-key');
+      expect(JSON.parse(init.body).sender_id).toBe('CALYVIA');
+      expect(JSON.stringify(result)).not.toContain('coolify-test-key');
+      // The DB token is not needed when the deployment token is present.
+      expect(mockSettings.get).toHaveBeenCalledWith('PING_API_TOKEN', 'gateway.sms.ping.api_token');
+    });
+
+    it('refuses to claim success when no token is configured anywhere', async () => {
       await expect(service.testSms('0703377395')).rejects.toBeInstanceOf(BadRequestException);
     });
 

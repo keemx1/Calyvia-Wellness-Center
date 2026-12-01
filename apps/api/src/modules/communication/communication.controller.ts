@@ -114,10 +114,10 @@ export class CommunicationController {
   @Roles(UserRole.SUPER_ADMIN)
   @AuditLog({ action: 'TEST_SMS_GATEWAY', resource: 'SYSTEM_SETTING' })
   @ApiOperation({
-    summary: 'Send one real SMS using the saved Ping Africa token',
+    summary: 'Send one real SMS using the effective Ping Africa token',
     description:
-      'SUPER_ADMIN only. Tests the credentials saved in Gateway Credentials directly, even when ' +
-      'SMS_PROVIDER is overridden by the deployment environment. The API key is never returned.',
+      'SUPER_ADMIN only. Uses the deployment environment token when set, otherwise the token ' +
+      'saved in Gateway Credentials. The token is never returned.',
   })
   async testSmsGateway(@Body() body?: { recipient?: string }) {
     return this.communicationService.testSms(body?.recipient);
@@ -128,8 +128,9 @@ export class CommunicationController {
   @ApiOperation({
     summary: 'Read the Ping Africa account balance and remaining SMS credits',
     description:
-      'SUPER_ADMIN only. Uses the token saved in Gateway Credentials. The token is never ' +
-      'returned. Ping Africa has no top-up API; the response links to the Ping Africa portal.',
+      'SUPER_ADMIN only. Uses the deployment environment token when set, otherwise the token ' +
+      'saved in Gateway Credentials. The token is never returned. Ping Africa has no top-up API; ' +
+      'the response links to the Ping Africa portal.',
   })
   async smsGatewayBalance() {
     return this.communicationService.getSmsBalance();

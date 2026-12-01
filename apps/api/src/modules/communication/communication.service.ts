@@ -312,18 +312,18 @@ export class CommunicationService implements OnModuleInit {
   }
 
   /**
-   * Send one REAL SMS through the Ping Africa token saved in Gateway Credentials.
+   * Send one REAL SMS through the effective Ping Africa token.
    *
-   * The normal send path honours the deployment's SMS_PROVIDER override. This
-   * diagnostic reads the saved token directly so an operator can verify it right
-   * after saving. It never returns the token.
+   * Uses the same precedence as normal sends: PING_API_TOKEN from the deployment
+   * environment (Coolify) wins, with Gateway Credentials as the fallback. The
+   * token is never returned.
    */
   async testSms(recipient?: string) {
     if (!recipient?.trim()) {
       throw new BadRequestException('Provide a recipient phone number for the test SMS.');
     }
     const to = KenyaUtils.normalizePhoneNumber(recipient.trim());
-    const cfg = await this.pingDbConfig();
+    const cfg = await this.pingConfig();
     const redact = (text: string) => this.redactSecrets([cfg.token], text);
 
     try {
@@ -359,11 +359,11 @@ export class CommunicationService implements OnModuleInit {
   }
 
   /**
-   * Account balance from Ping Africa, read with the saved token. Ping has no
+   * Account balance from Ping Africa, read with the effective token. Ping has no
    * top-up API, so the response links to the Ping Africa portal.
    */
   async getSmsBalance() {
-    const cfg = await this.pingDbConfig();
+    const cfg = await this.pingConfig();
     const redact = (text: string) => this.redactSecrets([cfg.token], text);
     const costPerSmsKes = pingCostPerSms();
 
@@ -412,26 +412,25 @@ export class CommunicationService implements OnModuleInit {
       .reduce((acc, secret) => acc.split(secret).join('<redacted>'), text);
   }
 
-  /** Saved Ping Africa credentials only, so the diagnostics test exactly what the UI saved. */
-  private async pingDbConfig() {
-    const read = async (key: string) => (await this.settings.readSetting(key))?.trim() || '';
-    const token = await read('gateway.sms.ping.api_token');
+  /**
+   * Effective Ping Africa credentials for diagnostics. Deployment environment
+   * variables win over Gateway Credentials, exactly as they do for normal sends.
+   */
+  private async pingConfig() {
+    const token = (
+      await this.settings.get('PING_API_TOKEN', 'gateway.sms.ping.api_token')
+    )?.trim();
     if (!token || token === '[ENCRYPTED_DATA_ACCESS_DENIED]') {
       throw new BadRequestException(
-        'No usable Ping Africa API token is saved. Save it under Gateway Credentials first ' +
-          '(and make sure ENCRYPTION_MASTER_KEY matches the one used at save time).',
+        'No usable Ping Africa API token is configured. Set PING_API_TOKEN in the deployment ' +
+          'environment (Coolify), or save it under Gateway Credentials. If it was saved in the ' +
+          'UI, make sure ENCRYPTION_MASTER_KEY matches the one used at save time.',
       );
     }
-    const senderId = (await read('gateway.sms.ping.sender_id')) || PING_AFRICA_DEFAULT_SENDER;
-    const values: Record<string, string> = {
-      'gateway.sms.ping.api_token': token,
-      'gateway.sms.ping.sender_id': senderId,
-    };
-    return {
-      token,
-      senderId,
-      resolver: { get: async (_envVar: string, key: string) => values[key] },
-    };
+    const senderId =
+      (await this.settings.get('PING_SENDER_ID', 'gateway.sms.ping.sender_id'))?.trim() ||
+      PING_AFRICA_DEFAULT_SENDER;
+    return { token, senderId, resolver: this.settings };
   }
 
   /** Request a WhatsApp pairing code for a phone number (headless linking). */

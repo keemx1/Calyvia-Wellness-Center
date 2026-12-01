@@ -18,6 +18,7 @@ API reference: https://bulk.ping.africa/docs/api
 ## Precedence
 
 - Deployment environment variables win over values saved in the admin portal.
+- The balance and test-SMS buttons use that same precedence, so a token saved only in Coolify works without saving it again in the UI.
 - `SMS_PROVIDER=mock` is ignored in production and resolves to `ping`.
 - Any unknown or legacy provider value in production also resolves to `ping`; there is no alternate SMS driver to roll back to. Fix the saved token or deployment variable instead.
 
