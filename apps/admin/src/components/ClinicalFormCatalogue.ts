@@ -1,18 +1,22 @@
 export type ClinicalFormType =
-  | 'TREATMENT_DISCHARGE_SUMMARY'
-  | 'REFERRAL_LETTER'
-  | 'INVOLUNTARY_ADMISSION'
-  | 'DISCHARGE_CLEARANCE'
-  | 'CLIENT_CONSENT'
-  | 'AUTHORIZATION_TO_RELEASE_INFORMATION'
-  | 'AFTERCARE_AGREEMENT';
+  | 'BIO_PSYCHOSOCIAL_INTAKE'
+  | 'COUNSELLING_CONSENT'
+  | 'SOAP_NOTES'
+  | 'COUNSELLING_SESSION_PLAN';
 
 export interface ClinicalFormField {
   key: string;
   label: string;
-  type?: 'text' | 'date' | 'textarea' | 'signature';
+  type?: 'text' | 'date' | 'textarea' | 'select';
   rows?: number;
+  options?: string[];
   hint?: string;
+}
+
+export interface ClinicalFormSignatureBlock {
+  key: string;
+  label: string;
+  required?: boolean;
 }
 
 export interface ClinicalFormDefinition {
@@ -20,382 +24,361 @@ export interface ClinicalFormDefinition {
   title: string;
   description: string;
   sections: Array<{ title: string; fields: ClinicalFormField[] }>;
+  signatures: ClinicalFormSignatureBlock[];
 }
 
-const clientSection: ClinicalFormField[] = [
-  { key: 'clientName', label: 'Client name' },
-  { key: 'clientPhone', label: 'Cell phone' },
-  { key: 'clientAge', label: 'Age' },
-  { key: 'gender', label: 'Gender' },
-  { key: 'nationality', label: 'Nationality' },
-  { key: 'idPassportNumber', label: 'ID / passport number' },
+const text = (key: string, label: string, hint?: string): ClinicalFormField => ({
+  key,
+  label,
+  hint,
+});
+const area = (key: string, label: string, rows = 3): ClinicalFormField => ({
+  key,
+  label,
+  type: 'textarea',
+  rows,
+});
+const date = (key: string, label: string): ClinicalFormField => ({ key, label, type: 'date' });
+const choice = (key: string, label: string, options: string[]): ClinicalFormField => ({
+  key,
+  label,
+  type: 'select',
+  options,
+});
+
+const drugFields = (n: number): ClinicalFormField[] => [
+  text(`drug${n}Drug`, `Substance ${n} — name`),
+  text(`drug${n}Mode`, `Substance ${n} — mode of use`),
+  text(`drug${n}FirstUsed`, `Substance ${n} — first used`),
+  text(`drug${n}Freq`, `Substance ${n} — frequency`),
+  text(`drug${n}Qty`, `Substance ${n} — quantity`),
+  text(`drug${n}LastUsed`, `Substance ${n} — last used`),
 ];
 
-const signatureHint = 'Type the full name exactly as it should appear on the form.';
+const familyFields = (prefix: string, label: string): ClinicalFormField[] => [
+  text(`${prefix}Alive`, `${label} — alive?`),
+  text(`${prefix}Aod`, `${label} — alcohol / other drugs`),
+  text(`${prefix}Comments`, `${label} — comments`),
+];
+
+const intakeSections: ClinicalFormDefinition['sections'] = [
+  {
+    title: 'Identification & contacts',
+    fields: [
+      text('clientName', 'Client name'),
+      date('intakeDate', 'Intake date'),
+      date('dateOfBirth', 'Date of birth'),
+      text('age', 'Age'),
+      text('gender', 'Gender'),
+      choice('maritalStatus', 'Marital status', ['Single', 'Married', 'Cohabiting', 'Separated', 'Divorced']),
+      text('placeOfResidence', 'Place of residence'),
+      text('postalAddress', 'Postal address'),
+      text('phone', 'Phone'),
+      text('email', 'Email'),
+      text('significantOther', 'Significant other'),
+      text('relationship', 'Relationship to client'),
+      text('soPostal', 'Significant other — postal address'),
+      text('soPhone', 'Significant other — phone'),
+      text('referralSource', 'Referral source'),
+      text('referralPhone', 'Referral — phone'),
+      text('referralEmail', 'Referral — email'),
+      area('additionalContacts', 'Additional contacts', 2),
+    ],
+  },
+  {
+    title: 'Substance use history',
+    fields: [
+      text('longestSobriety', 'Longest period of sobriety'),
+      text('blackouts', 'Blackouts'),
+      text('dt', 'Delirium tremens (DTs)'),
+      text('convulsions', 'Convulsions'),
+      text('hallucinations', 'Hallucinations'),
+      text('memoryLoss', 'Memory loss'),
+      text('aaNa', 'AA / NA attendance'),
+      text('psychotherapy', 'Psychotherapy'),
+      text('treatmentCentre', 'Previous treatment centre'),
+      text('otherCounselling', 'Other counselling'),
+      ...drugFields(1),
+      ...drugFields(2),
+      ...drugFields(3),
+      ...drugFields(4),
+    ],
+  },
+  {
+    title: 'Mental & physical health',
+    fields: [
+      text('mentalHealthTreated', 'Mental health treated before?'),
+      area('mentalHealthExpound', 'Mental health — please expound', 2),
+      text('onMedications', 'Currently on medications?'),
+      text('medicationNames', 'Medication names'),
+      text('violenceHistory', 'History of violence'),
+      area('presentation', 'Presentation', 2),
+      area('clientPerception', 'Client perception of problem', 2),
+      text('medicalIllness', 'Medical illness'),
+      text('hospRequired', 'Hospitalisation required?'),
+      text('hospWhen', 'Hospitalisation — when'),
+      text('hospWhere', 'Hospitalisation — where'),
+      text('tbIllness', 'TB illness'),
+      text('tbTreatment', 'TB treatment'),
+      text('allergies', 'Allergies'),
+    ],
+  },
+  {
+    title: 'Education & employment',
+    fields: [
+      text('eduPrimary', 'Education — primary'),
+      text('eduSecondary', 'Education — secondary'),
+      text('eduCollege', 'Education — college'),
+      text('eduDiploma', 'Education — diploma'),
+      text('eduDegree', 'Education — degree'),
+      text('eduPostGrad', 'Education — postgraduate'),
+      text('eduOther', 'Education — other'),
+      text('schoolExperience', 'School experience'),
+      text('schoolExplain', 'School experience — explain'),
+      text('presentEmployment', 'Present employment'),
+      text('carerSatisfaction', 'Satisfaction with career'),
+      text('carerExplain', 'Career — explain'),
+      text('jobsLastFiveYears', 'Jobs in the last five years'),
+      text('fired', 'Ever fired?'),
+      text('firedCircumstances', 'Fired — circumstances'),
+      text('alcoholJobLoss', 'Job loss due to alcohol / drugs?'),
+      text('alcoholExplain', 'Job loss — explain'),
+    ],
+  },
+  {
+    title: 'Legal history',
+    fields: [
+      text('arrested', 'Ever arrested?'),
+      text('arrestCount', 'Number of arrests'),
+      text('arrestReason', 'Reason for arrest'),
+      text('drugArrestYes', 'Arrested for drug offence?'),
+      text('drugArrestExplain', 'Drug arrest — explain'),
+      text('convicted', 'Ever convicted?'),
+      text('convictedWhy', 'Conviction — reason'),
+    ],
+  },
+  {
+    title: 'Sexual & reproductive health',
+    fields: [
+      text('sexuallyActive', 'Sexually active?'),
+      text('firstSexAge', 'Age at first sexual experience'),
+      text('sexualOrientation', 'Sexual orientation'),
+      text('riskySex', 'Risky sexual behaviour'),
+      text('unprotectedSex', 'Unprotected sex'),
+      text('transactionalSex', 'Transactional sex'),
+      text('stiYes', 'STI history'),
+      text('stiWhen', 'STI — when'),
+      text('stiTreatment', 'STI — treatment'),
+      text('hivTested', 'HIV tested?'),
+      text('hivTestedWhen', 'HIV test — when'),
+      text('hivStatus', 'HIV status'),
+      text('reproductiveHealth', 'Reproductive health'),
+      text('rapeVictim', 'Victim of sexual assault?'),
+      text('rapeWhen', 'Sexual assault — when'),
+      area('rapeCircumstances', 'Sexual assault — circumstances', 2),
+      text('sexualAttitudes', 'Attitudes towards sex'),
+    ],
+  },
+  {
+    title: 'Family & social history',
+    fields: [
+      text('birthOrder', 'Birth order'),
+      area('siblingsInfo', 'Siblings', 2),
+      text('mentalHealthFamily', 'Mental health in the family'),
+      text('domesticViolenceFamily', 'Domestic violence in the family'),
+      area('separationDetails', 'Parental separation — details', 2),
+      text('boysCount', 'Number of brothers'),
+      text('girlsCount', 'Number of sisters'),
+      text('domesticViolenceHistory', 'Client domestic violence history'),
+      area('pastStressors', 'Past stressors', 2),
+    ],
+  },
+  {
+    title: 'Immediate family',
+    fields: [
+      ...familyFields('father', 'Father'),
+      ...familyFields('mother', 'Mother'),
+      ...familyFields('brothers', 'Brothers'),
+      ...familyFields('sisters', 'Sisters'),
+    ],
+  },
+  {
+    title: 'Needs assessment & recommendations',
+    fields: [
+      area('needsAssessment', 'Needs assessment', 6),
+      area('treatmentRecommendations', 'Treatment recommendations and plan', 6),
+      text('counsellorName', 'Counsellor name'),
+      date('counsellorDate', 'Counsellor date'),
+    ],
+  },
+];
 
 export const CLINICAL_FORM_DEFINITIONS: ClinicalFormDefinition[] = [
   {
-    type: 'TREATMENT_DISCHARGE_SUMMARY',
-    title: 'Treatment Discharge Summary',
-    description: 'Final clinical summary, services provided and discharge sign-off.',
+    type: 'BIO_PSYCHOSOCIAL_INTAKE',
+    title: 'Bio Psychosocial Intake Form',
+    description:
+      'Full intake history. Saved once per patient; re-saving updates the answers and regenerates the PDF.',
+    sections: intakeSections,
+    signatures: [{ key: 'counsellorSignature', label: 'Counsellor signature' }],
+  },
+  {
+    type: 'COUNSELLING_CONSENT',
+    title: 'Counselling Consent Form',
+    description:
+      'Signed once by the client. Only one consent record is allowed per patient.',
     sections: [
       {
-        title: 'Client & discharge details',
+        title: 'Consent details',
         fields: [
-          ...clientSection,
-          { key: 'reportDate', label: 'Date of report', type: 'date' },
-          { key: 'dischargeDate', label: 'Discharge date', type: 'date' },
-          { key: 'referralSource', label: 'Referral source' },
-          { key: 'levelOfCare', label: 'Type / level of care' },
-          { key: 'lengthOfTreatment', label: 'Length of treatment' },
+          text('clientName', 'Client name'),
+          text('institution', 'Institution / facility'),
+          text('counsellorName', 'Name of counsellor / therapist'),
+          date('consentDate', 'Date'),
         ],
       },
-      {
-        title: 'Clinical narrative',
-        fields: [
-          { key: 'initialReason', label: 'Initial reason for treatment', type: 'textarea', rows: 2 },
-          { key: 'reasonsForDischarge', label: 'Reasons for discharge', type: 'textarea', rows: 2 },
-          { key: 'servicesProvided', label: 'Services provided', type: 'textarea', rows: 2 },
-          { key: 'dischargeSummary', label: 'Discharge summary', type: 'textarea', rows: 6 },
-        ],
-      },
-      {
-        title: 'Sign-off',
-        fields: [
-          { key: 'clinicianName', label: 'Clinician name / title' },
-          { key: 'clinicianSignature', label: 'Clinician signature', type: 'signature', hint: signatureHint },
-          { key: 'clinicianSignatureDate', label: 'Signature date', type: 'date' },
-          { key: 'clientNameConfirmation', label: "Client's name" },
-        ],
-      },
+    ],
+    signatures: [
+      { key: 'clientSignature', label: 'Client signature', required: true },
+      { key: 'counsellorSignature', label: 'Counsellor signature' },
     ],
   },
   {
-    type: 'REFERRAL_LETTER',
-    title: 'Referral Letter',
-    description: 'Two-page referral report with history, progress, prognosis and plan.',
+    type: 'SOAP_NOTES',
+    title: 'SOAP Notes',
+    description:
+      'Weekly session notes. Each saved entry is locked; add a new entry for each session. One PDF page per session.',
     sections: [
       {
-        title: 'Referral & client details',
+        title: 'Service user',
+        fields: [text('serviceUserCode', 'Service user code')],
+      },
+      {
+        title: 'This session',
         fields: [
-          { key: 'referralDate', label: 'Date of referral', type: 'date' },
-          { key: 'referralSource', label: 'Source of referral' },
-          { key: 'referralReason', label: 'Reasons for referral' },
-          { key: 'escortName', label: 'Name of escort' },
-          { key: 'escortPhone', label: 'Escort cell phone' },
-          ...clientSection.filter((field) => field.key !== 'gender'),
-          { key: 'clientGender', label: 'Gender' },
+          text('sessionNo', 'Session number'),
+          date('date', 'Date'),
+          text('time', 'Time'),
+          text('duration', 'Duration'),
+          text('counsellorName', 'Counsellor name'),
         ],
       },
       {
-        title: 'Next of kin & contacts',
+        title: 'SOAP',
         fields: [
-          { key: 'nextOfKinName', label: "Client's next of kin" },
-          { key: 'nextOfKinAge', label: 'Next of kin age' },
-          { key: 'nextOfKinGender', label: 'Next of kin gender' },
-          { key: 'nextOfKinPhone', label: 'Next of kin cell phone' },
-          { key: 'contactPerson', label: 'Contact person' },
-          { key: 'relationship', label: 'Relationship' },
+          area('subjective', 'Subjective', 3),
+          area('objective', 'Objective', 3),
+          area('assessment', 'Assessment', 3),
+          area('plan', 'Plan', 3),
         ],
       },
       {
-        title: 'Clinical report',
+        title: 'Next session',
         fields: [
-          { key: 'briefHistory', label: 'Brief history', type: 'textarea', rows: 3 },
-          { key: 'problemAreas', label: 'Problem areas', type: 'textarea', rows: 3 },
-          { key: 'progressMade', label: 'Progress made' },
-          { key: 'stuckPoints', label: 'Stuck points' },
-          { key: 'prognosis', label: 'Prognosis' },
-          { key: 'familyInvolvement', label: 'Family and significant other involvement' },
-          { key: 'plan', label: 'Plan', type: 'textarea', rows: 3 },
-        ],
-      },
-      {
-        title: 'Reported by',
-        fields: [
-          { key: 'reporterName', label: 'Name of reporter' },
-          { key: 'reporterDesignation', label: 'Designation' },
+          text('nextSession', 'Next session date'),
+          text('nextSessionTime', 'Next session time'),
         ],
       },
     ],
+    signatures: [{ key: 'counsellorSignature', label: 'Counsellor signature', required: true }],
   },
   {
-    type: 'INVOLUNTARY_ADMISSION',
-    title: 'Involuntary Admission Form',
-    description: 'Mental Health Act application and official treatment plan tables.',
+    type: 'COUNSELLING_SESSION_PLAN',
+    title: 'Counselling Session Plan',
+    description:
+      'Weekly plan for up to 12 weeks, marked with a tick or x per session type. Saved weeks are locked; the client signs once.',
     sections: [
       {
-        title: 'Application',
+        title: 'Client',
         fields: [
-          { key: 'applicantName', label: 'Full names of applicant' },
-          { key: 'applicantAddress', label: 'Address of applicant' },
-          { key: 'clientName', label: 'Full name of client' },
-          { key: 'relatedPerson', label: 'Husband / wife / related person' },
-          { key: 'relationshipDetails', label: 'Relationship details', type: 'textarea', rows: 2 },
-          { key: 'noRelativeName', label: 'Client name (if no husband, wife or relative)' },
-          { key: 'circumstances', label: 'Connection and circumstances', type: 'textarea', rows: 3 },
-          { key: 'recommendedClient', label: 'Recommendation for: (client name)' },
-          { key: 'referringDoctor', label: 'Signed by' },
-          { key: 'applicantSignature', label: 'Applicant signature', type: 'signature', hint: signatureHint },
+          text('clientName', 'Client name'),
+          text('admissionDate', 'Admission date'),
+          text('counsellorName', 'Counsellor name'),
         ],
       },
       {
-        title: 'For official use only',
-        fields: [
-          { key: 'decision', label: 'Admitted / rejected' },
-          { key: 'admittingOfficer', label: 'Signature of admitting officer', type: 'signature', hint: signatureHint },
-        ],
-      },
-      {
-        title: "Client's objectives",
-        fields: [
-          {
-            key: 'objectives',
-            label: 'Objectives (one per row)',
-            type: 'textarea',
-            rows: 5,
-            hint: 'Each line is placed in its own numbered table row.',
-          },
-          { key: 'resourcesRequired', label: 'Resources required (one per row)', type: 'textarea', rows: 5 },
-          { key: 'objectivesWhen', label: 'When: start date, days, time, duration (one per row)', type: 'textarea', rows: 5 },
-          { key: 'objectivesWhere', label: 'Where (one per row)', type: 'textarea', rows: 5 },
-          { key: 'objectivesClientComments', label: "Client's comments" },
-          {
-            key: 'objectivesClientSignature',
-            label: "Client's signature",
-            type: 'signature',
-            hint: signatureHint,
-          },
-        ],
-      },
-      {
-        title: 'Clinical interventions',
-        fields: [
-          {
-            key: 'clinicalInterventions',
-            label: 'Clinical interventions (one per row)',
-            type: 'textarea',
-            rows: 5,
-            hint: 'Each line is placed in its own numbered table row.',
-          },
-          { key: 'interventionResources', label: 'Resources required (one per row)', type: 'textarea', rows: 5 },
-          { key: 'interventionWhen', label: 'When: start date, days, time, duration (one per row)', type: 'textarea', rows: 5 },
-          { key: 'interventionWhere', label: 'Where (one per row)', type: 'textarea', rows: 5 },
-          { key: 'interventionClientComments', label: "Client's comments" },
-          {
-            key: 'interventionClientSignature',
-            label: "Client's signature",
-            type: 'signature',
-            hint: signatureHint,
-          },
-        ],
+        title: 'Notes',
+        fields: [area('notes', 'Notes', 4)],
       },
     ],
-  },
-  {
-    type: 'DISCHARGE_CLEARANCE',
-    title: 'Client Discharge Clearance Form',
-    description: 'Office confirmation that the outstanding balance is cleared before discharge.',
-    sections: [
-      {
-        title: 'Client & sponsor',
-        fields: [
-          { key: 'sponsorName', label: "Sponsor's name" },
-          { key: 'clientName', label: "Client's name" },
-          { key: 'clearanceDate', label: 'Date', type: 'date' },
-        ],
-      },
-      {
-        title: 'Outstanding balances',
-        fields: [
-          { key: 'treatmentBalance', label: 'Treatment fee (KSh)' },
-          { key: 'medicationBalance', label: 'Medication fee (KSh)' },
-          { key: 'doctorBalance', label: "Doctor's fee (KSh)" },
-          { key: 'otherBalance', label: 'Any other balance (KSh)' },
-        ],
-      },
-      {
-        title: 'By management',
-        fields: [
-          { key: 'receiverName', label: 'Name of receiver' },
-          { key: 'receiverSignature', label: 'Signature', type: 'signature', hint: signatureHint },
-          { key: 'companySeal', label: 'Company seal / stamp reference' },
-        ],
-      },
-    ],
-  },
-  {
-    type: 'CLIENT_CONSENT',
-    title: 'Client Consent Form',
-    description: 'Client, sponsor and counsellor consent with typed signature names and dates.',
-    sections: [
-      {
-        title: 'Consent',
-        fields: [
-          { key: 'clientName', label: 'Client name' },
-          { key: 'clientSignature', label: 'Client signature', type: 'signature', hint: signatureHint },
-          { key: 'clientSignatureDate', label: 'Client date', type: 'date' },
-          { key: 'sponsorSignature', label: 'Sponsor / parent signature', type: 'signature', hint: signatureHint },
-          { key: 'sponsorSignatureDate', label: 'Sponsor / parent date', type: 'date' },
-          { key: 'counsellorSignature', label: 'Counsellor signature', type: 'signature', hint: signatureHint },
-          { key: 'counsellorSignatureDate', label: 'Counsellor date', type: 'date' },
-        ],
-      },
-    ],
-  },
-  {
-    type: 'AUTHORIZATION_TO_RELEASE_INFORMATION',
-    title: 'Authorization to Release Information',
-    description: 'Client authorization for disclosure, expiry conditions and witnesses.',
-    sections: [
-      {
-        title: 'Authorization',
-        fields: [
-          { key: 'clientName', label: 'Client name' },
-          {
-            key: 'recipients',
-            label: 'Person(s) or organization to receive information',
-            type: 'textarea',
-            rows: 3,
-          },
-          {
-            key: 'informationTypes',
-            label: 'Specific type of information to disclose',
-            type: 'textarea',
-            rows: 3,
-          },
-          { key: 'disclosurePurpose', label: 'Purpose and need for disclosure', type: 'textarea', rows: 3 },
-        ],
-      },
-      {
-        title: 'Expiry',
-        fields: [
-          { key: 'expiryDate', label: 'Expiry date', type: 'date' },
-          { key: 'expiryEvent', label: 'Event' },
-          { key: 'expiryCondition', label: 'Condition' },
-        ],
-      },
-      {
-        title: 'Signatures',
-        fields: [
-          { key: 'witnessName', label: 'Witnessed by' },
-          { key: 'witnessDate', label: 'Witness date', type: 'date' },
-          { key: 'clientSignature', label: "Client's signature", type: 'signature', hint: signatureHint },
-          { key: 'clientSignatureDate', label: "Client's date", type: 'date' },
-        ],
-      },
-    ],
-  },
-  {
-    type: 'AFTERCARE_AGREEMENT',
-    title: 'Aftercare Agreement',
-    description: 'One-year aftercare commitment, sponsor involvement and staff sign-off.',
-    sections: [
-      {
-        title: 'Agreement',
-        fields: [
-          { key: 'clientName', label: 'Client name' },
-          { key: 'aftercareDischargeDate', label: 'Being discharged on', type: 'date' },
-          {
-            key: 'aftercareClientSignature',
-            label: 'Client signature',
-            type: 'signature',
-            hint: signatureHint,
-          },
-          { key: 'aftercareClientSignatureDate', label: 'Client date', type: 'date' },
-        ],
-      },
-      {
-        title: 'Sponsor',
-        fields: [
-          { key: 'aftercareSponsorName', label: 'Witnessed by sponsor name' },
-          {
-            key: 'aftercareSponsorSignature',
-            label: 'Sponsor signature',
-            type: 'signature',
-            hint: signatureHint,
-          },
-          { key: 'aftercareSponsorSignatureDate', label: 'Sponsor date', type: 'date' },
-        ],
-      },
-      {
-        title: 'Centre sign-off',
-        fields: [
-          { key: 'coordinatorName', label: 'Clinical coordinator name' },
-          {
-            key: 'coordinatorSignature',
-            label: 'Clinical coordinator signature',
-            type: 'signature',
-            hint: signatureHint,
-          },
-          { key: 'coordinatorSignatureDate', label: 'Clinical coordinator date', type: 'date' },
-          { key: 'counsellorName', label: "Counsellor's name" },
-          {
-            key: 'aftercareCounsellorSignature',
-            label: "Counsellor's signature",
-            type: 'signature',
-            hint: signatureHint,
-          },
-          { key: 'aftercareCounsellorSignatureDate', label: "Counsellor's date", type: 'date' },
-        ],
-      },
-    ],
+    signatures: [{ key: 'clientSignature', label: 'Client signature (once, at the end)', required: true }],
   },
 ];
 
 export const clinicalFormDefinition = (type: ClinicalFormType) =>
-  CLINICAL_FORM_DEFINITIONS.find((definition) => definition.type === type) ||
-  CLINICAL_FORM_DEFINITIONS[0];
+  CLINICAL_FORM_DEFINITIONS.find((item) => item.type === type) || CLINICAL_FORM_DEFINITIONS[0];
 
-const todayInput = () => new Date().toISOString().slice(0, 10);
+const isoDate = (value?: unknown): string => {
+  if (!value) return '';
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+};
 
-export const initialClinicalFormValues = (
+const ageFrom = (dob?: unknown): string => {
+  if (!dob) return '';
+  const parsed = new Date(String(dob));
+  if (Number.isNaN(parsed.getTime())) return '';
+  const years = Math.floor((Date.now() - parsed.getTime()) / (365.25 * 24 * 3600 * 1000));
+  return years > 0 && years < 120 ? String(years) : '';
+};
+
+const patientName = (patient: any) =>
+  [patient?.firstName, patient?.lastName].filter(Boolean).join(' ').trim();
+
+/**
+ * Values the operator starts from. Everything here already exists on the
+ * patient record, so staff only type what is new for this form.
+ */
+export const prefillClinicalFormValues = (
   type: ClinicalFormType,
   patient: any,
+  admission?: any,
 ): Record<string, string> => {
-  const name = [patient?.firstName, patient?.lastName].filter(Boolean).join(' ').trim();
-  const guardian = patient?.guardianName || patient?.emergencyContactName || '';
-  const base: Record<string, string> = {
+  const today = isoDate(new Date());
+  const name = patientName(patient);
+  const guardian = patient?.guardianName || '';
+  const residence = [patient?.county, patient?.residentialAddress].filter(Boolean).join(', ');
+  const admitted = isoDate(admission?.admissionDate || admission?.admission_date);
+  const common: Record<string, string> = {
     clientName: name,
-    clientPhone: patient?.phone || '',
-    clientAge: patient?.age ? String(patient.age) : '',
-    gender: patient?.gender || '',
-    nationality: patient?.nationality || '',
-    idPassportNumber: patient?.nationalIdNumber || '',
+    counsellorName: '',
   };
 
   switch (type) {
-    case 'TREATMENT_DISCHARGE_SUMMARY':
+    case 'BIO_PSYCHOSOCIAL_INTAKE':
       return {
-        ...base,
-        reportDate: todayInput(),
-        clientNameConfirmation: name,
-        clinicianSignatureDate: todayInput(),
+        ...common,
+        intakeDate: today,
+        dateOfBirth: isoDate(patient?.dateOfBirth),
+        age: ageFrom(patient?.dateOfBirth),
+        gender: patient?.gender || '',
+        placeOfResidence: residence,
+        phone: patient?.phone || '',
+        email: patient?.email || '',
+        significantOther: guardian,
+        relationship: guardian ? 'Guardian' : '',
+        soPhone: patient?.guardianPhone || '',
+        counsellorDate: today,
       };
-    case 'REFERRAL_LETTER':
+    case 'COUNSELLING_CONSENT':
       return {
-        ...base,
-        referralDate: todayInput(),
-        clientGender: patient?.gender || '',
-        nextOfKinName: guardian,
-        nextOfKinPhone: patient?.guardianPhone || '',
+        clientName: name,
+        institution: 'Calyvia Wellness Center',
+        counsellorName: '',
+        consentDate: today,
       };
-    case 'INVOLUNTARY_ADMISSION':
-      return { ...base, recommendedClient: name };
-    case 'DISCHARGE_CLEARANCE':
-      return { ...base, sponsorName: guardian, clearanceDate: todayInput() };
-    case 'CLIENT_CONSENT':
-      return { ...base, clientSignature: name, clientSignatureDate: todayInput() };
-    case 'AUTHORIZATION_TO_RELEASE_INFORMATION':
-      return { ...base, clientSignature: name, clientSignatureDate: todayInput() };
-    case 'AFTERCARE_AGREEMENT':
+    case 'SOAP_NOTES':
+      return { serviceUserCode: '', sessionNo: '', date: today, time: '', duration: '', counsellorName: '' };
+    case 'COUNSELLING_SESSION_PLAN':
       return {
-        ...base,
-        aftercareDischargeDate: todayInput(),
-        aftercareClientSignature: name,
-        aftercareClientSignatureDate: todayInput(),
+        clientName: name,
+        admissionDate: admitted,
+        counsellorName: '',
+        notes: '',
       };
     default:
-      return base;
+      return common;
   }
 };

@@ -1,12 +1,19 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 
 import { PrismaService } from '../../database/prisma.service';
-import { CLINICAL_FORM_NAMES, ClinicalFormType } from './clinical-form-type';
+import { CLINICAL_FORM_NAMES, CLINICAL_FORM_TYPES, ClinicalFormType } from './clinical-form-type';
 import { ClinicalFormPdfService } from './clinical-form-pdf.service';
-import { ClinicalFormDataDto, CreateClinicalFormDto } from './dto/clinical-form.dto';
+import { CreateClinicalFormDto } from './dto/clinical-form.dto';
 
 const FORMS_BUCKET = 'patient-documents';
 const SIGNED_URL_SECONDS = 3600;
+const MAX_PLAN_WEEKS = 12;
+
+const CONSENT_ONCE =
+  'A Counselling Consent Form has already been saved for this patient — counselling consent is signed only once.';
+
+type StoredFormData = Record<string, any>;
 
 @Injectable()
 export class ClinicalFormService {
@@ -29,6 +36,17 @@ export class ClinicalFormService {
     return new Date().toLocaleDateString('en-GB');
   }
 
+  private dateOnly(value?: unknown): string {
+    if (!value) return '';
+    const text = String(value);
+    return text.length >= 10 ? text.slice(0, 10) : text;
+  }
+
+  private str(value: unknown): string {
+    if (value === undefined || value === null) return '';
+    return String(value).trim();
+  }
+
   private ageFromDob(value?: string): string {
     if (!value) return '';
     const dob = new Date(value);
@@ -44,73 +62,255 @@ export class ClinicalFormService {
       .trim();
   }
 
-  private prefill(
+  /** Copies `patch` over `base`, ignoring undefined/null so stored values survive. */
+  private mergeDefined(base: StoredFormData, patch?: StoredFormData): StoredFormData {
+    const out: StoredFormData = { ...base };
+    for (const [key, value] of Object.entries(patch || {})) {
+      if (value === undefined || value === null) continue;
+      out[key] = value;
+    }
+    return out;
+  }
+
+  private signature(value: any): { signerName: string; signedAt: string; dataUrl?: string } | undefined {
+    const signerName = this.str(value?.signerName);
+    if (!signerName) return undefined;
+    const dataUrl = this.str(value?.dataUrl);
+    return {
+      signerName,
+      signedAt: this.str(value?.signedAt) || this.today(),
+      ...(dataUrl ? { dataUrl } : {}),
+    };
+  }
+
+  private mark(value: unknown): string {
+    const text = this.str(value);
+    return text === 'tick' || text === 'x' ? text : '';
+  }
+
+  private normalizeWeek(input: any, index: number): StoredFormData {
+    const parsedWeek = Number(input?.weekNo);
+    return {
+      weekNo: Number.isInteger(parsedWeek) && parsedWeek >= 1 ? parsedWeek : index + 1,
+      dateFrom: this.str(input?.dateFrom),
+      dateTo: this.str(input?.dateTo),
+      personal: this.mark(input?.personal),
+      psychiatric: this.mark(input?.psychiatric),
+      spiritual: this.mark(input?.spiritual),
+      family: this.mark(input?.family),
+      others: this.mark(input?.others),
+    };
+  }
+
+  private normalizeSession(input: any): StoredFormData {
+    const session: StoredFormData = {
+      sessionNo: this.str(input?.sessionNo),
+      date: this.str(input?.date) || this.today(),
+      time: this.str(input?.time),
+      duration: this.str(input?.duration),
+      subjective: this.str(input?.subjective),
+      objective: this.str(input?.objective),
+      assessment: this.str(input?.assessment),
+      plan: this.str(input?.plan),
+      counsellorName: this.str(input?.counsellorName),
+      nextSession: this.str(input?.nextSession),
+      nextSessionTime: this.str(input?.nextSessionTime),
+    };
+    const signature = this.signature(input?.counsellorSignature);
+    if (signature) session.counsellorSignature = signature;
+    return session;
+  }
+
+  private storedWeeks(existing: any): StoredFormData[] {
+    const weeks = existing?.formData?.weeks ?? existing?.form_data?.weeks;
+    if (!Array.isArray(weeks)) return [];
+    return weeks.map((week: any, index: number) => this.normalizeWeek(week, index));
+  }
+
+  private storedSessions(existing: any): StoredFormData[] {
+    const sessions = existing?.formData?.sessions ?? existing?.form_data?.sessions;
+    if (!Array.isArray(sessions)) return [];
+    return sessions.map((session: any) => this.normalizeSession(session));
+  }
+
+  /** Order-insensitive structural comparison used by the lock checks. */
+  private same(left: unknown, right: unknown): boolean {
+    return JSON.stringify(this.stable(left)) === JSON.stringify(this.stable(right));
+  }
+
+  private stable(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map((item) => this.stable(item));
+    if (value && typeof value === 'object') {
+      const out: StoredFormData = {};
+      for (const key of Object.keys(value as StoredFormData).sort()) {
+        const item = (value as StoredFormData)[key];
+        if (item === undefined) continue;
+        out[key] = this.stable(item) as any;
+      }
+      return out;
+    }
+    return value === undefined ? null : value;
+  }
+
+  /**
+   * Patient details are pre-filled into every form so staff never retype them.
+   * `incoming` always wins so an operator can correct a value before saving.
+   */
+  private baseFields(patient: any, admission: any | null): StoredFormData {
+    return {
+      clientName: this.patientName(patient),
+      clientPhone: this.str(patient?.phone),
+      clientAge: this.ageFromDob(patient?.dateOfBirth || patient?.date_of_birth),
+      gender: this.str(patient?.gender),
+      nationality: this.str(patient?.nationality),
+      idPassportNumber: this.str(
+        patient?.nationalIdNumber || patient?.national_id_number || patient?.idNumber,
+      ),
+      admissionDate: this.dateOnly(
+        admission?.admittedAt ||
+          admission?.admitted_at ||
+          admission?.startDate ||
+          admission?.start_date,
+      ),
+    };
+  }
+
+  private buildFormData(
     dto: CreateClinicalFormDto,
     patient: any,
     admission: any | null,
-  ): ClinicalFormDataDto {
-    const today = this.today();
-    const patientName = this.patientName(patient);
-    const phone = patient?.phone || '';
-    const common: Record<string, string> = {
-      clientName: patientName,
-      clientPhone: phone,
-      clientAge: this.ageFromDob(patient?.dateOfBirth || patient?.date_of_birth),
-      gender: patient?.gender || '',
-      nationality: patient?.nationality || '',
-      idPassportNumber:
-        patient?.nationalIdNumber || patient?.national_id_number || patient?.idNumber || '',
-    };
+    existing: any | null,
+  ): StoredFormData {
+    const incoming = (dto.formData || {}) as StoredFormData;
+    const base = this.baseFields(patient, admission);
 
-    const byType: Partial<Record<ClinicalFormType, Record<string, string>>> = {
-      [ClinicalFormType.TREATMENT_DISCHARGE_SUMMARY]: {
-        reportDate: today,
-        dischargeDate: admission?.dischargeDate ? String(admission.dischargeDate).slice(0, 10) : '',
-        clientNameConfirmation: patientName,
-      },
-      [ClinicalFormType.REFERRAL_LETTER]: {
-        referralDate: today,
-        clientGender: patient?.gender || '',
-        nextOfKinName: patient?.guardianName || patient?.guardian_name || '',
-        nextOfKinPhone: patient?.guardianPhone || patient?.guardian_phone || '',
-      },
-      [ClinicalFormType.INVOLUNTARY_ADMISSION]: {
-        clientName: patientName,
-        recommendedClient: patientName,
-      },
-      [ClinicalFormType.DISCHARGE_CLEARANCE]: {
-        sponsorName: patient?.guardianName || patient?.guardian_name || '',
-        clearanceDate: today,
-      },
-      [ClinicalFormType.CLIENT_CONSENT]: {
-        clientSignature: patientName,
-      },
-      [ClinicalFormType.AUTHORIZATION_TO_RELEASE_INFORMATION]: {
-        clientSignature: patientName,
-      },
-      [ClinicalFormType.AFTERCARE_AGREEMENT]: {
-        aftercareDischargeDate: admission?.dischargeDate
-          ? String(admission.dischargeDate).slice(0, 10)
-          : '',
-        aftercareClientSignature: patientName,
-      },
-    };
+    switch (dto.formType) {
+      case ClinicalFormType.BIO_PSYCHOSOCIAL_INTAKE: {
+        // The intake is a single record: a re-save replaces the answers (no lock)
+        // and regenerates the PDF from scratch.
+        const formData = this.mergeDefined(this.mergeDefined(base, { intakeDate: this.today() }), incoming);
+        delete formData.weeks;
+        delete formData.sessions;
+        return formData;
+      }
 
-    const source: Record<string, any> = {
-      ...common,
-      ...(byType[dto.formType] || {}),
-      ...(dto.formData || {}),
-    };
-    const cleaned: Record<string, string> = {};
-    for (const [key, value] of Object.entries(source)) {
-      if (value === undefined || value === null) continue;
-      cleaned[key] = typeof value === 'string' ? value : String(value);
+      case ClinicalFormType.COUNSELLING_CONSENT: {
+        if (existing) throw new BadRequestException(CONSENT_ONCE);
+
+        const clientSignature = this.signature(incoming.clientSignature);
+        if (!clientSignature) {
+          throw new BadRequestException(
+            'The client must sign the Counselling Consent Form before it can be saved.',
+          );
+        }
+
+        const formData = this.mergeDefined(base, incoming);
+        formData.institution = this.str(formData.institution) || 'Calyvia Wellness Center';
+        formData.consentDate = this.str(formData.consentDate) || this.today();
+        formData.clientSignDate = this.str(formData.clientSignDate) || this.today();
+        formData.clientSignature = clientSignature;
+
+        const counsellorSignature = this.signature(incoming.counsellorSignature);
+        if (counsellorSignature) formData.counsellorSignature = counsellorSignature;
+        else delete formData.counsellorSignature;
+
+        delete formData.weeks;
+        delete formData.sessions;
+        return formData;
+      }
+
+      case ClinicalFormType.SOAP_NOTES: {
+        const sessions = (Array.isArray(incoming.sessions) ? incoming.sessions : []).map((session) =>
+          this.normalizeSession(session),
+        );
+        const formData = this.mergeDefined(base, incoming);
+        delete formData.sessions;
+
+        const counsellorSignature = this.signature(incoming.counsellorSignature);
+        if (counsellorSignature) formData.counsellorSignature = counsellorSignature;
+        else delete formData.counsellorSignature;
+
+        if (!existing) {
+          if (!sessions.length) {
+            throw new BadRequestException('Add at least one session before saving SOAP Notes.');
+          }
+          formData.sessions = sessions;
+          return formData;
+        }
+
+        const previous = this.storedSessions(existing);
+        for (let index = 0; index < previous.length; index += 1) {
+          if (!this.same(previous[index], sessions[index])) {
+            throw new BadRequestException(
+              `SOAP session ${index + 1} was already saved and is locked. Add a new session instead of editing it.`,
+            );
+          }
+        }
+        formData.sessions = [...previous, ...sessions.slice(previous.length)];
+        return formData;
+      }
+
+      case ClinicalFormType.COUNSELLING_SESSION_PLAN: {
+        const incomingWeeks = (Array.isArray(incoming.weeks) ? incoming.weeks : []).map((week, index) =>
+          this.normalizeWeek(week, index),
+        );
+        if (incomingWeeks.length > MAX_PLAN_WEEKS) {
+          throw new BadRequestException(
+            `A Counselling Session Plan holds a maximum of ${MAX_PLAN_WEEKS} weeks.`,
+          );
+        }
+
+        const formData = this.mergeDefined(base, incoming);
+        delete formData.weeks;
+
+        if (!existing) {
+          if (!incomingWeeks.length) {
+            throw new BadRequestException(
+              'Add at least one week before saving the Counselling Session Plan.',
+            );
+          }
+          const clientSignature = this.signature(incoming.clientSignature);
+          if (clientSignature) formData.clientSignature = clientSignature;
+          else delete formData.clientSignature;
+          formData.weeks = incomingWeeks;
+          return formData;
+        }
+
+        const previous = this.storedWeeks(existing);
+        for (let index = 0; index < previous.length; index += 1) {
+          if (!this.same(previous[index], incomingWeeks[index])) {
+            throw new BadRequestException(
+              `Week ${index + 1} of the Counselling Session Plan was already saved and is locked. Add a new week instead of editing it.`,
+            );
+          }
+        }
+        formData.weeks = [...previous, ...incomingWeeks.slice(previous.length)];
+
+        // The client signature is captured once and never rewritten.
+        const kept = this.signature(existing?.formData?.clientSignature ?? existing?.form_data?.clientSignature);
+        const clientSignature = kept || this.signature(incoming.clientSignature);
+        if (clientSignature) formData.clientSignature = clientSignature;
+        else delete formData.clientSignature;
+        return formData;
+      }
+
+      default:
+        throw new BadRequestException(`Unsupported clinical form type: ${dto.formType}`);
     }
-    return cleaned as ClinicalFormDataDto;
+  }
+
+  private async existingFor(patientId: string, formType: ClinicalFormType): Promise<any | null> {
+    const repository = this.repository();
+    const rows = await repository.findMany({
+      where: { patientId, formType },
+      orderBy: { createdAt: 'DESC' },
+      take: 1,
+    });
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
   }
 
   private fileNameFor(formType: ClinicalFormType, createdAt: string): string {
-    const safe = CLINICAL_FORM_NAMES[formType].replace(/[^A-Za-z0-9]+/g, '-');
+    const safe = (CLINICAL_FORM_NAMES[formType] || String(formType)).replace(/[^A-Za-z0-9]+/g, '-');
     const stamp = new Date(createdAt);
     const date = Number.isNaN(stamp.getTime())
       ? new Date().toISOString().slice(0, 10)
@@ -130,6 +330,10 @@ export class ClinicalFormService {
   }
 
   async create(dto: CreateClinicalFormDto, context: { userId?: string } = {}) {
+    if (!CLINICAL_FORM_TYPES.includes(dto.formType)) {
+      throw new BadRequestException(`Unsupported clinical form type: ${dto.formType}`);
+    }
+
     const repository = this.repository();
     const client = this.prisma?.client;
     if (!client) throw new BadRequestException('Patient document storage is unavailable.');
@@ -140,11 +344,18 @@ export class ClinicalFormService {
     const admission = dto.admissionId
       ? await this.prisma.admission.findUnique({ where: { id: dto.admissionId } })
       : null;
-    const formData = this.prefill(dto, patient, admission);
-    const { bytes } = await this.pdf.generate({ formType: dto.formType, fields: formData });
+
+    const existing = await this.existingFor(dto.patientId, dto.formType);
+    const formData = this.buildFormData(dto, patient, admission, existing);
+
+    const { bytes } = await this.pdf.generate({
+      formType: dto.formType,
+      fields: formData,
+      audit: { userId: context.userId, patientId: dto.patientId },
+    });
 
     const safeType = dto.formType.toLowerCase();
-    const storagePath = `forms/${dto.patientId}/${Date.now()}-${safeType}.pdf`;
+    const storagePath = `forms/${dto.patientId}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeType}.pdf`;
     const { error: uploadError } = await client.storage.from(FORMS_BUCKET).upload(storagePath, bytes, {
       contentType: 'application/pdf',
       upsert: false,
@@ -153,32 +364,57 @@ export class ClinicalFormService {
       throw new BadRequestException(`Could not store clinical form PDF: ${uploadError.message}`);
     }
 
+    const previousPath = existing
+      ? existing.pdfStoragePath || existing.pdf_storage_path || null
+      : null;
+
     let row: any;
     try {
-      row = await repository.create({
-        data: {
-          patientId: dto.patientId,
-          admissionId: dto.admissionId || admission?.id || null,
-          formType: dto.formType,
-          formData,
-          pdfStoragePath: storagePath,
-          createdBy: context.userId || null,
-        },
-      });
+      if (existing) {
+        row = await repository.update({
+          where: { id: existing.id },
+          data: {
+            formData,
+            pdfStoragePath: storagePath,
+            createdBy: context.userId || null,
+          },
+        });
+      } else {
+        row = await repository.create({
+          data: {
+            patientId: dto.patientId,
+            admissionId: dto.admissionId || admission?.id || null,
+            formType: dto.formType,
+            formData,
+            pdfStoragePath: storagePath,
+            createdBy: context.userId || null,
+          },
+        });
+      }
     } catch (error) {
       await client.storage.from(FORMS_BUCKET).remove([storagePath]);
       throw error;
+    }
+
+    // The freshly generated PDF supersedes the previous revision.
+    if (previousPath && previousPath !== storagePath) {
+      try {
+        await client.storage.from(FORMS_BUCKET).remove([previousPath]);
+      } catch {
+        /* best effort — stale revisions are harmless */
+      }
     }
 
     const createdAt = row?.createdAt || row?.created_at || new Date().toISOString();
     return {
       id: row?.id,
       patientId: dto.patientId,
-      admissionId: dto.admissionId || admission?.id || null,
+      admissionId: row?.admissionId || row?.admission_id || dto.admissionId || admission?.id || null,
       formType: dto.formType,
       formName: CLINICAL_FORM_NAMES[dto.formType],
       fileName: this.fileNameFor(dto.formType, createdAt),
       createdAt,
+      formData,
       url: await this.signedUrl(client, storagePath),
     };
   }
@@ -205,6 +441,8 @@ export class ClinicalFormService {
           formName: CLINICAL_FORM_NAMES[formType] || String(formType),
           fileName: this.fileNameFor(formType, createdAt),
           createdAt,
+          // The UI needs the stored answers to render locked weeks/sessions.
+          formData: row.formData || row.form_data || null,
           url: client && storagePath ? await this.signedUrl(client, storagePath) : null,
         };
       }),

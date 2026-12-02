@@ -1,193 +1,46 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
-import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFFont, PDFImage, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 
+import { FORMS_LAYOUT, LayoutLine } from './clinical-form-layouts';
 import { CLINICAL_FORM_NAMES, ClinicalFormType } from './clinical-form-type';
-import { ClinicalFormDataDto } from './dto/clinical-form.dto';
 
 const INK = rgb(0.11, 0.16, 0.17);
 const WHITE = rgb(1, 1, 1);
+const MUTED = rgb(0.45, 0.47, 0.47);
 
-interface Placement {
-  page?: number;
-  x: number;
-  y: number;
-  width: number;
-  size?: number;
-  bold?: boolean;
-  mask?: boolean;
-  /** Extra baselines for wrapped narrative blocks. */
-  ys?: number[];
-}
-
-interface FormLayout {
-  template: string;
-  fields: Record<string, Placement>;
-}
-
-const OBJECTIVE_ROWS = [
-  587, 574, 561, 548, 535, 522, 509, 496, 483, 470, 457, 444, 431, 418, 405, 392,
-];
-const INTERVENTION_ROWS = [
-  297, 284, 271, 258, 245, 232, 219, 206, 193, 180, 167, 154, 141, 128, 115, 102, 89,
-];
-
-/** Baselines are measured from the bottom-left of the owner's A4 PDFs. */
-const LAYOUTS: Record<ClinicalFormType, FormLayout> = {
-  [ClinicalFormType.TREATMENT_DISCHARGE_SUMMARY]: {
-    template: 'TREATMENT DISCHARGE SUMMARY.pdf',
-    fields: {
-      clientName: { x: 120, y: 641.5, width: 160 },
-      reportDate: { x: 365, y: 641.5, width: 130 },
-      referralSource: { x: 115, y: 616.8, width: 160 },
-      dischargeDate: { x: 365, y: 616.8, width: 140 },
-      levelOfCare: { x: 145, y: 591.8, width: 130 },
-      lengthOfTreatment: { x: 390, y: 591.8, width: 110 },
-      initialReason: { x: 36, y: 550, width: 520, ys: [550, 528] },
-      reasonsForDischarge: { x: 36, y: 503, width: 520, ys: [503, 481] },
-      servicesProvided: { x: 36, y: 429, width: 520, ys: [429, 407] },
-      dischargeSummary: { x: 36, y: 354, width: 520, ys: [354, 331, 308, 285, 262, 239] },
-      clinicianName: { x: 160, y: 218.4, width: 120 },
-      clinicianSignature: { x: 335, y: 218.4, width: 55 },
-      clinicianSignatureDate: { x: 420, y: 218.4, width: 100 },
-      clientNameConfirmation: { x: 115, y: 168.8, width: 250 },
-    },
-  },
-  [ClinicalFormType.REFERRAL_LETTER]: {
-    template: 'REFERRAL LETTER.pdf',
-    fields: {
-      referralDate: { x: 145, y: 629.5, width: 160 },
-      referralSource: { x: 420, y: 629.5, width: 140 },
-      referralReason: { x: 36, y: 590, width: 520 },
-      escortName: { x: 140, y: 580.6, width: 170 },
-      escortPhone: { x: 420, y: 580.6, width: 140 },
-      clientName: { x: 165, y: 556.6, width: 140 },
-      clientAge: { x: 370, y: 556.6, width: 40 },
-      clientGender: { x: 510, y: 556.6, width: 55 },
-      nationality: { x: 140, y: 532.1, width: 160 },
-      idPassportNumber: { x: 420, y: 532.1, width: 140 },
-      clientPhone: { x: 140, y: 508.1, width: 170 },
-      nextOfKinName: { x: 165, y: 483.7, width: 140 },
-      nextOfKinAge: { x: 370, y: 483.7, width: 40 },
-      nextOfKinGender: { x: 510, y: 483.7, width: 55 },
-      nextOfKinPhone: { x: 140, y: 459.7, width: 170 },
-      contactPerson: { x: 190, y: 435.2, width: 120 },
-      relationship: { x: 420, y: 435.2, width: 140 },
-      briefHistory: { x: 36, y: 390, width: 520, ys: [390, 368, 346] },
-      problemAreas: { x: 36, y: 317, width: 520, ys: [317, 295, 273] },
-      progressMade: { x: 36, y: 250, width: 520 },
-      stuckPoints: { x: 36, y: 220, width: 520 },
-      prognosis: { x: 36, y: 178, width: 520 },
-      familyInvolvement: { x: 36, y: 157, width: 520 },
-      plan: { x: 36, y: 123, width: 520, ys: [123, 101, 79] },
-      reporterName: { x: 160, y: 71.6, width: 200 },
-      reporterDesignation: { x: 130, y: 47.6, width: 220 },
-    },
-  },
-  [ClinicalFormType.INVOLUNTARY_ADMISSION]: {
-    template: 'INVOLUNTARY ADMISSION FORM.pdf',
-    fields: {
-      applicantName: { x: 55, y: 594.8, width: 150 },
-      applicantAddress: { x: 220, y: 594.8, width: 180 },
-      clientName: { x: 95, y: 556.3, width: 270 },
-      relatedPerson: { x: 300, y: 532.1, width: 200 },
-      relationshipDetails: { x: 54, y: 517.9, width: 450 },
-      noRelativeName: { x: 36, y: 430.9, width: 500 },
-      circumstances: { x: 36, y: 368.3, width: 520, ys: [368.3, 353.9, 339.7] },
-      recommendedClient: { x: 100, y: 291.3, width: 310 },
-      referringDoctor: { x: 90, y: 267.1, width: 290 },
-      applicantSignature: { x: 100, y: 242.9, width: 360 },
-      decision: { page: 1, x: 170, y: 669.4, width: 320 },
-      admittingOfficer: { page: 1, x: 270, y: 647, width: 270 },
-      objectives: { page: 1, x: 61, y: 587, width: 250, size: 7, ys: OBJECTIVE_ROWS },
-      resourcesRequired: { page: 1, x: 324, y: 587, width: 90, size: 7, ys: OBJECTIVE_ROWS },
-      objectivesWhen: { page: 1, x: 419, y: 587, width: 75, size: 7, ys: OBJECTIVE_ROWS },
-      objectivesWhere: { page: 1, x: 510, y: 587, width: 55, size: 7, ys: OBJECTIVE_ROWS },
-      objectivesClientComments: { page: 1, x: 120, y: 370.5, width: 290, size: 8 },
-      objectivesClientSignature: { page: 1, x: 450, y: 370.5, width: 80, size: 8 },
-      clinicalInterventions: {
-        page: 1,
-        x: 61,
-        y: 297,
-        width: 250,
-        size: 7,
-        ys: INTERVENTION_ROWS,
-      },
-      interventionResources: { page: 1, x: 324, y: 297, width: 90, size: 7, ys: INTERVENTION_ROWS },
-      interventionWhen: { page: 1, x: 419, y: 297, width: 75, size: 7, ys: INTERVENTION_ROWS },
-      interventionWhere: { page: 1, x: 510, y: 297, width: 55, size: 7, ys: INTERVENTION_ROWS },
-      interventionClientComments: { page: 1, x: 160, y: 69.4, width: 250, size: 8 },
-      interventionClientSignature: { page: 1, x: 450, y: 69.4, width: 80, size: 8 },
-    },
-  },
-  [ClinicalFormType.DISCHARGE_CLEARANCE]: {
-    template: 'CLIENTS DISCHARGE CLEARANCE FORM.pdf',
-    fields: {
-      sponsorName: { x: 150, y: 619, width: 360 },
-      clientName: { x: 145, y: 594.8, width: 350 },
-      clearanceDate: { x: 330, y: 570.5, width: 150 },
-      treatmentBalance: { x: 180, y: 459.3, width: 130 },
-      medicationBalance: { x: 180, y: 435.1, width: 130 },
-      doctorBalance: { x: 180, y: 410.9, width: 130 },
-      otherBalance: { x: 180, y: 386.7, width: 130 },
-      receiverName: { x: 190, y: 313.9, width: 200 },
-      receiverSignature: { x: 430, y: 313.9, width: 90 },
-      companySeal: { x: 140, y: 265.5, width: 200 },
-    },
-  },
-  [ClinicalFormType.CLIENT_CONSENT]: {
-    template: 'CLIENTS CONSENT FORM.pdf',
-    fields: {
-      clientName: { x: 50, y: 667.5, width: 400 },
-      clientSignature: { x: 80, y: 511.9, width: 260 },
-      clientSignatureDate: { x: 400, y: 511.9, width: 120 },
-      sponsorSignature: { x: 150, y: 463.5, width: 190 },
-      sponsorSignatureDate: { x: 400, y: 463.5, width: 120 },
-      counsellorSignature: { x: 145, y: 414.9, width: 195 },
-      counsellorSignatureDate: { x: 400, y: 414.9, width: 120 },
-    },
-  },
-  [ClinicalFormType.AUTHORIZATION_TO_RELEASE_INFORMATION]: {
-    template: 'AUTHORIZATION TO RELEASE INFORMATION.pdf',
-    fields: {
-      clientName: { x: 65, y: 667.5, width: 400 },
-      recipients: { x: 36, y: 590.5, width: 520, ys: [590.5, 566.3, 542.1] },
-      informationTypes: { x: 36, y: 493.5, width: 520, ys: [493.5, 469.3, 445.1] },
-      disclosurePurpose: { x: 36, y: 396.7, width: 520, ys: [396.7, 372.5, 348.3] },
-      expiryDate: { x: 140, y: 275.5, width: 100 },
-      expiryEvent: { x: 115, y: 251.3, width: 420 },
-      expiryCondition: { x: 115, y: 227.1, width: 420 },
-      witnessName: { x: 160, y: 178.4, width: 190 },
-      witnessDate: { x: 400, y: 178.4, width: 120 },
-      clientSignature: { x: 180, y: 154.2, width: 170 },
-      clientSignatureDate: { x: 400, y: 154.2, width: 120 },
-    },
-  },
-  [ClinicalFormType.AFTERCARE_AGREEMENT]: {
-    template: 'AFTERCARE AGREEMENT.pdf',
-    fields: {
-      clientName: { x: 55, y: 669.4, width: 330 },
-      aftercareDischargeDate: { x: 100, y: 657, width: 180 },
-      aftercareClientSignature: { x: 160, y: 244.7, width: 120 },
-      aftercareClientSignatureDate: { x: 340, y: 244.7, width: 190 },
-      aftercareSponsorName: { x: 250, y: 199.8, width: 270 },
-      aftercareSponsorSignature: { x: 110, y: 177.4, width: 190 },
-      aftercareSponsorSignatureDate: { x: 340, y: 177.4, width: 140 },
-      coordinatorName: { x: 275, y: 132.8, width: 240 },
-      coordinatorSignature: { x: 110, y: 110.4, width: 190 },
-      coordinatorSignatureDate: { x: 340, y: 110.4, width: 140 },
-      counsellorName: { x: 220, y: 65.6, width: 270 },
-      aftercareCounsellorSignature: { x: 100, y: 43.2, width: 130 },
-      aftercareCounsellorSignatureDate: { x: 280, y: 43.2, width: 180 },
-    },
-  },
+const TEMPLATES: Record<ClinicalFormType, string> = {
+  [ClinicalFormType.BIO_PSYCHOSOCIAL_INTAKE]: 'BIO PSHYCHO SCOCIAL INTAKE FORM.pdf',
+  [ClinicalFormType.COUNSELLING_CONSENT]: 'COUNSELLING CONSENT FORM.pdf',
+  [ClinicalFormType.SOAP_NOTES]: 'SOAP NOTES.pdf',
+  [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'COUNSELLING SESSION PLAN.pdf',
 };
 
+const PLAN_COLUMNS = ['personal', 'psychiatric', 'spiritual', 'family', 'others'] as const;
+
+const MAX_TEXT_SIZE = 9;
+const MIN_TEXT_SIZE = 6;
+
+interface Signature {
+  signerName?: string;
+  signedAt?: string;
+  dataUrl?: string;
+}
+
+interface DrawOptions {
+  /** White-out the printed dotted/solid fill rule before writing. */
+  mask?: boolean;
+  size?: number;
+}
+
 /**
- * Fills the owner's original PDF stationery with staff-captured answers. If a
- * template is unavailable, a plain structured PDF is generated instead so a
- * completed form is never lost.
+ * Fills the four owner-controlled PDF templates.
+ *
+ * Geometry (label/underline runs, table grids, signature boxes) is captured
+ * from the originals by the pdf-extract-tool and frozen into
+ * `clinical-form-layouts.ts`, so every placement below is a measured
+ * bottom-left coordinate in the template's own points.
  */
 @Injectable()
 export class ClinicalFormPdfService {
@@ -207,7 +60,24 @@ export class ClinicalFormPdfService {
     return null;
   }
 
+  private str(value: unknown): string {
+    if (value === undefined || value === null) return '';
+    return String(value).trim();
+  }
+
   private clean(input?: unknown, preserveLines = false): string {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(input ?? '').trim());
+    if (iso) {
+      const date = new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])));
+      if (!Number.isNaN(date.getTime())) {
+        return date.toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+          timeZone: 'UTC',
+        });
+      }
+    }
     let value = String(input ?? '')
       .replace(/\r\n/g, '\n')
       .replace(/[\u2018\u2019]/g, "'")
@@ -219,7 +89,7 @@ export class ClinicalFormPdfService {
     if (preserveLines) {
       value = value
         .split('\n')
-        .map((line) => line.replace(/\s+/g, ' ').trim())
+        .map((line) => line.replace(/[ \t]+/g, ' ').trim())
         .filter(Boolean)
         .join('\n');
     } else {
@@ -228,8 +98,8 @@ export class ClinicalFormPdfService {
     return value;
   }
 
-  private value(source: ClinicalFormDataDto | undefined, key: string, preserveLines = false): string {
-    return this.clean((source as any)?.[key], preserveLines);
+  private value(source: Record<string, any> | undefined, key: string, preserveLines = false): string {
+    return this.clean(source?.[key], preserveLines);
   }
 
   private fit(content: string, font: PDFFont, size: number, width: number): string {
@@ -242,91 +112,422 @@ export class ClinicalFormPdfService {
     return `${value}...`;
   }
 
-  private wrapLines(content: string, font: PDFFont, size: number, width: number): string[] {
+  private wrapLines(content: string, font: PDFFont, size: number, widths: number[]): string[] {
+    const widthFor = (index: number) => widths[Math.min(index, widths.length - 1)];
     const result: string[] = [];
-    for (const paragraph of content.split('\n').filter(Boolean)) {
+
+    for (const paragraph of content.split('\n')) {
+      const words = paragraph.split(/\s+/).filter(Boolean);
+      if (!words.length) continue;
+      let index = result.length;
       let line = '';
-      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      for (const word of words) {
         const candidate = line ? `${line} ${word}` : word;
-        if (line && font.widthOfTextAtSize(candidate, size) > width) {
-          result.push(this.fit(line, font, size, width));
+        if (line && font.widthOfTextAtSize(candidate, size) > widthFor(index)) {
+          result.push(line);
+          index += 1;
           line = word;
         } else {
           line = candidate;
         }
       }
-      if (line) result.push(this.fit(line, font, size, width));
+      if (line) result.push(line);
     }
     return result;
   }
 
-  private drawPlacement(
+  /**
+   * Writes `content` across the measured fill rules of a field, shrinking the
+   * font when the answer needs more lines than the template provides. The
+   * white-out rectangle is only as wide as the text actually drawn, so an
+   * empty field keeps its printed dotted/underlined rule intact.
+   */
+  private drawLines(
     page: PDFPage,
     font: PDFFont,
+    lines: LayoutLine[],
     content: string,
-    placement: Placement,
-  ) {
-    if (!content) return;
-    const size = placement.size ?? 9;
-    const baselines = placement.ys && placement.ys.length ? placement.ys : [placement.y];
-    const lines = placement.ys
-      ? this.wrapLines(content, font, size, placement.width)
-      : [this.fit(content, font, size, placement.width)];
+    options: DrawOptions = {},
+  ): void {
+    const text = this.clean(content, lines.length > 1);
+    if (!text || !lines.length) return;
 
-    lines.slice(0, baselines.length).forEach((line, index) => {
-      if (!line) return;
-      if (placement.mask !== false) {
+    const widths = lines.map((line) => line.w);
+    let size = options.size ?? MAX_TEXT_SIZE;
+    let wrapped = this.wrapLines(text, font, size, widths);
+    while (wrapped.length > lines.length && size > MIN_TEXT_SIZE) {
+      size -= 0.5;
+      wrapped = this.wrapLines(text, font, size, widths);
+    }
+
+    const mask = options.mask !== false;
+    wrapped.slice(0, lines.length).forEach((raw, index) => {
+      const line = lines[index];
+      const value = this.fit(raw, font, size, line.w);
+      if (!value) return;
+      const drawn = font.widthOfTextAtSize(value, size);
+      if (mask) {
         page.drawRectangle({
-          x: placement.x - 1,
-          y: baselines[index] - 2,
-          width: placement.width + 2,
-          height: size + 4,
+          x: line.x - 1.2,
+          y: line.y - 1.5,
+          width: Math.min(drawn + 2.4, line.w + 2.4),
+          height: Math.max(7, size * 0.82 + 2),
           color: WHITE,
-          opacity: 1,
         });
       }
-      page.drawText(line, {
-        x: placement.x,
-        y: baselines[index],
-        size,
-        font,
-        color: INK,
-      });
+      page.drawText(value, { x: line.x, y: line.y, size, font, color: INK });
     });
   }
 
-  private async fallbackDocument(formType: ClinicalFormType, fields: ClinicalFormDataDto) {
+  /** Vector ticks: Helvetica has no ✓ glyph, so marks are drawn as strokes. */
+  private drawMark(page: PDFPage, cx: number, cy: number, kind: string, size = 8): void {
+    const half = size / 2;
+    if (kind === 'x') {
+      page.drawLine({
+        start: { x: cx - half, y: cy - half },
+        end: { x: cx + half, y: cy + half },
+        thickness: 1.1,
+        color: INK,
+      });
+      page.drawLine({
+        start: { x: cx - half, y: cy + half },
+        end: { x: cx + half, y: cy - half },
+        thickness: 1.1,
+        color: INK,
+      });
+      return;
+    }
+    page.drawLine({
+      start: { x: cx - half * 0.95, y: cy - half * 0.1 },
+      end: { x: cx - half * 0.3, y: cy - half * 0.65 },
+      thickness: 1.2,
+      color: INK,
+    });
+    page.drawLine({
+      start: { x: cx - half * 0.3, y: cy - half * 0.65 },
+      end: { x: cx + half * 0.95, y: cy + half * 0.75 },
+      thickness: 1.2,
+      color: INK,
+    });
+  }
+
+  private async signatureImage(doc: PDFDocument, dataUrl?: string): Promise<PDFImage | null> {
+    if (!dataUrl) return null;
+    const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
+    if (!match) return null;
+    try {
+      const bytes = Buffer.from(match[2], 'base64');
+      return match[1] === 'png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Draws the signature image on its measured rule, whites the rule out under
+   * it, and prints the typed full name directly beneath as the witness block.
+   */
+  private async drawSignature(
+    doc: PDFDocument,
+    page: PDFPage,
+    font: PDFFont,
+    line: LayoutLine,
+    capture: Signature | undefined,
+    options: DrawOptions & { namePlacement?: 'below' | 'right' | 'none' } = {},
+  ): Promise<void> {
+    const height = line.h ?? 16;
+    const signerName = this.clean(capture?.signerName);
+    const image = await this.signatureImage(doc, capture?.dataUrl);
+    const mask = options.mask !== false;
+    const namePlacement = options.namePlacement ?? 'below';
+
+    if (image) {
+      const scaled = image.scaleToFit(line.w, height);
+      if (mask) {
+        // Only the inked area is whited out so the printed rule keeps running
+        // to the right of the signature, exactly as on a paper form.
+        page.drawRectangle({
+          x: line.x,
+          y: line.y - 1,
+          width: scaled.width,
+          height: height + 1,
+          color: WHITE,
+        });
+      }
+      page.drawImage(image, {
+        x: line.x,
+        y: line.y,
+        width: scaled.width,
+        height: scaled.height,
+      });
+
+      if (signerName && namePlacement === 'below') {
+        page.drawText(this.fit(signerName, font, 6.5, line.w), {
+          x: line.x,
+          y: line.y - 8.5,
+          size: 6.5,
+          font,
+          color: INK,
+        });
+      } else if (signerName && namePlacement === 'right') {
+        const room = line.w - scaled.width - 5;
+        if (room >= 30) {
+          page.drawText(this.fit(signerName, font, 5.5, room), {
+            x: line.x + scaled.width + 4,
+            y: line.y + 3,
+            size: 5.5,
+            font,
+            color: INK,
+          });
+        }
+      }
+      return;
+    }
+
+    if (!signerName) return;
+    this.drawLines(page, font, [line], signerName, { ...options, size: 9 });
+  }
+
+  private signatureOf(value: any): Signature | undefined {
+    const signerName = this.str(value?.signerName);
+    if (!signerName) return undefined;
+    return {
+      signerName,
+      signedAt: this.str(value?.signedAt),
+      dataUrl: this.str(value?.dataUrl) || undefined,
+    };
+  }
+
+  private markOf(value: unknown): string {
+    const text = this.str(value);
+    return text === 'tick' || text === 'x' ? text : '';
+  }
+
+  private auditFooter(page: PDFPage, font: PDFFont, audit?: { userId?: string; patientId?: string }): void {
+    if (!audit?.userId && !audit?.patientId) return;
+    const parts = ['Recorded electronically'];
+    if (audit.patientId) parts.push(`patient ${audit.patientId}`);
+    if (audit.userId) parts.push(`staff ${audit.userId}`);
+    parts.push(new Date().toISOString());
+    const text = parts.join(' | ');
+    page.drawText(this.fit(text, font, 5.5, page.getWidth() - 72), {
+      x: 36,
+      y: 34,
+      size: 5.5,
+      font,
+      color: MUTED,
+    });
+  }
+
+  // ---------------------------------------------------------------- intake
+
+  private async fillIntake(doc: PDFDocument, font: PDFFont, fields: Record<string, any>) {
+    const layout = FORMS_LAYOUT.intake;
+
+    for (const field of layout.fields) {
+      const page = doc.getPage(field.page - 1);
+      if (field.type === 'signature') {
+        await this.drawSignature(
+          doc,
+          page,
+          font,
+          field.lines[0],
+          this.signatureOf(fields.counsellorSignature),
+        );
+        continue;
+      }
+      const fallback =
+        field.key === 'counsellorDate'
+          ? this.str(this.signatureOf(fields.counsellorSignature)?.signedAt)
+          : '';
+      const content = this.value(fields, field.key, field.lines.length > 1) || fallback;
+      this.drawLines(page, font, field.lines, content);
+    }
+
+    // Immediate-family marital status is a tick-the-option block on page 4.
+    const choice = layout.maritalStatusImmediate;
+    const selected = this.clean(fields?.maritalStatus).toLowerCase();
+    const index = choice.options.findIndex((option) => option.toLowerCase() === selected);
+    if (index >= 0 && choice.slots[index]) {
+      const slot = choice.slots[index];
+      this.drawMark(
+        doc.getPage(choice.page - 1),
+        slot.x + slot.w / 2,
+        choice.y + 3.4,
+        'tick',
+        8,
+      );
+    }
+  }
+
+  // -------------------------------------------------------------- consent
+
+  private async fillConsent(doc: PDFDocument, font: PDFFont, fields: Record<string, any>) {
+    const layout = FORMS_LAYOUT.consent;
+
+    for (const field of layout.fields) {
+      const page = doc.getPage(field.page - 1);
+      if (field.key === 'clientSignature') {
+        await this.drawSignature(doc, page, font, field.lines[0], this.signatureOf(fields.clientSignature));
+        continue;
+      }
+      if (field.key === 'counsellorSignature') {
+        await this.drawSignature(
+          doc,
+          page,
+          font,
+          field.lines[0],
+          this.signatureOf(fields.counsellorSignature),
+        );
+        continue;
+      }
+
+      const fallback =
+        field.key === 'clientSignDate'
+          ? this.str(this.signatureOf(fields.clientSignature)?.signedAt)
+          : field.key === 'counsellorSignDate'
+            ? this.str(this.signatureOf(fields.counsellorSignature)?.signedAt)
+            : '';
+      const content = this.value(fields, field.key) || fallback;
+      this.drawLines(page, font, field.lines, content);
+    }
+  }
+
+  // ----------------------------------------------------------------- soap
+
+  private async fillSoap(doc: PDFDocument, font: PDFFont, fields: Record<string, any>) {
+    const layout = FORMS_LAYOUT.soap;
+    const sessions: Record<string, any>[] = Array.isArray(fields?.sessions) && fields.sessions.length
+      ? fields.sessions
+      : [fields || {}];
+
+    // One page per weekly session, cloned from the single-page template.
+    for (let index = 1; index < sessions.length; index += 1) {
+      const [copy] = await doc.copyPages(doc, [0]);
+      doc.addPage(copy);
+    }
+
+    for (let index = 0; index < sessions.length; index += 1) {
+      const session = sessions[index] || {};
+      const page = doc.getPage(index);
+
+      for (const field of layout.fields) {
+        if (field.type === 'signature') {
+          await this.drawSignature(
+            doc,
+            page,
+            font,
+            field.lines[0],
+            this.signatureOf(session.counsellorSignature || fields.counsellorSignature),
+          );
+          continue;
+        }
+        const content = this.str(session[field.key]) || this.str(fields[field.key]);
+        this.drawLines(page, font, field.lines, content, {
+          size: field.lines.length > 1 ? 8.5 : 9,
+        });
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- plan
+
+  private async fillPlan(doc: PDFDocument, font: PDFFont, fields: Record<string, any>) {
+    const layout = FORMS_LAYOUT.plan;
+    const page = doc.getPage(0);
+
+    // Header cells sit inside a drawn box, so nothing needs whiting out.
+    for (const [key, line] of Object.entries(layout.header)) {
+      this.drawLines(
+        page,
+        font,
+        [{ ...line, x: line.x + 4, w: line.w - 8 }],
+        this.value(fields, key),
+        { mask: false },
+      );
+    }
+
+    const weeks: Record<string, any>[] = Array.isArray(fields?.weeks) ? fields.weeks : [];
+    weeks.slice(0, layout.rowBottoms.length).forEach((week, index) => {
+      const y = layout.rowBottoms[index] + layout.rowH / 2;
+
+      const dateFrom = this.str(week?.dateFrom);
+      const dateTo = this.str(week?.dateTo);
+      const dateText =
+        dateFrom && dateTo && dateFrom !== dateTo ? `${dateFrom} - ${dateTo}` : dateFrom || dateTo;
+      if (dateText) {
+        page.drawText(this.fit(dateText, font, layout.dateText.size, layout.dateText.w), {
+          x: layout.dateText.x,
+          y,
+          size: layout.dateText.size,
+          font,
+          color: INK,
+        });
+      }
+
+      for (const column of PLAN_COLUMNS) {
+        const mark = this.markOf(week?.[column]);
+        if (mark) this.drawMark(page, layout.tickCenters[column], y, mark, 8);
+      }
+    });
+
+    // The client signs once, in the last week that has been filled in.
+    const signature = this.signatureOf(fields?.clientSignature);
+    if (signature && weeks.length) {
+      const index = Math.min(weeks.length, layout.rowBottoms.length) - 1;
+      const cell = layout.sigCell;
+      await this.drawSignature(
+        doc,
+        page,
+        font,
+        { x: cell.x, y: layout.rowBottoms[index] + cell.dy, w: cell.w, h: cell.h },
+        signature,
+        { mask: false, namePlacement: 'right' },
+      );
+    }
+
+    this.drawLines(
+      page,
+      font,
+      layout.notes.ys.map((y) => ({ x: layout.notes.x, y, w: layout.notes.w })),
+      this.value(fields, 'notes', true),
+      { mask: false, size: layout.notes.size },
+    );
+  }
+
+  // ------------------------------------------------------------- generate
+
+  /** Used only when the template asset is missing, so answers are never lost. */
+  private async fallbackDocument(formType: ClinicalFormType, fields: Record<string, any>) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-    const entries = Object.entries(fields)
-      .filter(([, value]) => value !== undefined && value !== null && String(value).trim())
-      .map(([key, value]) => [key, String(value)] as const);
-    const perPage = 30;
-    const chunks: Array<Array<readonly [string, string]>> = [];
-    for (let i = 0; i < entries.length; i += perPage) chunks.push(entries.slice(i, i + perPage));
-    if (chunks.length === 0) chunks.push([]);
+    const page = doc.addPage([595.4, 841.6]);
 
-    chunks.forEach((chunk, pageIndex) => {
-      const page = doc.addPage([595.4, 841.6]);
-      page.drawText(CLINICAL_FORM_NAMES[formType], {
-        x: 36,
-        y: 800,
-        size: 13,
-        font: bold,
-        color: INK,
-      });
-      page.drawText(`Page ${pageIndex + 1} of ${chunks.length}`, {
-        x: 36,
-        y: 782,
+    page.drawText(`Calyvia - ${CLINICAL_FORM_NAMES[formType] || formType}`, {
+      x: 36,
+      y: 782,
+      size: 12,
+      font: bold,
+      color: INK,
+    });
+
+    const entries = Object.entries(fields || {}).filter(([, value]) => {
+      if (value === undefined || value === null) return false;
+      if (typeof value === 'object') return Array.isArray(value) ? value.length > 0 : true;
+      return String(value).length > 0;
+    });
+    entries.forEach(([key, value], index) => {
+      const y = 756 - index * 24;
+      if (y < 48) return;
+      const text = typeof value === 'string' ? value : JSON.stringify(value);
+      page.drawText(this.fit(`${key}:`, bold, 8, 150), { x: 36, y, size: 8, font: bold, color: INK });
+      page.drawText(this.fit(text.replace(/\s+/g, ' '), font, 8, 330), {
+        x: 190,
+        y,
         size: 8,
         font,
         color: INK,
-      });
-      chunk.forEach(([key, value], index) => {
-        const y = 756 - index * 24;
-        page.drawText(`${key}:`, { x: 36, y, size: 8, font: bold, color: INK });
-        page.drawText(this.fit(value, font, 8, 330), { x: 190, y, size: 8, font, color: INK });
       });
     });
     return doc;
@@ -334,12 +535,15 @@ export class ClinicalFormPdfService {
 
   async generate(data: {
     formType: ClinicalFormType;
-    fields: ClinicalFormDataDto;
+    fields: Record<string, any>;
+    audit?: { userId?: string; patientId?: string };
   }): Promise<{ bytes: Uint8Array; fileName: string }> {
     const { formType } = data;
-    const layout = LAYOUTS[formType];
-    const template = this.templateBytes(layout.template);
-    const fileName = `Calyvia-${CLINICAL_FORM_NAMES[formType].replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+    const template = this.templateBytes(TEMPLATES[formType]);
+    const fileName = `Calyvia-${(CLINICAL_FORM_NAMES[formType] || formType).replace(
+      /[^A-Za-z0-9]+/g,
+      '-',
+    )}.pdf`;
 
     if (!template) {
       const doc = await this.fallbackDocument(formType, data.fields);
@@ -348,14 +552,48 @@ export class ClinicalFormPdfService {
 
     const doc = await PDFDocument.load(template);
     const font = await doc.embedFont(StandardFonts.Helvetica);
-    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const fields = data.fields || {};
 
-    for (const [key, placement] of Object.entries(layout.fields)) {
-      const page = doc.getPage(placement.page ?? 0);
-      const content = this.value(data.fields, key, Boolean(placement.ys));
-      const activeFont = placement.bold ? bold : font;
-      this.drawPlacement(page, activeFont, content, placement);
+    switch (formType) {
+      case ClinicalFormType.BIO_PSYCHOSOCIAL_INTAKE:
+        await this.fillIntake(doc, font, fields);
+        break;
+      case ClinicalFormType.COUNSELLING_CONSENT:
+        await this.fillConsent(doc, font, fields);
+        break;
+      case ClinicalFormType.SOAP_NOTES:
+        await this.fillSoap(doc, font, fields);
+        break;
+      case ClinicalFormType.COUNSELLING_SESSION_PLAN:
+        await this.fillPlan(doc, font, fields);
+        break;
+      default:
+        throw new BadRequestException(`Unsupported clinical form type: ${formType}`);
     }
+
+    const recordedAt = new Date();
+    doc.setTitle(`Calyvia - ${CLINICAL_FORM_NAMES[formType] || formType}`);
+    doc.setSubject(
+      [
+        'Calyvia Wellness Center clinical form',
+        data.audit?.patientId ? `patient ${data.audit.patientId}` : '',
+        data.audit?.userId ? `recorded by ${data.audit.userId}` : '',
+        recordedAt.toISOString(),
+      ]
+        .filter(Boolean)
+        .join(' | '),
+    );
+    doc.setKeywords(
+      ['calyvia', 'clinical-form', formType, data.audit?.patientId, data.audit?.userId].filter(
+        Boolean,
+      ) as string[],
+    );
+    doc.setProducer('Calyvia Wellness Center HMIS');
+    doc.setCreator('Calyvia Wellness Center HMIS');
+    doc.setCreationDate(recordedAt);
+    doc.setModificationDate(recordedAt);
+
+    this.auditFooter(doc.getPage(doc.getPageCount() - 1), font, data.audit);
 
     return { bytes: await doc.save(), fileName };
   }

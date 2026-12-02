@@ -1,22 +1,29 @@
 export enum ClinicalFormType {
-  TREATMENT_DISCHARGE_SUMMARY = 'TREATMENT_DISCHARGE_SUMMARY',
-  REFERRAL_LETTER = 'REFERRAL_LETTER',
-  INVOLUNTARY_ADMISSION = 'INVOLUNTARY_ADMISSION',
-  DISCHARGE_CLEARANCE = 'DISCHARGE_CLEARANCE',
-  CLIENT_CONSENT = 'CLIENT_CONSENT',
-  AUTHORIZATION_TO_RELEASE_INFORMATION = 'AUTHORIZATION_TO_RELEASE_INFORMATION',
-  AFTERCARE_AGREEMENT = 'AFTERCARE_AGREEMENT',
+  BIO_PSYCHOSOCIAL_INTAKE = 'BIO_PSYCHOSOCIAL_INTAKE',
+  COUNSELLING_CONSENT = 'COUNSELLING_CONSENT',
+  SOAP_NOTES = 'SOAP_NOTES',
+  COUNSELLING_SESSION_PLAN = 'COUNSELLING_SESSION_PLAN',
 }
 
+/** Only these types may be created going forward. */
 export const CLINICAL_FORM_TYPES = Object.values(ClinicalFormType);
 
-export const CLINICAL_FORM_NAMES: Record<ClinicalFormType, string> = {
-  [ClinicalFormType.TREATMENT_DISCHARGE_SUMMARY]: 'Treatment Discharge Summary',
-  [ClinicalFormType.REFERRAL_LETTER]: 'Referral Letter',
-  [ClinicalFormType.INVOLUNTARY_ADMISSION]: 'Involuntary Admission Form',
-  [ClinicalFormType.DISCHARGE_CLEARANCE]: 'Client Discharge Clearance Form',
-  [ClinicalFormType.CLIENT_CONSENT]: 'Client Consent Form',
-  [ClinicalFormType.AUTHORIZATION_TO_RELEASE_INFORMATION]:
-    'Authorization to Release Information',
-  [ClinicalFormType.AFTERCARE_AGREEMENT]: 'Aftercare Agreement',
+/**
+ * Names for every form type ever stored, including the legacy seven that can no
+ * longer be created but still appear on historical rows for display/PDF download.
+ */
+export const CLINICAL_FORM_NAMES: Record<string, string> = {
+  [ClinicalFormType.BIO_PSYCHOSOCIAL_INTAKE]: 'Bio Psychosocial Intake Form',
+  [ClinicalFormType.COUNSELLING_CONSENT]: 'Counselling Consent Form',
+  [ClinicalFormType.SOAP_NOTES]: 'SOAP Notes',
+  [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'Counselling Session Plan',
+
+  // Legacy types retained for historical rows only.
+  TREATMENT_DISCHARGE_SUMMARY: 'Treatment Discharge Summary',
+  REFERRAL_LETTER: 'Referral Letter',
+  INVOLUNTARY_ADMISSION: 'Involuntary Admission Form',
+  DISCHARGE_CLEARANCE: 'Client Discharge Clearance Form',
+  CLIENT_CONSENT: 'Client Consent Form',
+  AUTHORIZATION_TO_RELEASE_INFORMATION: 'Authorization to Release Information',
+  AFTERCARE_AGREEMENT: 'Aftercare Agreement',
 };
