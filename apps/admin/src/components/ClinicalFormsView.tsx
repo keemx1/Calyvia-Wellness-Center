@@ -47,7 +47,7 @@ const MAX_PLAN_WEEKS = 12;
 const DAY_MS = 24 * 3600 * 1000;
 const SAVE_LABELS: Partial<Record<ClinicalFormType, string>> = {
   SOAP_NOTES: 'Save session & PDF',
-  COUNSELLING_SESSION_PLAN: 'Save plan & PDF',
+  COUNSELLING_SESSION_PLAN: 'Save plan details & PDF',
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -114,6 +114,8 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [planDetailsEditable, setPlanDetailsEditable] = useState(false);
 
   const headers = useMemo(() => ({ Authorization: `Bearer ${token || ''}` }), [token]);
   const definition: ClinicalFormDefinition = clinicalFormDefinition(formType);
@@ -198,6 +200,8 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
     setDraftWeeks([]);
     setPlanFrom('');
     setPlanTo('');
+    // A plan that already exists opens with its details locked until Edit is pressed.
+    setPlanDetailsEditable(type !== 'COUNSELLING_SESSION_PLAN' || !row);
   };
 
   const openModal = (type?: ClinicalFormType) => {
@@ -207,6 +211,7 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
     setAdmissionId('');
     setError(null);
     setSuccess(null);
+    setNotice(null);
     setOpen(true);
   };
 
@@ -295,7 +300,7 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
         .map((key) => [key, String(source[key])]),
     );
 
-  const buildFormData = (): Record<string, any> => {
+  const buildFormData = (extraWeek?: PlanWeek): Record<string, any> => {
     if (formType === 'BIO_PSYCHOSOCIAL_INTAKE') {
       const formData: Record<string, any> = compact(values, Object.keys(values));
       const counsellor = signatureOut(signatures.counsellorSignature, 'Counsellor signature', false);
@@ -345,8 +350,12 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
       };
     }
 
-    // Counselling Session Plan
-    const weeks = [...savedWeeks, ...draftWeeks].map((week, index) => ({
+    // Counselling Session Plan: the saved weeks, plus the one week being saved now.
+    const weekList = [...savedWeeks, ...(extraWeek ? [extraWeek] : [])];
+    if (!weekList.length) {
+      throw new Error('Save the first week with “Save week” before saving the plan details.');
+    }
+    const weeks = weekList.map((week, index) => ({
       weekNo: index + 1,
       dateFrom: week.dateFrom || '',
       dateTo: week.dateTo || '',
@@ -356,8 +365,6 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
       family: week.family,
       others: week.others,
     }));
-    if (!weeks.length) throw new Error('Add at least one week before saving the plan.');
-    if (draftWeeks.some((week) => !week.dateFrom)) throw new Error('Set the dates for every new week.');
     const formData: Record<string, any> = {
       ...compact(values, ['clientName', 'admissionDate', 'counsellorName', 'notes']),
       weeks,
@@ -369,6 +376,24 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
     return formData;
   };
 
+  const send = async (formData: Record<string, any>) => {
+    const response = await fetch(`${apiUrl}/clinical-forms`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patientId,
+        admissionId: admissionId || undefined,
+        formType,
+        formData,
+      }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const message = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
+      throw new Error(message || `Could not save form (${response.status})`);
+    }
+  };
+
   const save = async () => {
     if (!patientId) {
       setError('Patient record is not available.');
@@ -377,27 +402,33 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
     setSaving(true);
     setError(null);
     try {
-      const formData = buildFormData();
-      const response = await fetch(`${apiUrl}/clinical-forms`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          patientId,
-          admissionId: admissionId || undefined,
-          formType,
-          formData,
-        }),
-      });
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        const message = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
-        throw new Error(message || `Could not save form (${response.status})`);
-      }
+      await send(buildFormData());
       setOpen(false);
       setSuccess(`${definition.title} saved and PDF generated.`);
       await load();
     } catch (err: any) {
       setError(err?.message || 'Could not save the form.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Saves only the first unsaved week; it locks on save and the next week becomes saveable. */
+  const saveWeek = async () => {
+    const week = draftWeeks[0];
+    if (!patientId || !week) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (!week.dateFrom) throw new Error('Set the dates for this week before saving it.');
+      const weekNo = savedWeeks.length + 1;
+      await send(buildFormData(week));
+      setDraftWeeks((current) => current.slice(1));
+      setNotice(`Week ${weekNo} saved and locked.`);
+      await load();
+    } catch (err: any) {
+      setError(err?.message || 'Could not save the week.');
     } finally {
       setSaving(false);
     }
@@ -427,6 +458,9 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
 
   const inputClass =
     'mt-1 w-full rounded-xl border border-border bg-card px-3 py-2 text-xs text-foreground outline-none focus:border-primary';
+
+  const planDetailsLocked =
+    formType === 'COUNSELLING_SESSION_PLAN' && Boolean(planRow) && !planDetailsEditable;
 
   const renderField = (field: ClinicalFormField) => {
     const current = values[field.key] || '';
@@ -517,7 +551,8 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
           Weekly sessions (up to {MAX_PLAN_WEEKS})
         </p>
         <p className="text-[11px] text-muted-foreground mt-1">
-          Choose the period, then add its weeks. Tap a session cell to cycle blank → tick → x. Saved weeks are locked.
+          Choose the period, then add its weeks. Tap a session cell to cycle blank → tick → x, then press Save week.
+          Each week locks when it is saved; the next week can be saved after it.
         </p>
       </div>
 
@@ -540,6 +575,15 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
             className={`${inputClass} h-10 w-44 mt-1`}
           />
         </label>
+        {planRow && (
+          <button
+            type="button"
+            onClick={() => setPlanDetailsEditable((current) => !current)}
+            className="inline-flex items-center gap-2 px-4 h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:text-foreground"
+          >
+            {planDetailsEditable ? 'Done editing' : 'Edit details'}
+          </button>
+        )}
         <button
           type="button"
           onClick={addWeeks}
@@ -612,7 +656,22 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
                     </button>
                   </td>
                 ))}
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2 text-right whitespace-nowrap">
+                  {index === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => void saveWeek()}
+                      disabled={saving}
+                      className="mr-2 inline-flex items-center gap-1.5 px-3 h-8 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold disabled:opacity-50"
+                    >
+                      {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                      Save week {savedWeeks.length + 1}
+                    </button>
+                  ) : (
+                    <span className="mr-2 text-[10px] text-muted-foreground">
+                      Save week {savedWeeks.length + index} first
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => removeDraft(index)}
@@ -843,15 +902,25 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
                   {formType === 'COUNSELLING_SESSION_PLAN' && section.title === 'Notes' && renderPlanWeeks()}
                   <div className="space-y-3">
                     <p className="text-[10px] uppercase tracking-wider text-primary font-bold">{section.title}</p>
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                      {section.fields.map((field) => renderField(field))}
-                    </div>
+                    <fieldset
+                      disabled={planDetailsLocked}
+                      className="contents"
+                    >
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {section.fields.map((field) => renderField(field))}
+                      </div>
+                    </fieldset>
                   </div>
                 </React.Fragment>
               ))}
 
               {renderSignatures()}
 
+              {notice && (
+                <p className="text-[11px] text-success bg-success-soft border border-success/20 rounded-lg px-3 py-2">
+                  {notice}
+                </p>
+              )}
               {error && (
                 <p className="text-[11px] text-destructive bg-destructive-soft border border-destructive/20 rounded-lg px-3 py-2">
                   {error}
