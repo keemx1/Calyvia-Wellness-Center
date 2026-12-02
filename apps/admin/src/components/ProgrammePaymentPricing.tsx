@@ -16,6 +16,84 @@ interface ProgrammePaymentPricingProps {
   outpatient?: boolean;
 }
 
+export type PaymentMethod = 'MPESA' | 'CASH' | 'INSURANCE';
+
+const PAYMENT_METHOD_OPTIONS: Array<{ value: PaymentMethod; label: string; hint: string }> = [
+  { value: 'MPESA', label: 'M-Pesa', hint: 'Paid by M-Pesa to the Calyvia payment channel.' },
+  { value: 'CASH', label: 'Cash', hint: 'Paid in cash at reception.' },
+  { value: 'INSURANCE', label: 'Insurance', hint: 'Settled by the client’s insurer.' },
+];
+
+interface ProgrammePaymentMethodPickerProps {
+  method: string;
+  insurerName: string;
+  insurancePolicyNumber: string;
+  onMethodChange: (method: PaymentMethod) => void;
+  onInsurerChange: (value: string) => void;
+  onPolicyChange: (value: string) => void;
+}
+
+/** How the monthly instalments will be paid: M-Pesa, cash or insurance. */
+export const ProgrammePaymentMethodPicker: React.FC<ProgrammePaymentMethodPickerProps> = ({
+  method,
+  insurerName,
+  insurancePolicyNumber,
+  onMethodChange,
+  onInsurerChange,
+  onPolicyChange,
+}) => (
+  <div className="rounded-xl border border-border bg-surface-subtle p-3 space-y-3">
+    <div>
+      <p className="text-[11px] font-semibold text-foreground">
+        Payment method <span className="text-destructive">*</span>
+      </p>
+      <p className="text-[10px] text-muted-foreground">How the client will pay the monthly instalments.</p>
+    </div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      {PAYMENT_METHOD_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          onClick={() => onMethodChange(option.value)}
+          className={`text-left rounded-xl border p-3 transition ${
+            method === option.value
+              ? 'border-primary bg-primary/5'
+              : 'border-border bg-surface hover:border-primary/40'
+          }`}
+        >
+          <span className="block text-xs font-semibold text-foreground">{option.label}</span>
+          <span className="block text-[10px] text-muted-foreground mt-0.5">{option.hint}</span>
+        </button>
+      ))}
+    </div>
+    {method === 'INSURANCE' && (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className={labelClass}>
+            Insurer <span className="text-destructive">*</span>
+          </label>
+          <input
+            className={inputClass}
+            placeholder="e.g. Jubilee Insurance"
+            value={insurerName}
+            onChange={(event) => onInsurerChange(event.target.value)}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>
+            Policy / member number <span className="text-destructive">*</span>
+          </label>
+          <input
+            className={`${inputClass} font-mono`}
+            value={insurancePolicyNumber}
+            onChange={(event) => onPolicyChange(event.target.value)}
+          />
+        </div>
+      </div>
+    )}
+  </div>
+);
+
 const money = (amount: number) => amount.toLocaleString('en-KE');
 
 /**
@@ -37,7 +115,7 @@ export const ProgrammePaymentPricing: React.FC<ProgrammePaymentPricingProps> = (
       <div>
         <p className="text-[11px] font-semibold text-foreground">Monthly pricing</p>
         <p className="text-[10px] text-muted-foreground">
-          Prefilled from the three-month Rehabilitation schedule. Choose the cash price or apply a
+          Prefilled from the three-month Rehabilitation schedule. Keep the standard price or apply a
           percentage discount.
         </p>
       </div>
@@ -53,7 +131,7 @@ export const ProgrammePaymentPricing: React.FC<ProgrammePaymentPricingProps> = (
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            {option === 'CASH' ? 'Cash' : '% Discount'}
+            {option === 'CASH' ? 'Standard price' : '% Discount'}
           </button>
         ))}
       </div>

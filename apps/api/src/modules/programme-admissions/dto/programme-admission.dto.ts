@@ -95,8 +95,27 @@ export class ProgrammeFormDataDto {
   surrenderItems?: Array<Record<string, string>>;
   @ApiPropertyOptional() @IsOptional() @IsString() comments?: string;
 
+  // Payment method — M-Pesa, cash or insurance
+  @ApiPropertyOptional({ enum: ['MPESA', 'CASH', 'INSURANCE'] })
+  @IsOptional()
+  @IsIn(['MPESA', 'CASH', 'INSURANCE'])
+  paymentMethod?: 'MPESA' | 'CASH' | 'INSURANCE';
+  @ApiPropertyOptional({ example: 'Jubilee Insurance' })
+  @IsOptional()
+  @IsString()
+  insurerName?: string;
+  @ApiPropertyOptional({ example: 'JIL-004412' })
+  @IsOptional()
+  @IsString()
+  insurancePolicyNumber?: string;
+
   // Rules acknowledgement
   @ApiPropertyOptional() @IsOptional() @IsString() admissionTime?: string;
+  @ApiPropertyOptional({ description: 'Client ticked acceptance of the Rules and Terms and Conditions' })
+  @IsOptional()
+  @IsBoolean()
+  termsAccepted?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() termsAcceptedAt?: string;
 }
 
 export class ProgrammeAdmissionFormDto {

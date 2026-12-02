@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   type ProgrammePackage,
 } from './ProgrammeCatalogue';
 import { ClinicalFormsView } from './ClinicalFormsView';
+import { prepareIdImage } from './IdDocumentCapture';
 import { ProgrammeAdmissionWizard } from './ProgrammeAdmissionWizard';
 
 interface PatientDashboardViewProps {
@@ -221,12 +222,37 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
       await request(`/patients/${patientId}/photos`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fileName: file.name, mimeType: file.type, dataBase64 }),
+        body: JSON.stringify({
+          fileName: file.name,
+          mimeType: file.type,
+          dataBase64,
+          category: 'PASSPORT_PHOTO',
+        }),
       } as RequestInit);
       setNotice({ type: 'success', text: 'Photo saved to the patient record.' });
       await load();
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Could not upload the photo.' });
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleIdUpload = async (category: 'ID_FRONT' | 'ID_BACK', file: File) => {
+    const side = category === 'ID_FRONT' ? 'front' : 'back';
+    setUploading(true);
+    setNotice(null);
+    try {
+      const dataUrl = await prepareIdImage(file);
+      await request(`/patients/${patientId}/photos`, {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileName: `id-${side}.jpg`, mimeType: 'image/jpeg', dataBase64: dataUrl, category }),
+      } as RequestInit);
+      setNotice({ type: 'success', text: `ID ${side} saved to the patient record.` });
+      await load();
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || `Could not save the ID ${side}.` });
     } finally {
       setUploading(false);
     }
@@ -412,7 +438,10 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
     .map((part: string) => part[0])
     .join('')
     .toUpperCase();
-  const avatar = photos.find((photo) => photo.url)?.url;
+  const passportPhotos = photos.filter((photo) => !photo.category || photo.category === 'PASSPORT_PHOTO');
+  const idFront = photos.find((photo) => photo.category === 'ID_FRONT') || null;
+  const idBack = photos.find((photo) => photo.category === 'ID_BACK') || null;
+  const avatar = passportPhotos.find((photo) => photo.url)?.url;
   const activeAllocation = (Array.isArray(patient?.bedAllocations) ? patient.bedAllocations : []).find(
     (allocation: any) => allocation?.isActive !== false,
   );
@@ -1046,10 +1075,35 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
           )}
 
           {tab === 'photos' && (
-            <div className="bg-card border border-border rounded-2xl shadow-card p-5 sm:p-6 space-y-5">
+            <div className="space-y-5">
+              <div className="bg-card border border-border rounded-2xl shadow-card p-5 sm:p-6 space-y-5">
+                <div>
+                  <h3 className="font-serif text-base font-bold text-foreground">Identification document</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Front and back of the patient&apos;s ID. Both sides are required before the patient can be admitted.
+                    Stored privately; signed links expire after 1 hour.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <IdUploadSlot
+                    label="ID — front"
+                    photo={idFront}
+                    busy={uploading}
+                    onFile={(file) => void handleIdUpload('ID_FRONT', file)}
+                  />
+                  <IdUploadSlot
+                    label="ID — back"
+                    photo={idBack}
+                    busy={uploading}
+                    onFile={(file) => void handleIdUpload('ID_BACK', file)}
+                  />
+                </div>
+              </div>
+
+              <div className="bg-card border border-border rounded-2xl shadow-card p-5 sm:p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-serif text-base font-bold text-foreground">Patient Photos</h3>
+                  <h3 className="font-serif text-base font-bold text-foreground">Passport Photos</h3>
                   <p className="text-[11px] text-muted-foreground mt-0.5">
                     Optional passport photos, stored privately in the patient-documents bucket. Signed links expire after 1 hour.
                   </p>
@@ -1060,14 +1114,14 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                   <input type="file" accept="image/jpeg,image/png" onChange={handleUpload} className="hidden" />
                 </label>
               </div>
-              {photos.length === 0 ? (
+              {passportPhotos.length === 0 ? (
                 <div className="py-12 text-center text-xs text-muted-foreground border border-dashed border-border rounded-xl">
                   <ImageIcon className="w-6 h-6 mx-auto mb-2 text-muted-foreground/40" />
                   No photos uploaded yet.
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  {photos.map((photo) => (
+                  {passportPhotos.map((photo) => (
                     <div key={photo.path} className="rounded-xl border border-border overflow-hidden bg-surface-subtle">
                       {photo.url ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -1087,6 +1141,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                   ))}
                 </div>
               )}
+              </div>
             </div>
           )}
 
@@ -1173,4 +1228,63 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
 
 function MessageCircleIcon() {
   return <Phone className="w-3.5 h-3.5 rotate-90" />;
+}
+
+interface IdUploadSlotProps {
+  label: string;
+  photo: any | null;
+  busy: boolean;
+  onFile: (file: File) => void;
+}
+
+/** One side of the patient's ID as stored on the record, with replace controls. */
+function IdUploadSlot({ label, photo, busy, onFile }: IdUploadSlotProps) {
+  const cameraRef = useRef<HTMLInputElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const pick = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) onFile(file);
+  };
+
+  return (
+    <div className="rounded-xl border border-border overflow-hidden bg-surface-subtle">
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="text-[11px] font-semibold text-foreground">{label}</span>
+        {photo ? (
+          <span className="text-[9px] font-semibold uppercase tracking-wider text-success">On file</span>
+        ) : (
+          <span className="text-[9px] font-semibold uppercase tracking-wider text-destructive">Required</span>
+        )}
+      </div>
+      {photo?.url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photo.url} alt={label} className="w-full h-44 object-contain bg-white" />
+      ) : (
+        <div className="h-44 flex items-center justify-center text-[11px] text-muted-foreground">
+          {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : 'No photo yet'}
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-2 p-3">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => cameraRef.current?.click()}
+          className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-primary/40 text-[11px] font-semibold text-primary hover:bg-primary-soft disabled:opacity-40"
+        >
+          <Camera className="w-3.5 h-3.5" /> Take photo
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+          className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-border text-[11px] font-semibold text-muted-foreground hover:text-foreground disabled:opacity-40"
+        >
+          <Upload className="w-3.5 h-3.5" /> {photo ? 'Replace file' : 'Choose file'}
+        </button>
+      </div>
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
+      <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={pick} />
+    </div>
+  );
 }

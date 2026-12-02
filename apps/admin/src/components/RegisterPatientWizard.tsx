@@ -12,8 +12,14 @@ import {
   X,
 } from 'lucide-react';
 
+import { IdDocumentCapture } from './IdDocumentCapture';
 import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
-import { ProgrammePaymentPricing, type PaymentBasis } from './ProgrammePaymentPricing';
+import {
+  ProgrammePaymentMethodPicker,
+  ProgrammePaymentPricing,
+  type PaymentBasis,
+} from './ProgrammePaymentPricing';
+import { RulesAcceptance } from './RulesAcceptance';
 import {
   FORM_DEFINITIONS,
   FORM_ORDER,
@@ -52,7 +58,12 @@ interface RegisterPatientWizardProps {
   token: string | null;
   apiUrl: string;
   onClose: () => void;
-  onRegistered: (patient: any, savedForms: number) => void;
+  onRegistered: (patient: any, savedForms: number, welcomeNotifications?: any[]) => void;
+}
+
+interface IdImages {
+  front: string | null;
+  back: string | null;
 }
 
 const EMPTY_PATIENT: PatientDraft = {
@@ -69,6 +80,13 @@ const EMPTY_PATIENT: PatientDraft = {
 };
 
 const money = (amount: number) => amount.toLocaleString('en-KE');
+
+/** Local calendar day (YYYY-MM-DD), so a morning admission is not dated yesterday. */
+const localDay = () => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
 
 /** The API stores a date of birth; derive it from the entered age, keeping today's month and day. */
 const birthDateFromAge = (age: number): string => {
@@ -104,6 +122,8 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     Array.from({ length: 15 }, () => ({ item: '', date: '' })),
   );
   const [createdPatient, setCreatedPatient] = useState<any | null>(null);
+  const [idImages, setIdImages] = useState<IdImages>({ front: null, back: null });
+  const [idUploaded, setIdUploaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -285,9 +305,22 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
         return 'Enter a valid patient phone number.';
       }
       if (!patient.county.trim()) return 'Enter the patient county or residence.';
+      if (!idImages.front) return 'Take or choose a photo of the FRONT of the patient’s ID.';
+      if (!idImages.back) return 'Take or choose a photo of the BACK of the patient’s ID.';
       return null;
     }
     if (!step.formType) return null;
+    if (step.formType === 'RULES_AND_REGULATIONS' && values.RULES_AND_REGULATIONS?.termsAccepted !== 'true') {
+      return 'Tick to confirm the client accepts the Rules and Regulations and Terms and Conditions.';
+    }
+    if (step.formType === 'PAYMENT_AGREEMENT') {
+      const payment = values.PAYMENT_AGREEMENT || {};
+      if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, cash or insurance.';
+      if (payment.paymentMethod === 'INSURANCE') {
+        if (!payment.insurerName?.trim()) return 'Enter the insurer for the insurance payment.';
+        if (!payment.insurancePolicyNumber?.trim()) return 'Enter the insurance policy or member number.';
+      }
+    }
     const definition = FORM_DEFINITIONS[step.formType];
     for (const field of definition.fields) {
       if (field.required && !String(values[step.formType]?.[field.key] ?? '').trim()) {
@@ -330,6 +363,7 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
         guardianPhone: patient.guardianPhone.trim() || undefined,
         guardianWhatsApp: patient.guardianWhatsApp.trim() || undefined,
         guardianEmail: patient.guardianEmail.trim() || undefined,
+        deferGuardianWelcome: true,
       }),
     });
     const payload = await response.json().catch(() => ({}));
@@ -340,6 +374,30 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     return payload;
   };
 
+  const uploadIdDocuments = async (patientId: string) => {
+    const sides: Array<{ category: 'ID_FRONT' | 'ID_BACK'; side: string; dataUrl: string | null }> = [
+      { category: 'ID_FRONT', side: 'front', dataUrl: idImages.front },
+      { category: 'ID_BACK', side: 'back', dataUrl: idImages.back },
+    ];
+    for (const item of sides) {
+      if (!item.dataUrl) throw new Error(`The ${item.side} of the patient’s ID is missing.`);
+      const response = await fetch(`${apiUrl}/patients/${patientId}/photos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          fileName: `id-${item.side}.jpg`,
+          mimeType: 'image/jpeg',
+          dataBase64: item.dataUrl,
+          category: item.category,
+        }),
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.message || `Could not save the ${item.side} of the ID (${response.status}).`);
+      }
+    }
+  };
+
   const submit = async () => {
     setSaving(true);
     setError(null);
@@ -348,6 +406,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       if (!patientRecord) {
         patientRecord = await registerPatient();
         setCreatedPatient(patientRecord);
+      }
+      if (!idUploaded) {
+        await uploadIdDocuments(patientRecord.id);
+        setIdUploaded(true);
       }
 
       const formTypes = steps
@@ -369,6 +431,12 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           formData: {
             ...(values[type] || {}),
             ...(type === 'CLIENT_SURRENDER_LIST' ? { surrenderItems } : {}),
+            ...(type === 'RULES_AND_REGULATIONS'
+              ? {
+                  termsAccepted: values[type]?.termsAccepted === 'true',
+                  termsAcceptedAt: localDay(),
+                }
+              : {}),
           },
           signatures: signatures[type] || {},
           completedAt: new Date().toISOString(),
@@ -383,7 +451,8 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
         const payload = await response.json().catch(() => ({}));
         throw new Error(payload.message || `Could not save admission forms (${response.status}).`);
       }
-      onRegistered(patientRecord, formTypes.length);
+      const saved = await response.json().catch(() => ({}));
+      onRegistered(patientRecord, formTypes.length, saved?.welcomeNotifications || []);
     } catch (err: any) {
       const message = err?.message || 'Could not complete the admission.';
       setError(
@@ -475,6 +544,30 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       </div>
 
       <div className="pt-3 border-t border-border space-y-3">
+        <div>
+          <p className="text-foreground font-semibold text-sm">Identification document</p>
+          <p className="text-[11px] text-muted-foreground">
+            Take a clear photo, or choose a file, of the front and back of the patient’s ID. Both sides
+            are required and are saved to the patient’s record and the Photos section.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <IdDocumentCapture
+            label="ID — front"
+            value={idImages.front}
+            onChange={(dataUrl) => setIdImages((current) => ({ ...current, front: dataUrl }))}
+            disabled={saving || idUploaded}
+          />
+          <IdDocumentCapture
+            label="ID — back"
+            value={idImages.back}
+            onChange={(dataUrl) => setIdImages((current) => ({ ...current, back: dataUrl }))}
+            disabled={saving || idUploaded}
+          />
+        </div>
+      </div>
+
+      <div className="pt-3 border-t border-border space-y-3">
         <div className="flex items-center gap-2 text-foreground font-semibold">
           <UserPlus className="w-4 h-4 text-primary" />
           <span>Parent / Guardian</span>
@@ -550,6 +643,16 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
             }}
           />
         )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammePaymentMethodPicker
+            method={values.PAYMENT_AGREEMENT?.paymentMethod || ''}
+            insurerName={values.PAYMENT_AGREEMENT?.insurerName || ''}
+            insurancePolicyNumber={values.PAYMENT_AGREEMENT?.insurancePolicyNumber || ''}
+            onMethodChange={(method) => patchValue('PAYMENT_AGREEMENT', 'paymentMethod', method)}
+            onInsurerChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurerName', value)}
+            onPolicyChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurancePolicyNumber', value)}
+          />
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {definition.fields.map((field) => (
             <div key={field.key} className={field.full ? 'sm:col-span-2' : ''}>
@@ -620,6 +723,14 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
               </tbody>
             </table>
           </div>
+        )}
+        {formType === 'RULES_AND_REGULATIONS' && (
+          <RulesAcceptance
+            checked={values.RULES_AND_REGULATIONS?.termsAccepted === 'true'}
+            onChange={(checked) =>
+              patchValue('RULES_AND_REGULATIONS', 'termsAccepted', checked ? 'true' : '')
+            }
+          />
         )}
         <div className="space-y-3 pt-3 border-t border-border">
           {definition.signers.map((signer) => (
@@ -815,6 +926,12 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
               <span className="text-foreground">
                 {admissionType === 'VOLUNTARY' ? 'Voluntary' : 'Involuntary'}
                 {emergency ? ' · Emergency' : ''}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3 px-3 py-2">
+              <span className="text-muted-foreground">ID document</span>
+              <span className="text-foreground">
+                {idImages.front && idImages.back ? 'Front and back on file' : 'Missing'}
               </span>
             </div>
           </div>

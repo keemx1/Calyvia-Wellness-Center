@@ -49,6 +49,7 @@ export const SMS_VARIABLE_LABELS: Record<string, string> = {
   program: 'Program or service track',
   diagnosis: 'Primary diagnosis',
   survey_link: 'Feedback survey link',
+  terms_link: 'Rules and Terms and Conditions link',
   message: 'Custom message text',
 };
 
@@ -69,6 +70,16 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
     description: 'Sent on SMS and WhatsApp to the parent or guardian entered at registration.',
     body: 'Hello {{caregiver_name}}, {{patient_name}} has been registered at {{facility}}. We will keep you informed about their care and next steps. Questions? Call {{phone}}.',
     variables: ['caregiver_name', 'patient_name', 'facility', 'phone'],
+    enabled: true,
+  },
+  {
+    key: 'GUARDIAN_ADMISSION_WELCOME',
+    label: 'Guardian admission welcome (terms accepted)',
+    category: 'FAMILY',
+    description:
+      'Sent on SMS and WhatsApp to the guardian once a client is admitted and has accepted the Rules and Regulations and Terms and Conditions.',
+    body: 'Hello {{caregiver_name}}, {{patient_name}} has been admitted to {{facility}} ({{program}}). On {{date}} {{patient_name}} accepted the Rules and Regulations and Terms and Conditions. Read them here: {{terms_link}}. Questions? Call {{phone}}.',
+    variables: ['caregiver_name', 'patient_name', 'facility', 'program', 'date', 'terms_link', 'phone'],
     enabled: true,
   },
   {

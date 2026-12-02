@@ -266,7 +266,12 @@ export const FORM_ORDER: FormType[] = [
 ];
 
 import { inputClass, labelClass } from './ProgrammeFormStyles';
-import { ProgrammePaymentPricing, type PaymentBasis } from './ProgrammePaymentPricing';
+import {
+  ProgrammePaymentMethodPicker,
+  ProgrammePaymentPricing,
+  type PaymentBasis,
+} from './ProgrammePaymentPricing';
+import { RulesAcceptance } from './RulesAcceptance';
 
 export { inputClass, labelClass } from './ProgrammeFormStyles';
 export type { PaymentBasis } from './ProgrammePaymentPricing';
@@ -566,6 +571,17 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
   const validateStep = (): string | null => {
     const step = steps[stepIndex];
     if (!step?.formType) return null;
+    if (step.formType === 'RULES_AND_REGULATIONS' && values.RULES_AND_REGULATIONS?.termsAccepted !== 'true') {
+      return 'Tick to confirm the client accepts the Rules and Regulations and Terms and Conditions.';
+    }
+    if (step.formType === 'PAYMENT_AGREEMENT') {
+      const payment = values.PAYMENT_AGREEMENT || {};
+      if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, cash or insurance.';
+      if (payment.paymentMethod === 'INSURANCE') {
+        if (!payment.insurerName?.trim()) return 'Enter the insurer for the insurance payment.';
+        if (!payment.insurancePolicyNumber?.trim()) return 'Enter the insurance policy or member number.';
+      }
+    }
     const definition = FORM_DEFINITIONS[step.formType];
     for (const field of definition.fields) {
       if (field.required && !String(values[step.formType]?.[field.key] ?? '').trim()) {
@@ -618,6 +634,12 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
           formData: {
             ...(values[type] || {}),
             ...(type === 'CLIENT_SURRENDER_LIST' ? { surrenderItems } : {}),
+            ...(type === 'RULES_AND_REGULATIONS'
+              ? {
+                  termsAccepted: values[type]?.termsAccepted === 'true',
+                  termsAcceptedAt: today(),
+                }
+              : {}),
           },
           signatures: signatures[type] || {},
           completedAt: new Date().toISOString(),
@@ -681,6 +703,16 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
               setDiscountPercent(percent);
               applyPaymentPricing('DISCOUNT', percent);
             }}
+          />
+        )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammePaymentMethodPicker
+            method={values.PAYMENT_AGREEMENT?.paymentMethod || ''}
+            insurerName={values.PAYMENT_AGREEMENT?.insurerName || ''}
+            insurancePolicyNumber={values.PAYMENT_AGREEMENT?.insurancePolicyNumber || ''}
+            onMethodChange={(method) => patchValue('PAYMENT_AGREEMENT', 'paymentMethod', method)}
+            onInsurerChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurerName', value)}
+            onPolicyChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurancePolicyNumber', value)}
           />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -753,6 +785,14 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
               </tbody>
             </table>
           </div>
+        )}
+        {formType === 'RULES_AND_REGULATIONS' && (
+          <RulesAcceptance
+            checked={values.RULES_AND_REGULATIONS?.termsAccepted === 'true'}
+            onChange={(checked) =>
+              patchValue('RULES_AND_REGULATIONS', 'termsAccepted', checked ? 'true' : '')
+            }
+          />
         )}
         <div className="space-y-3 pt-3 border-t border-border">
           {definition.signers.map((signer) => (

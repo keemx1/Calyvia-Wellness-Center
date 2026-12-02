@@ -3066,20 +3066,17 @@ export default function AdminDashboardPage() {
           token={token}
           apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
           onClose={() => setActiveModal(null)}
-          onRegistered={(created, savedForms) => {
+          onRegistered={(created, savedForms, welcomeNotifications = []) => {
             setActiveModal(null);
-            const notifications = Array.isArray(created.welcomeNotifications)
-              ? created.welcomeNotifications
-              : [];
-            const welcomeSummary = notifications.length
-              ? notifications
+            const welcomeSummary = welcomeNotifications.length
+              ? welcomeNotifications
                   .map((n: any) => `${n.audience || 'GUARDIAN'} ${n.channel}: ${n.status}`)
                   .join(', ')
-              : 'no recipient numbers available';
+              : 'no guardian number available';
             alert(
               `${created.firstName} ${created.lastName} registered with CAL-ID ${
                 created.registrationNumber || created.calyviaId || created.id
-              }. ${savedForms} signed admission form(s) saved. Welcome messages - ${welcomeSummary}.`,
+              }. ${savedForms} signed admission form(s) saved. Terms accepted and admission welcome sent to guardian - ${welcomeSummary}.`,
             );
             fetchPatients();
             fetchDashboardMetrics();

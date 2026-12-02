@@ -5,6 +5,8 @@ import {
   IsEnum,
   IsDateString,
   IsEmail,
+  IsBoolean,
+  IsIn,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -97,6 +99,14 @@ export class CreatePatientDto {
   guardianEmail?: string;
 
   @ApiPropertyOptional({
+    description:
+      'Registration wizard: skip the registration welcome so the guardian receives one message that confirms the admission and the accepted terms.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  deferGuardianWelcome?: boolean;
+
+  @ApiPropertyOptional({
     type: AdmissionIntakeFormDto,
     description:
       'Completed admission and client intake form. Saved as a PDF after the patient is registered.',
@@ -123,6 +133,11 @@ export class UploadPatientPhotoDto {
   @IsString()
   @IsNotEmpty()
   dataBase64!: string;
+
+  @ApiPropertyOptional({ enum: ['PASSPORT_PHOTO', 'ID_FRONT', 'ID_BACK'] })
+  @IsOptional()
+  @IsIn(['PASSPORT_PHOTO', 'ID_FRONT', 'ID_BACK'])
+  category?: 'PASSPORT_PHOTO' | 'ID_FRONT' | 'ID_BACK';
 }
 
 export class UpdatePatientDto {

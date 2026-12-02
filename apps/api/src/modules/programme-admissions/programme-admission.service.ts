@@ -1,7 +1,11 @@
 import { randomUUID } from 'crypto';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { CommunicationChannel, KenyaUtils } from '@calyvia/shared';
 
+import { termsAndConditionsUrl } from '../../common/terms-and-conditions';
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
+import { missingIdCategories } from '../patients/patient-photo-category';
 import {
   CreateProgrammeAdmissionDto,
   ProgrammeAdmissionFormDto,
@@ -13,13 +17,133 @@ import { PROGRAMME_FORM_NAMES, ProgrammeFormType } from './programme-form-type';
 
 const DOCUMENTS_BUCKET = 'patient-documents';
 const SIGNED_URL_SECONDS = 3600;
+const FACILITY_NAME = 'Calyvia Wellness Center';
+const FACILITY_PHONE = '+254700534306';
 
 @Injectable()
 export class ProgrammeAdmissionService {
+  private readonly logger = new Logger(ProgrammeAdmissionService.name);
+
   constructor(
     private prisma: PrismaService,
     private pdf: ProgrammeAdmissionPdfService,
+    @Optional() private communication?: CommunicationService,
   ) {}
+
+  private normalizePhone(value?: string | null): string {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    try {
+      return KenyaUtils.normalizePhoneNumber(raw);
+    } catch {
+      return '';
+    }
+  }
+
+  /** Guardian contacts saved at registration; they receive the admission welcome. */
+  private async guardianRecipients(patientId: string) {
+    const contacts = (await this.prisma.emergencyContact?.findMany?.({ where: { patientId } })) ?? [];
+    const seen = new Set<string>();
+    const calls: Array<{ name: string; channel: CommunicationChannel; recipient: string }> = [];
+    for (const contact of contacts) {
+      if (String(contact.relationship || '').toUpperCase() !== 'GUARDIAN') continue;
+      const name = String(contact.fullName || '').trim() || 'Guardian';
+      const sms = this.normalizePhone(contact.phone);
+      const whatsapp = this.normalizePhone(contact.alternativePhone);
+      if (sms && !seen.has(`SMS:${sms}`)) {
+        seen.add(`SMS:${sms}`);
+        calls.push({ name, channel: CommunicationChannel.SMS, recipient: sms });
+      }
+      if (whatsapp && !seen.has(`WHATSAPP:${whatsapp}`)) {
+        seen.add(`WHATSAPP:${whatsapp}`);
+        calls.push({ name, channel: CommunicationChannel.WHATSAPP, recipient: whatsapp });
+      }
+    }
+    return calls;
+  }
+
+  /**
+   * Tells the guardian the client was admitted and accepted the Rules and Terms,
+   * with the link to read them. Failures are reported back, never thrown: the
+   * admission itself has already been saved.
+   */
+  private async sendAdmissionWelcome(
+    patient: any,
+    dto: CreateProgrammeAdmissionDto,
+    acceptedAt?: string,
+  ) {
+    if (!this.communication?.sendMessage) return [];
+    const recipients = await this.guardianRecipients(dto.patientId);
+    if (!recipients.length) return [];
+
+    const terms = termsAndConditionsUrl();
+    if (!terms.configured) {
+      this.logger.warn(
+        'ADMIN_PUBLIC_URL / TERMS_AND_CONDITIONS_URL is not set; admission welcome links to the facility website.',
+      );
+    }
+    const accepted = new Date(acceptedAt || Date.now());
+    const date = Number.isNaN(accepted.getTime())
+      ? new Date().toLocaleDateString('en-GB')
+      : accepted.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+    const results: any[] = [];
+    for (const call of recipients) {
+      const variables = {
+        caregiver_name: call.name,
+        patient_name: patient.firstName || 'your client',
+        facility: FACILITY_NAME,
+        program: dto.programmeName,
+        date,
+        terms_link: terms.url,
+        phone: FACILITY_PHONE,
+      };
+      try {
+        const sent = await this.communication.sendMessage({
+          recipient: call.recipient,
+          channel: call.channel,
+          recipientType: 'FAMILY',
+          templateKey: 'GUARDIAN_ADMISSION_WELCOME',
+          variables,
+        });
+        results.push({
+          audience: 'GUARDIAN',
+          channel: call.channel,
+          recipient: call.recipient,
+          status: sent?.status || 'SENT',
+          provider: sent?.provider || null,
+        });
+      } catch (err: any) {
+        const message = err?.message || 'Gateway error';
+        this.logger.warn(`Admission welcome ${call.channel} failed for ${call.recipient}: ${message}`);
+        results.push({
+          audience: 'GUARDIAN',
+          channel: call.channel,
+          recipient: call.recipient,
+          status: 'FAILED',
+          error: message,
+        });
+      }
+    }
+    return results;
+  }
+
+  /** The front and back of the patient's ID must be on file before any admission document is made. */
+  private async assertIdDocuments(client: any, patientId: string): Promise<void> {
+    const { data, error } = await client.storage
+      .from(DOCUMENTS_BUCKET)
+      .list(patientId, { limit: 100 });
+    if (error) {
+      throw new BadRequestException(`Could not check the patient ID documents: ${error.message}`);
+    }
+    const missing = missingIdCategories((data || []).map((object: any) => object.name));
+    if (missing.length) {
+      const sides = missing.map((category) => (category === 'ID_FRONT' ? 'front' : 'back'));
+      throw new BadRequestException(
+        `Upload a photo of the ${sides.join(' and ')} of the patient's ID before admission.`,
+      );
+    }
+  }
 
   private repository() {
     const repository = (this.prisma as any)?.programmeAdmissionForm;
@@ -167,6 +291,14 @@ export class ProgrammeAdmissionService {
       ? await this.prisma.admission.findUnique({ where: { id: dto.admissionId } })
       : null;
 
+    const rules = dto.forms.find((form) => form.formType === ProgrammeFormType.RULES_AND_REGULATIONS);
+    if (rules && rules.formData?.termsAccepted !== true) {
+      throw new BadRequestException(
+        'The client must tick acceptance of the Rules and Regulations and Terms and Conditions before admission.',
+      );
+    }
+    await this.assertIdDocuments(client, dto.patientId);
+
     const batchId = dto.batchId || randomUUID();
     const uploadedPaths: string[] = [];
     const results: any[] = [];
@@ -230,7 +362,10 @@ export class ProgrammeAdmissionService {
           url: await this.signedUrl(client, storagePath),
         });
       }
-      return results;
+      const welcomeNotifications = rules
+        ? await this.sendAdmissionWelcome(patient, dto, rules.formData?.termsAcceptedAt)
+        : [];
+      return { forms: results, welcomeNotifications };
     } catch (error) {
       if (uploadedPaths.length) {
         await client.storage.from(DOCUMENTS_BUCKET).remove(uploadedPaths);

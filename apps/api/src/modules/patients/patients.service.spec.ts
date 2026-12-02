@@ -212,7 +212,7 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
       dataBase64: Buffer.from('%PDF-placeholder').toString('base64'),
     });
 
-    expect(uploaded.path).toMatch(/^patient-1\/\d+-passport\.jpg$/);
+    expect(uploaded.path).toMatch(/^patient-1\/PASSPORT_PHOTO__\d+-passport\.jpg$/);
     expect(uploaded.url).toBe('https://storage.example/signed');
 
     const photos = await service.listPatientPhotos('patient-1');

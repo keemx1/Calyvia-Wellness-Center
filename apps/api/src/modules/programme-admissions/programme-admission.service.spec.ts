@@ -6,20 +6,24 @@ describe('ProgrammeAdmissionService', () => {
   const createSignedUrl = jest.fn();
   const remove = jest.fn();
   const download = jest.fn();
+  const list = jest.fn();
   const formCreate = jest.fn();
   const formFindMany = jest.fn();
   const formFindUnique = jest.fn();
   const patientFindUnique = jest.fn();
   const admissionFindUnique = jest.fn();
+  const contactFindMany = jest.fn();
+  const sendMessage = jest.fn();
 
   const prisma: any = {
     client: {
       storage: {
-        from: jest.fn(() => ({ upload, createSignedUrl, remove, download })),
+        from: jest.fn(() => ({ upload, createSignedUrl, remove, download, list })),
       },
     },
     patient: { findUnique: patientFindUnique },
     admission: { findUnique: admissionFindUnique },
+    emergencyContact: { findMany: contactFindMany },
     programmeAdmissionForm: {
       create: formCreate,
       findMany: formFindMany,
@@ -33,6 +37,8 @@ describe('ProgrammeAdmissionService', () => {
       fileName: 'Calyvia-Rehab-Test.pdf',
     })),
   };
+
+  const communication: any = { sendMessage };
 
   const dto: any = {
     patientId: 'patient-1',
@@ -62,6 +68,11 @@ describe('ProgrammeAdmissionService', () => {
     ],
   };
 
+  const rulesForm = {
+    formType: ProgrammeFormType.RULES_AND_REGULATIONS,
+    formData: { clientName: 'Amina Otieno', termsAccepted: true, termsAcceptedAt: '2026-11-30' },
+  };
+
   beforeEach(() => {
     jest.clearAllMocks();
     patientFindUnique.mockResolvedValue({
@@ -74,9 +85,15 @@ describe('ProgrammeAdmissionService', () => {
       id: 'admission-1',
       admissionNumber: 'ADM-2026-0042',
     });
+    list.mockResolvedValue({
+      data: [{ name: 'ID_FRONT__1-front.jpg' }, { name: 'ID_BACK__1-back.jpg' }],
+      error: null,
+    });
     upload.mockResolvedValue({ error: null });
     createSignedUrl.mockResolvedValue({ data: { signedUrl: 'https://signed.example/form.pdf' } });
     remove.mockResolvedValue([]);
+    contactFindMany.mockResolvedValue([]);
+    sendMessage.mockResolvedValue({ status: 'SENT', provider: 'ping' });
     formCreate.mockImplementation(async ({ data }: any) => ({
       id: `form-${data.formType}`,
       ...data,
@@ -88,7 +105,7 @@ describe('ProgrammeAdmissionService', () => {
     const service = new ProgrammeAdmissionService(prisma, pdf);
     const result = await service.create(dto, { userId: 'user-1' });
 
-    expect(result).toHaveLength(2);
+    expect(result.forms).toHaveLength(2);
     expect(pdf.generate).toHaveBeenCalledTimes(2);
     expect(pdf.generate).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -114,7 +131,70 @@ describe('ProgrammeAdmissionService', () => {
         createdBy: 'user-1',
       }),
     });
-    expect(result[0].url).toBe('https://signed.example/form.pdf');
+    expect(result.forms[0].url).toBe('https://signed.example/form.pdf');
+  });
+
+  it('refuses an admission until the front and back of the ID are on file', async () => {
+    list.mockResolvedValueOnce({ data: [{ name: 'ID_FRONT__1-front.jpg' }], error: null });
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+
+    await expect(service.create(dto)).rejects.toThrow(/back of the patient's ID/);
+    expect(pdf.generate).not.toHaveBeenCalled();
+  });
+
+  it('refuses a rules acknowledgement that was not accepted', async () => {
+    const service = new ProgrammeAdmissionService(prisma, pdf);
+    const unaccepted = {
+      ...dto,
+      forms: [{ formType: ProgrammeFormType.RULES_AND_REGULATIONS, formData: { clientName: 'Amina' } }],
+    };
+
+    await expect(service.create(unaccepted)).rejects.toThrow(/Terms and Conditions/);
+    expect(pdf.generate).not.toHaveBeenCalled();
+  });
+
+  it('welcomes the guardian once the terms are accepted, with the link', async () => {
+    contactFindMany.mockResolvedValue([
+      {
+        relationship: 'GUARDIAN',
+        fullName: 'Mary Wanjiku',
+        phone: '0722000111',
+        alternativePhone: '0733000222',
+      },
+      { relationship: 'SPOUSE', fullName: 'Other', phone: '0711000000' },
+    ]);
+    const service = new ProgrammeAdmissionService(prisma, pdf, communication);
+    const result = await service.create({ ...dto, forms: [...dto.forms, rulesForm] });
+
+    expect(result.forms).toHaveLength(3);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        templateKey: 'GUARDIAN_ADMISSION_WELCOME',
+        variables: expect.objectContaining({
+          caregiver_name: 'Mary Wanjiku',
+          program: 'Rehabilitation',
+          date: expect.stringMatching(/2026/),
+          terms_link: expect.any(String),
+        }),
+      }),
+    );
+    expect(result.welcomeNotifications).toEqual([
+      expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
+      expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
+    ]);
+  });
+
+  it('keeps the admission when a welcome message fails', async () => {
+    contactFindMany.mockResolvedValue([{ relationship: 'GUARDIAN', fullName: 'Mary', phone: '0722000111' }]);
+    sendMessage.mockRejectedValueOnce(new Error('gateway down'));
+    const service = new ProgrammeAdmissionService(prisma, pdf, communication);
+    const result = await service.create({ ...dto, forms: [...dto.forms, rulesForm] });
+
+    expect(result.forms).toHaveLength(3);
+    expect(result.welcomeNotifications).toEqual([
+      expect.objectContaining({ status: 'FAILED', error: 'gateway down' }),
+    ]);
   });
 
   it('removes uploaded PDFs when a database write fails', async () => {

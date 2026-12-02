@@ -8,6 +8,11 @@ import { PrismaService } from '../../database/prisma.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { CommunicationService } from '../communication/communication.service';
 import {
+  categoryFromStoredName,
+  displayNameFromStoredName,
+  storedNameFor,
+} from './patient-photo-category';
+import {
   CreatePatientDto,
   UpdatePatientDto,
   UploadPatientPhotoDto,
@@ -93,7 +98,9 @@ export class PatientsService {
         // GUARDIAN relationship — no schema migration is required, and the
         // patient dashboard already receives this row via findOne().
         const guardian = await this.saveGuardian(patient.id, dto);
-        const guardianMessages = await this.sendGuardianWelcome(patient, dto);
+        const guardianMessages = dto.deferGuardianWelcome
+          ? []
+          : await this.sendGuardianWelcome(patient, dto);
         const adminMessages = await this.sendAdministratorNotification(patient, dto);
 
         return {
@@ -388,7 +395,8 @@ export class PatientsService {
             .createSignedUrl(path, 3600);
           return {
             path,
-            name: object.name,
+            name: displayNameFromStoredName(object.name),
+            category: categoryFromStoredName(object.name),
             size: (object as any).metadata?.size ?? null,
             createdAt: object.created_at ?? null,
             url: signed?.signedUrl ?? null,
@@ -423,7 +431,8 @@ export class PatientsService {
     const safeName = String(dto.fileName || `photo.${extension}`)
       .replace(/[^A-Za-z0-9._-]/g, '_')
       .slice(-80);
-    const path = `${id}/${Date.now()}-${safeName}`;
+    const category = dto.category || 'PASSPORT_PHOTO';
+    const path = `${id}/${storedNameFor(category, Date.now(), safeName)}`;
     const { error } = await client.storage.from(PHOTO_BUCKET).upload(path, bytes, {
       contentType: dto.mimeType,
       upsert: false,
@@ -433,7 +442,13 @@ export class PatientsService {
     const { data: signed } = await client.storage
       .from(PHOTO_BUCKET)
       .createSignedUrl(path, 3600);
-    return { path, name: safeName, size: bytes.length, url: signed?.signedUrl ?? null };
+    return {
+      path,
+      name: safeName,
+      category,
+      size: bytes.length,
+      url: signed?.signedUrl ?? null,
+    };
   }
 
   private sanitizePatient(patient: any) {

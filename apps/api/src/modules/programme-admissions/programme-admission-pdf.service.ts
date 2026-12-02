@@ -419,6 +419,74 @@ export class ProgrammeAdmissionPdfService {
     return doc;
   }
 
+  private drawBox(page: PDFPage, x: number, y: number, size: number, ticked: boolean): void {
+    page.drawRectangle({ x, y, width: size, height: size, borderColor: INK, borderWidth: 0.6 });
+    if (!ticked) return;
+    page.drawLine({
+      start: { x: x + size * 0.2, y: y + size * 0.5 },
+      end: { x: x + size * 0.42, y: y + size * 0.2 },
+      thickness: 1,
+      color: INK,
+    });
+    page.drawLine({
+      start: { x: x + size * 0.42, y: y + size * 0.2 },
+      end: { x: x + size * 0.86, y: y + size * 0.82 },
+      thickness: 1,
+      color: INK,
+    });
+  }
+
+  /** Payment method row sits in the blank band between the wording and the guardian block. */
+  private drawPaymentMethod(page: PDFPage, font: PDFFont, bold: PDFFont, fields: ProgrammeFormDataDto): void {
+    const method = this.value(fields, 'paymentMethod');
+    page.drawText('Payment method:', { x: 36, y: 413, size: 9, font: bold, color: INK });
+    const options: Array<[string, string, number]> = [
+      ['MPESA', 'M-Pesa', 128],
+      ['CASH', 'Cash', 200],
+      ['INSURANCE', 'Insurance', 262],
+    ];
+    for (const [code, label, x] of options) {
+      this.drawBox(page, x, 411.5, 8, method === code);
+      page.drawText(label, { x: x + 12, y: 413, size: 9, font, color: INK });
+    }
+    if (method === 'INSURANCE') {
+      page.drawText('Insurer:', { x: 36, y: 397, size: 8, font: bold, color: INK });
+      page.drawText(this.fit(this.value(fields, 'insurerName'), font, 8, 190), {
+        x: 80,
+        y: 397,
+        size: 8,
+        font,
+        color: INK,
+      });
+      page.drawText('Policy / member no:', { x: 290, y: 397, size: 8, font: bold, color: INK });
+      page.drawText(this.fit(this.value(fields, 'insurancePolicyNumber'), font, 8, 170), {
+        x: 382,
+        y: 397,
+        size: 8,
+        font,
+        color: INK,
+      });
+    }
+  }
+
+  /** Ticked acceptance beside the client signature on the rules acknowledgement page. */
+  private drawTermsAcceptance(page: PDFPage, font: PDFFont, fields: ProgrammeFormDataDto): void {
+    if (fields.termsAccepted !== true) return;
+    const iso = this.value(fields, 'termsAcceptedAt');
+    const accepted = /^\d{4}-\d{2}-\d{2}$/.test(iso)
+      ? new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+      : iso || new Date().toLocaleDateString('en-GB');
+    this.drawBox(page, 300, 182, 9, true);
+    const lines = [
+      'I accept the Calyvia Rules and Regulations',
+      'and Terms and Conditions (ticked at admission).',
+      `Accepted on ${accepted}.`,
+    ];
+    lines.forEach((line, index) => {
+      page.drawText(line, { x: 315, y: 188 - index * 10, size: 7.5, font, color: INK });
+    });
+  }
+
   async generate(data: {
     formType: ProgrammeFormType;
     fields: ProgrammeFormDataDto;
@@ -446,6 +514,14 @@ export class ProgrammeAdmissionPdfService {
 
     if (formType === ProgrammeFormType.CLIENT_SURRENDER_LIST) {
       this.drawSurrenderItems(doc.getPage(0), font, fields);
+    }
+
+    if (formType === ProgrammeFormType.PAYMENT_AGREEMENT) {
+      this.drawPaymentMethod(doc.getPage(0), font, bold, fields);
+    }
+
+    if (formType === ProgrammeFormType.RULES_AND_REGULATIONS && doc.getPageCount() > 4) {
+      this.drawTermsAcceptance(doc.getPage(4), font, fields);
     }
 
     for (const [role, placement] of Object.entries(layout.signatures)) {
