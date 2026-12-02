@@ -10,12 +10,15 @@ import {
   rgb,
 } from 'pdf-lib';
 
+import { PaymentSchedule, formatKES } from '@calyvia/shared';
+
 import { ProgrammeFormDataDto } from './dto/programme-admission.dto';
 import { ProgrammeSignatureCapture } from './dto/programme-admission.dto';
 import { PROGRAMME_FORM_NAMES, ProgrammeFormType } from './programme-form-type';
 
 const INK = rgb(0.11, 0.16, 0.17);
 const WHITE = rgb(1, 1, 1);
+const MUTED = rgb(0.45, 0.47, 0.47);
 
 interface Placement {
   page?: number;
@@ -487,10 +490,117 @@ export class ProgrammeAdmissionPdfService {
     });
   }
 
+  /**
+   * Appends a schedule of charges to the Payment Agreement: every service in the
+   * package, grouped by period, so the instalments can be traced to the tariff.
+   */
+  private async drawScheduleOfCharges(
+    doc: PDFDocument,
+    font: PDFFont,
+    bold: PDFFont,
+    fields: ProgrammeFormDataDto,
+    schedule: PaymentSchedule,
+  ): Promise<void> {
+    const header = await doc.embedPage(doc.getPage(0), { left: 0, bottom: 708, right: 595.3, top: 841.7 });
+    const page = doc.addPage([595.3, 841.7]);
+    page.drawPage(header, { x: 0, y: 708, width: 595.3, height: 133.7 });
+
+    const right = (text: string, size: number, f: PDFFont, edge: number) =>
+      edge - f.widthOfTextAtSize(text, size);
+    const amount = (value: number) => formatKES(value);
+    const method = this.value(fields, 'paymentMethod');
+    const methodLabel =
+      method === 'MPESA'
+        ? 'M-Pesa'
+        : method === 'CASH'
+          ? 'Cash'
+          : method === 'INSURANCE'
+            ? `Insurance (${this.value(fields, 'insurerName')})`
+            : 'Not recorded';
+    const pricing = schedule.discountPercent
+      ? `${schedule.discountPercent}% discount applied to every period`
+      : 'Standard price';
+
+    let y = 688;
+    page.drawText('SCHEDULE OF CHARGES', { x: 36, y, size: 11, font: bold, color: INK });
+    y -= 13;
+    page.drawText('Attached to the Payment Agreement. These amounts are the basis of the instalments and of the admission invoice.', {
+      x: 36,
+      y,
+      size: 7.5,
+      font,
+      color: MUTED,
+    });
+    y -= 18;
+    const info: Array<[string, string]> = [
+      ['Patient', this.value(fields, 'patientName') || this.value(fields, 'clientName')],
+      ['Package', this.clean(schedule.packageName)],
+      ['Payment', `${methodLabel} | ${pricing}`],
+    ];
+    for (const [label, value] of info) {
+      page.drawText(`${label}:`, { x: 36, y, size: 8.5, font: bold, color: INK });
+      page.drawText(this.fit(value, font, 8.5, 470), { x: 110, y, size: 8.5, font, color: INK });
+      y -= 13;
+    }
+
+    y -= 8;
+    page.drawRectangle({ x: 36, y: y - 4, width: 524, height: 16, color: rgb(0.9, 0.94, 0.92) });
+    page.drawText('Service', { x: 42, y, size: 8, font: bold, color: INK });
+    page.drawText('Qty', { x: 402, y, size: 8, font: bold, color: INK });
+    page.drawText('Unit (KES)', { x: right('Unit (KES)', 8, bold, 512), y, size: 8, font: bold, color: INK });
+    page.drawText('Amount (KES)', { x: right('Amount (KES)', 8, bold, 554), y, size: 8, font: bold, color: INK });
+    y -= 20;
+
+    for (const period of schedule.periods) {
+      page.drawText(this.fit(period.label, bold, 8.5, 524), { x: 36, y, size: 8.5, font: bold, color: INK });
+      y -= 13;
+      for (const item of period.lines) {
+        const unit = item.unitPriceKES;
+        page.drawText(this.fit(this.clean(item.description), font, 8, 350), { x: 44, y, size: 8, font, color: INK });
+        page.drawText(String(item.quantity), { x: 404, y, size: 8, font, color: INK });
+        page.drawText(amount(unit), { x: right(amount(unit), 8, font, 512), y, size: 8, font, color: INK });
+        const lineTotal = item.quantity * unit;
+        page.drawText(amount(lineTotal), { x: right(amount(lineTotal), 8, font, 554), y, size: 8, font, color: INK });
+        y -= 12;
+      }
+      page.drawLine({ start: { x: 36, y: y + 8 }, end: { x: 560, y: y + 8 }, thickness: 0.5, color: MUTED });
+      const label = schedule.discountPercent ? `${period.label.split(' - ')[0]} total after discount` : 'Period total';
+      page.drawText(this.fit(label, bold, 8, 350), { x: 44, y, size: 8, font: bold, color: INK });
+      page.drawText(amount(period.payableKES), {
+        x: right(amount(period.payableKES), 8, bold, 554),
+        y,
+        size: 8,
+        font: bold,
+        color: INK,
+      });
+      y -= 18;
+    }
+
+    const summary: Array<[string, string, boolean]> = [
+      ['Base total', amount(schedule.baseTotalKES), false],
+      ...(schedule.discountKES > 0
+        ? [[`Discount (${schedule.discountPercent}%)`, `-${amount(schedule.discountKES)}`, false] as [string, string, boolean]]
+        : []),
+      ['Total payable', amount(schedule.payableTotalKES), true],
+    ];
+    for (const [label, value, strong] of summary) {
+      const f = strong ? bold : font;
+      page.drawText(label, { x: 380, y, size: 9, font: f, color: INK });
+      page.drawText(value, { x: right(value, 9, f, 554), y, size: 9, font: f, color: INK });
+      y -= 15;
+    }
+
+    page.drawText(
+      'Charges are billed only as published. Medication, laboratory tests, external specialists and hospital care are billed separately only when required and provided.',
+      { x: 36, y: 60, size: 7, font, color: MUTED },
+    );
+  }
+
   async generate(data: {
     formType: ProgrammeFormType;
     fields: ProgrammeFormDataDto;
     signatures?: Record<string, ProgrammeSignatureCapture>;
+    schedule?: PaymentSchedule;
   }): Promise<{ bytes: Uint8Array; fileName: string }> {
     const { formType, fields, signatures } = data;
     const layout = LAYOUTS[formType];
@@ -518,6 +628,9 @@ export class ProgrammeAdmissionPdfService {
 
     if (formType === ProgrammeFormType.PAYMENT_AGREEMENT) {
       this.drawPaymentMethod(doc.getPage(0), font, bold, fields);
+      if (data.schedule) {
+        await this.drawScheduleOfCharges(doc, font, bold, fields, data.schedule);
+      }
     }
 
     if (formType === ProgrammeFormType.RULES_AND_REGULATIONS && doc.getPageCount() > 4) {

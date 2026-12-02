@@ -14,14 +14,21 @@ import {
   X,
 } from 'lucide-react';
 
-import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
+import {
+  buildPaymentSchedule,
+  channelForPaymentMethod,
+  paymentAgreementAmounts,
+  tariffPackagesFor,
+} from '@calyvia/shared';
+
+import { programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
 
 export type ProgrammeId =
   | 'rehabilitation'
   | 'teen-wellness'
-  | 'detox'
+  | 'detoxification'
   | 'counselling-psychotherapy'
-  | 'aftercare';
+  | 'recovery-aftercare';
 export type FormType =
   | 'VOLUNTARY_ADMISSION'
   | 'INVOLUNTARY_ADMISSION'
@@ -98,26 +105,26 @@ export const PROGRAMMES: Array<{
   {
     id: 'teen-wellness',
     name: 'Teen Wellness',
-    description: 'Forms for this programme will be added after the owner sends the updated intake form.',
-    enabled: false,
+    description: 'Outpatient teen packages priced from the published schedule.',
+    enabled: true,
   },
   {
-    id: 'detox',
+    id: 'detoxification',
     name: 'Detox',
-    description: 'Forms for this programme will be added after the owner sends the updated intake form.',
-    enabled: false,
+    description: 'Outpatient or inpatient detox packages priced from the published schedule.',
+    enabled: true,
   },
   {
     id: 'counselling-psychotherapy',
     name: 'Counselling & Psychotherapy',
-    description: 'Forms for this programme are being prepared.',
+    description: 'Charge sheet pending, so no admission can be priced yet.',
     enabled: false,
   },
   {
-    id: 'aftercare',
+    id: 'recovery-aftercare',
     name: 'Aftercare',
-    description: 'Forms for this programme are being prepared.',
-    enabled: false,
+    description: 'Outpatient aftercare phases priced from the published schedule.',
+    enabled: true,
   },
 ];
 
@@ -269,6 +276,7 @@ import { inputClass, labelClass } from './ProgrammeFormStyles';
 import {
   ProgrammePaymentMethodPicker,
   ProgrammePaymentPricing,
+  ProgrammeScheduleBreakdown,
   type PaymentBasis,
 } from './ProgrammePaymentPricing';
 import { RulesAcceptance } from './RulesAcceptance';
@@ -430,46 +438,43 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
     void load();
   }, [load]);
 
-  const monthlyAmounts = useMemo(() => {
-    const service = programmeServices.find((item) => item.id === 'rehabilitation');
-    const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
-    return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
-  }, [mode]);
-
-  const discountValue = useMemo(() => {
-    const percent = Math.min(100, Math.max(0, Number(discountPercent) || 0));
-    return paymentBasis === 'DISCOUNT' ? percent : 0;
-  }, [discountPercent, paymentBasis]);
-
-  const payableAmounts = useMemo(
-    () => monthlyAmounts.map((amount) => Math.round(amount * (1 - discountValue / 100))),
-    [discountValue, monthlyAmounts],
+  // The charges follow the programme, mode and payment method chosen earlier.
+  const serviceModes = programmeServices.find((item) => item.id === programme)?.modes ?? [];
+  const paymentMethodValue = values.PAYMENT_AGREEMENT?.paymentMethod || '';
+  const packageOptions = useMemo(
+    () => tariffPackagesFor(programme, mode, channelForPaymentMethod(paymentMethodValue)),
+    [programme, mode, paymentMethodValue],
   );
+  const selectedPackageId = values.PAYMENT_AGREEMENT?.tariffPackageId || '';
+  const selectedPackage = useMemo(
+    () => packageOptions.find((item) => item.id === selectedPackageId) ?? packageOptions[0] ?? null,
+    [packageOptions, selectedPackageId],
+  );
+  const schedule = useMemo(
+    () => (selectedPackage ? buildPaymentSchedule(selectedPackage, paymentBasis, discountPercent) : null),
+    [selectedPackage, paymentBasis, discountPercent],
+  );
+  const baseTotal = schedule?.baseTotalKES ?? 0;
+  const payableTotal = schedule?.payableTotalKES ?? 0;
 
-  const baseTotal = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
-  const payableTotal = payableAmounts.reduce((sum, amount) => sum + amount, 0);
-
-  const applyPaymentPricing = (basis: PaymentBasis, percentInput: string) => {
-    const percent = Math.min(100, Math.max(0, Number(percentInput) || 0));
-    const amounts =
-      basis === 'DISCOUNT'
-        ? monthlyAmounts.map((amount) => Math.round(amount * (1 - percent / 100)))
-        : monthlyAmounts;
-    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+  useEffect(() => {
     setValues((current) => ({
       ...current,
       PAYMENT_AGREEMENT: {
         ...(current.PAYMENT_AGREEMENT || {}),
-        totalAmount: total ? total.toLocaleString('en-KE') : '',
-        firstInstalment: amounts[0] ? amounts[0].toLocaleString('en-KE') : '',
-        secondInstalment: amounts[1] ? amounts[1].toLocaleString('en-KE') : '',
-        thirdInstalment: amounts[2] ? amounts[2].toLocaleString('en-KE') : '',
-        pricingBasis: basis,
-        discountPercent: basis === 'DISCOUNT' ? String(percent) : '',
-        discountAmount: basis === 'DISCOUNT' ? (baseTotal - total).toLocaleString('en-KE') : '',
+        tariffPackageId: selectedPackage?.id || '',
+        ...(schedule
+          ? paymentAgreementAmounts(schedule)
+          : { totalAmount: '', firstInstalment: '', secondInstalment: '', thirdInstalment: '', discountAmount: '' }),
       },
     }));
-  };
+    // schedule is derived from these inputs; `open` re-applies the charges when the wizard opens.
+  }, [selectedPackage?.id, paymentBasis, discountPercent, programme, mode, paymentMethodValue, open]);
+
+  useEffect(() => {
+    if (serviceModes.length && !serviceModes.includes(mode)) setMode(serviceModes[0]);
+    // keyed on the programme so switching programme moves the mode to one it offers.
+  }, [programme]);
 
   const steps = useMemo<Step[]>(() => {
     const result: Step[] = [
@@ -515,15 +520,8 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
       ...initialValues.PAYMENT_AGREEMENT,
       patientName,
       sponsorName: patient?.guardianName || '',
-      totalAmount: monthlyAmounts.reduce((sum, amount) => sum + amount, 0).toLocaleString('en-KE'),
-      firstInstalment: monthlyAmounts[0]?.toLocaleString('en-KE') || '',
-      secondInstalment: monthlyAmounts[1]?.toLocaleString('en-KE') || '',
-      thirdInstalment: monthlyAmounts[2]?.toLocaleString('en-KE') || '',
       secondDate: inMonths(1),
       thirdDate: inMonths(2),
-      pricingBasis: 'CASH',
-      discountPercent: '',
-      discountAmount: '',
     };
     const initialSignatures: Record<string, Record<string, SignatureValue>> = {};
     Object.values(FORM_DEFINITIONS).forEach((definition) => {
@@ -577,6 +575,9 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
     if (step.formType === 'PAYMENT_AGREEMENT') {
       const payment = values.PAYMENT_AGREEMENT || {};
       if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, cash or insurance.';
+      if (!schedule) {
+        return 'No published tariff exists for this programme, mode and payment method, so the agreement cannot be issued.';
+      }
       if (payment.paymentMethod === 'INSURANCE') {
         if (!payment.insurerName?.trim()) return 'Enter the insurer for the insurance payment.';
         if (!payment.insurancePolicyNumber?.trim()) return 'Enter the insurance policy or member number.';
@@ -689,23 +690,6 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
           <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
         </div>
         {formType === 'PAYMENT_AGREEMENT' && (
-          <ProgrammePaymentPricing
-            basis={paymentBasis}
-            discountPercent={discountPercent}
-            baseTotal={baseTotal}
-            payableTotal={payableTotal}
-            outpatient={mode === 'OUTPATIENT'}
-            onBasisChange={(basis) => {
-              setPaymentBasis(basis);
-              applyPaymentPricing(basis, discountPercent);
-            }}
-            onDiscountChange={(percent) => {
-              setDiscountPercent(percent);
-              applyPaymentPricing('DISCOUNT', percent);
-            }}
-          />
-        )}
-        {formType === 'PAYMENT_AGREEMENT' && (
           <ProgrammePaymentMethodPicker
             method={values.PAYMENT_AGREEMENT?.paymentMethod || ''}
             insurerName={values.PAYMENT_AGREEMENT?.insurerName || ''}
@@ -713,6 +697,25 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
             onMethodChange={(method) => patchValue('PAYMENT_AGREEMENT', 'paymentMethod', method)}
             onInsurerChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurerName', value)}
             onPolicyChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurancePolicyNumber', value)}
+          />
+        )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammeScheduleBreakdown
+            packages={packageOptions}
+            selectedId={selectedPackage?.id || ''}
+            schedule={schedule}
+            onSelect={(packageId) => patchValue('PAYMENT_AGREEMENT', 'tariffPackageId', packageId)}
+          />
+        )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammePaymentPricing
+            basis={paymentBasis}
+            discountPercent={discountPercent}
+            baseTotal={baseTotal}
+            payableTotal={payableTotal}
+            unpriced={!schedule}
+            onBasisChange={(basis) => setPaymentBasis(basis)}
+            onDiscountChange={(percent) => setDiscountPercent(percent)}
           />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -846,7 +849,8 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
               key={item}
               type="button"
               onClick={() => setMode(item)}
-              className={`text-left rounded-2xl border p-4 transition ${
+              disabled={!serviceModes.includes(item)}
+              className={`text-left rounded-2xl border p-4 transition disabled:opacity-40 disabled:cursor-not-allowed ${
                 mode === item ? 'border-primary bg-primary/5 shadow-xs' : 'border-border hover:border-primary/40'
               }`}
             >

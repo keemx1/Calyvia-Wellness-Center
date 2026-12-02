@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -13,10 +13,18 @@ import {
 } from 'lucide-react';
 
 import { IdDocumentCapture } from './IdDocumentCapture';
-import { packageItems, programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
+import {
+  buildPaymentSchedule,
+  channelForPaymentMethod,
+  paymentAgreementAmounts,
+  tariffPackagesFor,
+} from '@calyvia/shared';
+
+import { programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
 import {
   ProgrammePaymentMethodPicker,
   ProgrammePaymentPricing,
+  ProgrammeScheduleBreakdown,
   type PaymentBasis,
 } from './ProgrammePaymentPricing';
 import { RulesAcceptance } from './RulesAcceptance';
@@ -132,24 +140,43 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     [patient.firstName, patient.lastName],
   );
 
-  const monthlyAmounts = useMemo(() => {
-    const service = programmeServices.find((item) => item.id === 'rehabilitation');
-    const pkg = service?.packages.find((item) => item.id === 'rehab-cash-three-months');
-    return pkg ? packageItems(pkg, mode).map((item) => item.unitPriceKES) : [];
-  }, [mode]);
+  // The charges follow the programme, mode and payment method chosen earlier.
+  const serviceModes = programmeServices.find((item) => item.id === programme)?.modes ?? [];
+  useEffect(() => {
+    if (serviceModes.length && !serviceModes.includes(mode)) setMode(serviceModes[0]);
+    // serviceModes is derived from programme; keyed on it to avoid resetting on every render.
+  }, [programme]);
 
-  const discountValue = useMemo(() => {
-    const percent = Math.min(100, Math.max(0, Number(discountPercent) || 0));
-    return paymentBasis === 'DISCOUNT' ? percent : 0;
-  }, [discountPercent, paymentBasis]);
-
-  const payableAmounts = useMemo(
-    () => monthlyAmounts.map((amount) => Math.round(amount * (1 - discountValue / 100))),
-    [discountValue, monthlyAmounts],
+  const paymentMethod = values.PAYMENT_AGREEMENT?.paymentMethod || '';
+  const packageOptions = useMemo(
+    () => tariffPackagesFor(programme, mode, channelForPaymentMethod(paymentMethod)),
+    [programme, mode, paymentMethod],
   );
+  const selectedPackageId = values.PAYMENT_AGREEMENT?.tariffPackageId || '';
+  const selectedPackage = useMemo(
+    () => packageOptions.find((item) => item.id === selectedPackageId) ?? packageOptions[0] ?? null,
+    [packageOptions, selectedPackageId],
+  );
+  const schedule = useMemo(
+    () => (selectedPackage ? buildPaymentSchedule(selectedPackage, paymentBasis, discountPercent) : null),
+    [selectedPackage, paymentBasis, discountPercent],
+  );
+  const baseTotal = schedule?.baseTotalKES ?? 0;
+  const payableTotal = schedule?.payableTotalKES ?? 0;
 
-  const baseTotal = monthlyAmounts.reduce((sum, amount) => sum + amount, 0);
-  const payableTotal = payableAmounts.reduce((sum, amount) => sum + amount, 0);
+  useEffect(() => {
+    setValues((current) => ({
+      ...current,
+      PAYMENT_AGREEMENT: {
+        ...(current.PAYMENT_AGREEMENT || {}),
+        tariffPackageId: selectedPackage?.id || '',
+        ...(schedule
+          ? paymentAgreementAmounts(schedule)
+          : { totalAmount: '', firstInstalment: '', secondInstalment: '', thirdInstalment: '', discountAmount: '' }),
+      },
+    }));
+    // schedule is derived from these inputs; depending on them avoids re-running on every render.
+  }, [selectedPackage?.id, paymentBasis, discountPercent, programme, mode, paymentMethod]);
 
   const steps = useMemo<Step[]>(() => {
     const result: Step[] = [
@@ -198,28 +225,6 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     }));
   };
 
-  const applyPaymentPricing = (basis: PaymentBasis, percentInput: string) => {
-    const percent = Math.min(100, Math.max(0, Number(percentInput) || 0));
-    const amounts =
-      basis === 'DISCOUNT'
-        ? monthlyAmounts.map((amount) => Math.round(amount * (1 - percent / 100)))
-        : monthlyAmounts;
-    const total = amounts.reduce((sum, amount) => sum + amount, 0);
-    setValues((current) => ({
-      ...current,
-      PAYMENT_AGREEMENT: {
-        ...(current.PAYMENT_AGREEMENT || {}),
-        totalAmount: total ? money(total) : '',
-        firstInstalment: amounts[0] ? money(amounts[0]) : '',
-        secondInstalment: amounts[1] ? money(amounts[1]) : '',
-        thirdInstalment: amounts[2] ? money(amounts[2]) : '',
-        pricingBasis: basis,
-        discountPercent: basis === 'DISCOUNT' ? String(percent) : '',
-        discountAmount: basis === 'DISCOUNT' ? money(baseTotal - total) : '',
-      },
-    }));
-  };
-
   const defaultValues = (formType: FormType): Record<string, string> => {
     const common: Record<string, string> = {
       clientName: patientName,
@@ -241,21 +246,13 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       return { ...common, serviceUserName: patientName };
     }
     if (formType === 'PAYMENT_AGREEMENT') {
-      const total = payableTotal;
       return {
         ...common,
         patientName,
         sponsorName: patient.guardianName,
         sponsorFullName: patient.guardianName,
-        totalAmount: total ? money(total) : '',
-        firstInstalment: payableAmounts[0] ? money(payableAmounts[0]) : '',
-        secondInstalment: payableAmounts[1] ? money(payableAmounts[1]) : '',
         secondDate: inMonths(1),
-        thirdInstalment: payableAmounts[2] ? money(payableAmounts[2]) : '',
         thirdDate: inMonths(2),
-        pricingBasis: paymentBasis,
-        discountPercent: paymentBasis === 'DISCOUNT' ? String(discountValue) : '',
-        discountAmount: paymentBasis === 'DISCOUNT' ? money(baseTotal - payableTotal) : '',
       };
     }
     if (formType === 'CLIENT_SURRENDER_LIST') {
@@ -316,6 +313,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     if (step.formType === 'PAYMENT_AGREEMENT') {
       const payment = values.PAYMENT_AGREEMENT || {};
       if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, cash or insurance.';
+      if (!schedule) {
+        return 'No published tariff exists for this programme, mode and payment method, so the agreement cannot be issued.';
+      }
       if (payment.paymentMethod === 'INSURANCE') {
         if (!payment.insurerName?.trim()) return 'Enter the insurer for the insurance payment.';
         if (!payment.insurancePolicyNumber?.trim()) return 'Enter the insurance policy or member number.';
@@ -627,23 +627,6 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
           <p className="text-[11px] text-muted-foreground mt-0.5">{definition.description}</p>
         </div>
         {formType === 'PAYMENT_AGREEMENT' && (
-          <ProgrammePaymentPricing
-            basis={paymentBasis}
-            discountPercent={discountPercent}
-            baseTotal={baseTotal}
-            payableTotal={payableTotal}
-            outpatient={mode === 'OUTPATIENT'}
-            onBasisChange={(basis) => {
-              setPaymentBasis(basis);
-              applyPaymentPricing(basis, discountPercent);
-            }}
-            onDiscountChange={(percent) => {
-              setDiscountPercent(percent);
-              applyPaymentPricing('DISCOUNT', percent);
-            }}
-          />
-        )}
-        {formType === 'PAYMENT_AGREEMENT' && (
           <ProgrammePaymentMethodPicker
             method={values.PAYMENT_AGREEMENT?.paymentMethod || ''}
             insurerName={values.PAYMENT_AGREEMENT?.insurerName || ''}
@@ -651,6 +634,25 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
             onMethodChange={(method) => patchValue('PAYMENT_AGREEMENT', 'paymentMethod', method)}
             onInsurerChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurerName', value)}
             onPolicyChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurancePolicyNumber', value)}
+          />
+        )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammeScheduleBreakdown
+            packages={packageOptions}
+            selectedId={selectedPackage?.id || ''}
+            schedule={schedule}
+            onSelect={(packageId) => patchValue('PAYMENT_AGREEMENT', 'tariffPackageId', packageId)}
+          />
+        )}
+        {formType === 'PAYMENT_AGREEMENT' && (
+          <ProgrammePaymentPricing
+            basis={paymentBasis}
+            discountPercent={discountPercent}
+            baseTotal={baseTotal}
+            payableTotal={payableTotal}
+            unpriced={!schedule}
+            onBasisChange={(basis) => setPaymentBasis(basis)}
+            onDiscountChange={(percent) => setDiscountPercent(percent)}
           />
         )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -806,20 +808,9 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
               <button
                 key={item}
                 type="button"
-                onClick={() => {
-                  setMode(item);
-                  setValues((current) => ({
-                    ...current,
-                    PAYMENT_AGREEMENT: {
-                      ...(current.PAYMENT_AGREEMENT || {}),
-                      totalAmount: '',
-                      firstInstalment: '',
-                      secondInstalment: '',
-                      thirdInstalment: '',
-                    },
-                  }));
-                }}
-                className={`text-left rounded-2xl border p-4 transition ${
+                onClick={() => setMode(item)}
+                disabled={!serviceModes.includes(item)}
+                className={`text-left rounded-2xl border p-4 transition disabled:opacity-40 disabled:cursor-not-allowed ${
                   mode === item
                     ? 'border-primary bg-primary/5 shadow-xs'
                     : 'border-border hover:border-primary/40'

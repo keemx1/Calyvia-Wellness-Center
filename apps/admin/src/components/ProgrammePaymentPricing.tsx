@@ -2,6 +2,8 @@
 
 import React from 'react';
 
+import { formatKES, type PaymentSchedule, type ProgrammePackage } from '@calyvia/shared';
+
 import { inputClass, labelClass } from './ProgrammeFormStyles';
 
 export type PaymentBasis = 'CASH' | 'DISCOUNT';
@@ -13,7 +15,7 @@ interface ProgrammePaymentPricingProps {
   payableTotal: number;
   onBasisChange: (basis: PaymentBasis) => void;
   onDiscountChange: (percent: string) => void;
-  outpatient?: boolean;
+  unpriced?: boolean;
 }
 
 export type PaymentMethod = 'MPESA' | 'CASH' | 'INSURANCE';
@@ -108,15 +110,15 @@ export const ProgrammePaymentPricing: React.FC<ProgrammePaymentPricingProps> = (
   payableTotal,
   onBasisChange,
   onDiscountChange,
-  outpatient = false,
+  unpriced = false,
 }) => (
   <div className="rounded-xl border border-border bg-surface-subtle p-3 space-y-3">
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
       <div>
         <p className="text-[11px] font-semibold text-foreground">Monthly pricing</p>
         <p className="text-[10px] text-muted-foreground">
-          Prefilled from the three-month Rehabilitation schedule. Keep the standard price or apply a
-          percentage discount.
+          Prefilled from the published schedule for the selected package. Keep the standard price or
+          apply a percentage discount.
         </p>
       </div>
       <div className="inline-flex p-1 rounded-xl border border-border bg-surface shrink-0">
@@ -177,10 +179,110 @@ export const ProgrammePaymentPricing: React.FC<ProgrammePaymentPricingProps> = (
       </div>
     )}
 
-    {outpatient && (
-      <p className="text-[10px] text-muted-foreground">
-        Outpatient pricing is not loaded yet, so edit the instalment amounts manually.
+    {unpriced && (
+      <p className="text-[10px] text-warning">
+        No published tariff exists for this programme, mode and payment method yet, so the agreement
+        cannot be issued.
       </p>
     )}
   </div>
 );
+
+interface ProgrammeScheduleBreakdownProps {
+  packages: ProgrammePackage[];
+  selectedId: string;
+  schedule: PaymentSchedule | null;
+  onSelect: (packageId: string) => void;
+}
+
+/**
+ * The published package being charged and every service in it, period by
+ * period. The invoice and the payment agreement use exactly these lines.
+ */
+export const ProgrammeScheduleBreakdown: React.FC<ProgrammeScheduleBreakdownProps> = ({
+  packages,
+  selectedId,
+  schedule,
+  onSelect,
+}) => {
+  if (!packages.length) return null;
+  return (
+    <div className="rounded-xl border border-border bg-surface-subtle p-3 space-y-3">
+      <div>
+        <label className={labelClass}>
+          Charged package <span className="text-destructive">*</span>
+        </label>
+        <select
+          className={inputClass}
+          value={selectedId}
+          onChange={(event) => onSelect(event.target.value)}
+        >
+          {packages.map((pkg) => (
+            <option key={pkg.id} value={pkg.id}>
+              {pkg.name} - {pkg.detail}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {schedule && (
+        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+          <table className="w-full text-left text-[11px]">
+            <tbody className="divide-y divide-border">
+              {schedule.periods.map((period) => (
+                <React.Fragment key={period.label}>
+                  <tr className="bg-surface-elevated">
+                    <td className="px-3 py-2 font-semibold text-foreground" colSpan={3}>
+                      {period.label}
+                    </td>
+                    <td className="px-3 py-2 text-right font-mono font-semibold text-foreground">
+                      {formatKES(period.baseKES)}
+                    </td>
+                  </tr>
+                  {period.lines.map((item, index) => (
+                    <tr key={`${period.label}-${index}`}>
+                      <td className="px-3 py-1.5 pl-6 text-muted-foreground">{item.description}</td>
+                      <td className="px-3 py-1.5 text-right text-muted-foreground w-12">{item.quantity}</td>
+                      <td className="px-3 py-1.5 text-right font-mono text-muted-foreground w-24">
+                        {formatKES(item.unitPriceKES)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right font-mono text-foreground w-24">
+                        {formatKES(item.quantity * item.unitPriceKES)}
+                      </td>
+                    </tr>
+                  ))}
+                </React.Fragment>
+              ))}
+              <tr className="bg-surface-elevated">
+                <td className="px-3 py-2 font-semibold text-foreground" colSpan={3}>
+                  Total ({schedule.periods.length} period{schedule.periods.length === 1 ? '' : 's'})
+                </td>
+                <td className="px-3 py-2 text-right font-mono font-bold text-foreground">
+                  {formatKES(schedule.baseTotalKES)}
+                </td>
+              </tr>
+              {schedule.discountKES > 0 && (
+                <tr>
+                  <td className="px-3 py-2 text-muted-foreground" colSpan={3}>
+                    Discount ({schedule.discountPercent}%)
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono text-muted-foreground">
+                    -{formatKES(schedule.discountKES)}
+                  </td>
+                </tr>
+              )}
+              <tr>
+                <td className="px-3 py-2 font-semibold text-primary" colSpan={3}>
+                  Payable
+                </td>
+                <td className="px-3 py-2 text-right font-mono font-bold text-primary">
+                  {formatKES(schedule.payableTotalKES)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};

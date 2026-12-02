@@ -26,9 +26,9 @@ export const REHABILITATION_PROGRAMME_ID = 'rehabilitation';
 export const PROGRAMME_IDS = [
   REHABILITATION_PROGRAMME_ID,
   'teen-wellness',
-  'detox',
+  'detoxification',
   'counselling-psychotherapy',
-  'aftercare',
+  'recovery-aftercare',
 ] as const;
 
 export type ProgrammeId = (typeof PROGRAMME_IDS)[number];

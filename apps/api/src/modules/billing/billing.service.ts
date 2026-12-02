@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
-import { InvoiceStatus, PaymentMethod } from '@calyvia/shared';
+import { InvoiceStatus, PaymentMethod, packageItems, tariffPackageById } from '@calyvia/shared';
 import { CommunicationService } from '../communication/communication.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { MpesaService } from './mpesa.service';
@@ -34,16 +34,16 @@ export interface RecordPaymentDto {
   receivedBy: string;
 }
 
-const PROGRAM_RATES: Record<string, { label: string; amount: number; inpatient: boolean }> = {
-  DETOX_ONLY: { label: 'Medical detox program', amount: 45000, inpatient: true },
-  REHAB_30_DAYS: { label: '30-day residential rehabilitation', amount: 120000, inpatient: true },
-  REHAB_60_DAYS: { label: '60-day residential rehabilitation', amount: 210000, inpatient: true },
-  REHAB_90_DAYS: { label: '90-day residential rehabilitation', amount: 285000, inpatient: true },
-  OUTPATIENT: { label: 'Outpatient treatment program', amount: 25000, inpatient: false },
-  AFTERCARE_ONLY: { label: 'Aftercare program', amount: 18000, inpatient: false },
+/**
+ * Admission programme types billed by the automatic run, mapped to the published
+ * tariff package they are charged at. Types without a published package are
+ * skipped and reported, rather than billed at an invented rate.
+ */
+const AUTO_TARIFF_PACKAGE: Record<string, string> = {
+  DETOX_ONLY: 'detox-inpatient',
+  REHAB_90_DAYS: 'rehab-cash-three-months',
+  AFTERCARE_ONLY: 'aftercare-phase-1',
 };
-
-const BED_RATE_KES = 15000;
 
 @Injectable()
 export class BillingService {
@@ -202,21 +202,16 @@ export class BillingService {
       const program = String(
         this.invoiceValue(admission, 'programType', 'program_type') ?? 'DETOX_ONLY',
       );
-      const rate = PROGRAM_RATES[program] ?? PROGRAM_RATES.DETOX_ONLY;
-      const items: CreateInvoiceDto['items'] = [
-        {
-          description: `${rate.label} (${admissionNumber})`,
-          quantity: 1,
-          unitPriceKES: rate.amount,
-        },
-      ];
-      if (rate.inpatient) {
-        items.push({
-          description: 'Accommodation / bed charge (daily)',
-          quantity: 1,
-          unitPriceKES: BED_RATE_KES,
-        });
+      const pkg = tariffPackageById(AUTO_TARIFF_PACKAGE[program]);
+      if (!pkg) {
+        skipped.push(`${admissionNumber} (no published tariff for ${program})`);
+        continue;
       }
+      const items: CreateInvoiceDto['items'] = packageItems(pkg).map((item) => ({
+        description: item.description,
+        quantity: item.quantity,
+        unitPriceKES: item.unitPriceKES,
+      }));
 
       const invoice = await this.createInvoice({
         patientId,
@@ -226,7 +221,7 @@ export class BillingService {
         billToName: this.patientName(patient) || undefined,
         billToPhone: this.invoiceValue(guardian, 'phone') || patient?.phone || undefined,
         whatsappNumber: whatsappNumber ? String(whatsappNumber) : undefined,
-        notes: `Admission ${admissionNumber}`,
+        notes: `Admission ${admissionNumber} | Package: ${pkg.name}`,
       });
       created.push(invoice);
     }

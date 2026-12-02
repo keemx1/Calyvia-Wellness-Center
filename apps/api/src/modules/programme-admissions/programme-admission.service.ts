@@ -1,9 +1,18 @@
 import { randomUUID } from 'crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
-import { CommunicationChannel, KenyaUtils } from '@calyvia/shared';
+import {
+  CommunicationChannel,
+  KenyaUtils,
+  PaymentSchedule,
+  buildPaymentSchedule,
+  channelForPaymentMethod,
+  paymentAgreementAmounts,
+  tariffPackagesFor,
+} from '@calyvia/shared';
 
 import { termsAndConditionsUrl } from '../../common/terms-and-conditions';
 import { PrismaService } from '../../database/prisma.service';
+import { BillingService } from '../billing/billing.service';
 import { CommunicationService } from '../communication/communication.service';
 import { missingIdCategories } from '../patients/patient-photo-category';
 import {
@@ -28,7 +37,67 @@ export class ProgrammeAdmissionService {
     private prisma: PrismaService,
     private pdf: ProgrammeAdmissionPdfService,
     @Optional() private communication?: CommunicationService,
+    @Optional() private billing?: BillingService,
   ) {}
+
+  /**
+   * The payment agreement is charged at the published package the staff member
+   * chose, on the fee schedule for the client's payment method. The browser's
+   * amounts are never trusted: every figure is recomputed from the tariff.
+   */
+  private resolveSchedule(dto: CreateProgrammeAdmissionDto, form: ProgrammeAdmissionFormDto): PaymentSchedule {
+    const data = form.formData || ({} as ProgrammeFormDataDto);
+    if (!data.tariffPackageId) {
+      throw new BadRequestException('Choose the programme package to charge on the Payment Agreement.');
+    }
+    const channel = channelForPaymentMethod(data.paymentMethod);
+    const pkg = tariffPackagesFor(dto.programmeId, dto.mode, channel).find(
+      (item) => item.id === data.tariffPackageId,
+    );
+    if (!pkg) {
+      throw new BadRequestException(
+        `The selected package is not priced for ${dto.programmeName} (${dto.mode === 'INPATIENT' ? 'in patient' : 'out patient'}) on this payment method.`,
+      );
+    }
+    return buildPaymentSchedule(pkg, data.pricingBasis === 'DISCOUNT' ? 'DISCOUNT' : 'CASH', data.discountPercent);
+  }
+
+  /** One invoice per admission batch, with a line for every service in the schedule. */
+  private async raiseAdmissionInvoice(
+    dto: CreateProgrammeAdmissionDto,
+    patient: any,
+    admission: any | null,
+    schedule: PaymentSchedule,
+    batchId: string,
+  ) {
+    if (!this.billing) {
+      throw new BadRequestException('Billing is unavailable, so the admission invoice could not be raised.');
+    }
+    const marker = `Batch: ${batchId}`;
+    const existing = this.prisma.invoice?.findMany
+      ? await this.prisma.invoice.findMany({ where: { patientId: dto.patientId } })
+      : [];
+    const already = (existing ?? []).find((invoice: any) => String(invoice.notes ?? '').includes(marker));
+    if (already) return already;
+
+    const items = schedule.periods.flatMap((period) =>
+      period.lines.map((item) => ({
+        description: `${period.label}: ${item.description}`,
+        quantity: item.quantity,
+        unitPriceKES: item.unitPriceKES,
+      })),
+    );
+    const name = this.patientName(patient);
+    return this.billing.createInvoice({
+      patientId: dto.patientId,
+      admissionId: dto.admissionId || admission?.id || undefined,
+      items,
+      discount: schedule.discountKES,
+      billToName: name || undefined,
+      billToPhone: patient?.phone || undefined,
+      notes: `Programme: ${dto.programmeName} | Package: ${schedule.packageName} | ${marker}`,
+    });
+  }
 
   private normalizePhone(value?: string | null): string {
     const raw = String(value || '').trim();
@@ -299,17 +368,29 @@ export class ProgrammeAdmissionService {
     }
     await this.assertIdDocuments(client, dto.patientId);
 
+    const payment = dto.forms.find((form) => form.formType === ProgrammeFormType.PAYMENT_AGREEMENT);
+    const schedule = payment ? this.resolveSchedule(dto, payment) : null;
+
     const batchId = dto.batchId || randomUUID();
     const uploadedPaths: string[] = [];
     const results: any[] = [];
 
     try {
       for (const form of dto.forms) {
-        const fields = this.prefill(dto, form, patient, admission);
+        const isPayment = form.formType === ProgrammeFormType.PAYMENT_AGREEMENT;
+        const base = this.prefill(dto, form, patient, admission);
+        const fields = isPayment && schedule
+          ? ({
+              ...base,
+              ...paymentAgreementAmounts(schedule),
+              tariffPackageId: schedule.packageId,
+            } as ProgrammeFormDataDto)
+          : base;
         const { bytes } = await this.pdf.generate({
           formType: form.formType,
           fields,
           signatures: form.signatures,
+          schedule: isPayment ? schedule ?? undefined : undefined,
         });
 
         const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -362,10 +443,23 @@ export class ProgrammeAdmissionService {
           url: await this.signedUrl(client, storagePath),
         });
       }
+      const invoice = schedule
+        ? await this.raiseAdmissionInvoice(dto, patient, admission, schedule, batchId)
+        : null;
       const welcomeNotifications = rules
         ? await this.sendAdmissionWelcome(patient, dto, rules.formData?.termsAcceptedAt)
         : [];
-      return { forms: results, welcomeNotifications };
+      return {
+        forms: results,
+        welcomeNotifications,
+        invoice: invoice
+          ? {
+              id: invoice.id,
+              invoiceNumber: invoice.invoiceNumber ?? invoice.invoice_number ?? null,
+              totalAmountKES: schedule?.payableTotalKES ?? null,
+            }
+          : null,
+      };
     } catch (error) {
       if (uploadedPaths.length) {
         await client.storage.from(DOCUMENTS_BUCKET).remove(uploadedPaths);

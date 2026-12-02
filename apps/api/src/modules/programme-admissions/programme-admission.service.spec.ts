@@ -24,6 +24,7 @@ describe('ProgrammeAdmissionService', () => {
     patient: { findUnique: patientFindUnique },
     admission: { findUnique: admissionFindUnique },
     emergencyContact: { findMany: contactFindMany },
+    invoice: { findMany: jest.fn(async () => []) },
     programmeAdmissionForm: {
       create: formCreate,
       findMany: formFindMany,
@@ -39,6 +40,10 @@ describe('ProgrammeAdmissionService', () => {
   };
 
   const communication: any = { sendMessage };
+
+  const billing: any = {
+    createInvoice: jest.fn(async () => ({ id: 'inv-1', invoiceNumber: 'INV-2026-0001' })),
+  };
 
   const dto: any = {
     patientId: 'patient-1',
@@ -195,6 +200,65 @@ describe('ProgrammeAdmissionService', () => {
     expect(result.welcomeNotifications).toEqual([
       expect.objectContaining({ status: 'FAILED', error: 'gateway down' }),
     ]);
+  });
+
+  it('refuses a payment agreement without a priced package for the payment method', async () => {
+    const service = new ProgrammeAdmissionService(prisma, pdf, communication, billing);
+    const unpriced = {
+      ...dto,
+      programmeId: 'rehabilitation',
+      mode: 'OUTPATIENT',
+      forms: [
+        {
+          formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+          formData: { paymentMethod: 'MPESA', tariffPackageId: 'rehab-cash-three-months' },
+        },
+      ],
+    };
+
+    await expect(service.create(unpriced)).rejects.toThrow(/not priced/);
+    expect(billing.createInvoice).not.toHaveBeenCalled();
+  });
+
+  it('charges the payment agreement at the published package and raises the matching invoice', async () => {
+    const service = new ProgrammeAdmissionService(prisma, pdf, communication, billing);
+    const payment = {
+      formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+      formData: {
+        paymentMethod: 'MPESA',
+        tariffPackageId: 'rehab-cash-three-months',
+        pricingBasis: 'CASH',
+        totalAmount: '1',
+        firstInstalment: '1',
+      },
+    };
+
+    const result = await service.create({
+      ...dto,
+      programmeId: 'rehabilitation',
+      mode: 'INPATIENT',
+      forms: [payment],
+    });
+
+    expect(pdf.generate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+        fields: expect.objectContaining({ totalAmount: '260,000', firstInstalment: '100,000', thirdInstalment: '80,000' }),
+        schedule: expect.objectContaining({ payableTotalKES: 260000 }),
+      }),
+    );
+    expect(billing.createInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        patientId: 'patient-1',
+        discount: 0,
+        items: expect.arrayContaining([
+          expect.objectContaining({ description: expect.stringContaining('Month 1'), unitPriceKES: 40000 }),
+        ]),
+      }),
+    );
+    const invoiceItems = billing.createInvoice.mock.calls[0][0].items;
+    expect(invoiceItems.reduce((sum: number, item: any) => sum + item.quantity * item.unitPriceKES, 0)).toBe(260000);
+    expect(result.invoice).toMatchObject({ invoiceNumber: 'INV-2026-0001', totalAmountKES: 260000 });
   });
 
   it('removes uploaded PDFs when a database write fails', async () => {

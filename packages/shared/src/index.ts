@@ -445,3 +445,5 @@ export function getDefaultModuleForRole(role: UserRole | string | undefined): st
   return 'dashboard';
 }
 
+
+export * from './programme-tariffs';

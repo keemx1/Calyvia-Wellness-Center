@@ -360,7 +360,7 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
   };
 
   const handleCreateProgrammeInvoice = async (serviceName: string, pkg: ProgrammePackage) => {
-    const items = packageItems(pkg, programmeMode);
+    const items = packageItems(pkg);
     if (!items.length) {
       setNotice({
         type: 'error',
@@ -942,9 +942,9 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
               )}
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                {selectedProgrammeService.packages.map((pkg) => {
-                  const items = packageItems(pkg, programmeMode);
-                  const total = packageTotal(pkg, programmeMode);
+                {selectedProgrammeService.packages.filter((pkg) => pkg.mode === programmeMode).map((pkg) => {
+                  const items = packageItems(pkg);
+                  const total = packageTotal(pkg);
                   const available = selectedProgrammeService.modes.includes(programmeMode) && items.length > 0;
                   const busy = programmeBusyId === pkg.id;
 

@@ -95,6 +95,12 @@ export class ProgrammeFormDataDto {
   surrenderItems?: Array<Record<string, string>>;
   @ApiPropertyOptional() @IsOptional() @IsString() comments?: string;
 
+  // Published tariff package the instalments and invoice are charged at
+  @ApiPropertyOptional({ example: 'rehab-cash-three-months' })
+  @IsOptional()
+  @IsString()
+  tariffPackageId?: string;
+
   // Payment method — M-Pesa, cash or insurance
   @ApiPropertyOptional({ enum: ['MPESA', 'CASH', 'INSURANCE'] })
   @IsOptional()

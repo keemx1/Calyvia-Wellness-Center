@@ -177,6 +177,30 @@ describe('BillingService (Invoicing Center)', () => {
     expect(mockPrisma.invoice.create).toHaveBeenCalledTimes(1);
   });
 
+  it('bills automatic invoices at the published tariff and skips programmes without one', async () => {
+    mockPrisma.admission.findMany.mockResolvedValue([
+      { id: 'adm-1', admissionNumber: 'ADM-2026-0001', patientId: 'patient-1', programType: 'DETOX_ONLY' },
+      { id: 'adm-2', admissionNumber: 'ADM-2026-0002', patientId: 'patient-2', programType: 'REHAB_30_DAYS' },
+    ]);
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+
+    const result = await service.generateAutomaticInvoices();
+
+    expect(result.generated).toBe(1);
+    expect(result.skippedAdmissions).toEqual([
+      'ADM-2026-0002 (no published tariff for REHAB_30_DAYS)',
+    ]);
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ totalAmountKES: 35000, subtotal: 35000 }),
+    });
+    expect(mockPrisma.invoiceItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        description: expect.stringContaining('Inpatient detoxification package'),
+        lineTotal: 35000,
+      }),
+    });
+  });
+
   it('sends a real PDF attachment to the patient WhatsApp number', async () => {
     const result = await service.sendInvoiceViaWhatsApp('inv-test-1');
 
