@@ -38,6 +38,14 @@ export class BillingController {
     return this.billingService.createInvoice(dto);
   }
 
+  @Post('invoices/:id/remind')
+  @Roles(...BILLING_ROLES)
+  @AuditLog({ action: 'SEND_PAYMENT_REMINDER', resource: 'INVOICE' })
+  @ApiOperation({ summary: 'Send an outstanding-balance reminder to the payer by SMS' })
+  async remindInvoice(@Param('id') id: string) {
+    return this.billingService.sendPaymentReminder(id);
+  }
+
   @Patch('invoices/:id')
   @Roles(...BILLING_ROLES)
   @AuditLog({ action: 'UPDATE_INVOICE', resource: 'INVOICE' })

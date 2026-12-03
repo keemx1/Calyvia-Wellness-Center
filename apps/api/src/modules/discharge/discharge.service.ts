@@ -1,6 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
 import { PatientStatus } from '@calyvia/shared';
+
+const FACILITY_NAME = 'Calyvia Wellness Center';
+const FACILITY_PHONE = '+254700534306';
 
 export interface ProcessDischargeDto {
   patientId: string;
@@ -12,13 +16,16 @@ export interface ProcessDischargeDto {
 
 @Injectable()
 export class DischargeService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private communication?: CommunicationService,
+  ) {}
 
   async processDischarge(dto: ProcessDischargeDto) {
     try {
       if (this.prisma && this.prisma.dischargeRecord) {
-        return await this.prisma.$transaction(async (tx) => {
-          const discharge = await tx.dischargeRecord.create({
+        const discharge = await this.prisma.$transaction(async (tx) => {
+          const record = await tx.dischargeRecord.create({
             data: {
               patientId: dto.patientId,
               medicalSummary: dto.medicalSummary,
@@ -33,7 +40,7 @@ export class DischargeService {
           await tx.aftercarePlan.create({
             data: {
               patientId: dto.patientId,
-              dischargeRecordId: discharge.id,
+              dischargeRecordId: record.id,
               planStartDate: new Date(),
               counsellorInCharge: 'Counsellor Samuel Kioko',
               relapseRiskLevel: dto.relapseRiskLevel || 'MODERATE',
@@ -47,13 +54,42 @@ export class DischargeService {
             data: { status: PatientStatus.DISCHARGED },
           });
 
-          return discharge;
+          return record;
         });
+
+        await this.sendDischargeSummary(dto.patientId);
+        return discharge;
       }
       throw new Error('Database service unavailable');
     } catch (err: any) {
       throw new Error(`Failed to process discharge: ${err.message}`);
     }
+  }
+
+  /** Confirms the discharge to the patient. Never blocks the discharge record. */
+  private async sendDischargeSummary(patientId: string) {
+    if (!this.communication?.notifyQuietly) return;
+    const patient = this.prisma?.patient?.findUnique
+      ? await this.prisma.patient.findUnique({ where: { id: patientId } })
+      : null;
+    const phone = String(patient?.phone ?? '').trim();
+    if (!phone) return;
+
+    await this.communication.notifyQuietly({
+      recipient: phone,
+      templateKey: 'DISCHARGE_SUMMARY',
+      recipientType: 'PATIENT',
+      variables: {
+        patient_name: patient?.firstName || 'Client',
+        facility: FACILITY_NAME,
+        date: new Date().toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        }),
+        phone: FACILITY_PHONE,
+      },
+    });
   }
 
   async getDischarges() {

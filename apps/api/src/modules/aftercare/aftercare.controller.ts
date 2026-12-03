@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AftercareService, RecordCheckinDto } from './aftercare.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -27,6 +27,21 @@ export class AftercareController {
   @ApiOperation({ summary: 'Record milestone recovery check-in (Day 7, 14, 30, 60, 90)' })
   async recordCheckin(@Body() dto: RecordCheckinDto) {
     return this.aftercareService.recordCheckin(dto);
+  }
+
+  @Post('plans/:id/check-in')
+  @Roles(
+    UserRole.SUPER_ADMIN,
+    UserRole.FACILITY_ADMIN,
+    UserRole.MEDICAL_DIRECTOR,
+    UserRole.DOCTOR_PSYCHIATRIST,
+    UserRole.NURSE,
+    UserRole.COUNSELLOR,
+  )
+  @AuditLog({ action: 'SEND_AFTERCARE_CHECKIN', resource: 'AFTERCARE_PLAN' })
+  @ApiOperation({ summary: 'Send the client their 1-5 recovery check-in message' })
+  async sendCheckin(@Param('id') id: string) {
+    return this.aftercareService.sendCheckinReminder(id);
   }
 
   @Get('plans')

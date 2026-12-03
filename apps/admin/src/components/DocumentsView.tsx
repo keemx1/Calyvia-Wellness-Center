@@ -113,6 +113,23 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
     }
   }, [token, apiUrl]);
 
+  /** Sends the client their 1-5 recovery check-in message. */
+  const sendCheckin = async (plan: any) => {
+    const name = plan?.patient ? `${plan.patient.firstName} ${plan.patient.lastName}` : 'this client';
+    if (!window.confirm(`Send the recovery check-in message to ${name}?`)) return;
+    try {
+      const res = await fetch(`${apiUrl}/aftercare/plans/${plan.id}/check-in`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || `Could not send the check-in (${res.status}).`);
+      setFeedbackMsg({ type: 'success', text: `Check-in sent to ${data.recipient || name}.` });
+    } catch (err: any) {
+      setFeedbackMsg({ type: 'error', text: err?.message || 'Could not send the check-in.' });
+    }
+  };
+
   const fetchAftercare = useCallback(async () => {
     if (!token) return;
     setLoading(true);
@@ -462,21 +479,30 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
                         {p.checkins?.length || 0} / 5 Cadence Check-ins
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          onClick={() => {
-                            setCheckinForm({
-                              aftercarePlanId: p.id,
-                              cadenceDay: 7,
-                              contactMethod: 'PHONE_CALL',
-                              sobrietyStatus: 'SOBER',
-                              notes: '',
-                            });
-                            setModalType('checkin');
-                          }}
-                          className="px-2.5 py-1 bg-primary text-primary-foreground text-[11px] font-semibold rounded-lg hover:bg-primary-hover shadow-xs"
-                        >
-                          Log Check-in
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            onClick={() => void sendCheckin(p)}
+                            className="px-2.5 py-1 bg-surface border border-border text-muted-foreground text-[11px] font-semibold rounded-lg hover:text-primary hover:border-primary/40"
+                            title="Send the client their 1-5 recovery check-in message"
+                          >
+                            Send Check-in
+                          </button>
+                          <button
+                            onClick={() => {
+                              setCheckinForm({
+                                aftercarePlanId: p.id,
+                                cadenceDay: 7,
+                                contactMethod: 'PHONE_CALL',
+                                sobrietyStatus: 'SOBER',
+                                notes: '',
+                              });
+                              setModalType('checkin');
+                            }}
+                            className="px-2.5 py-1 bg-primary text-primary-foreground text-[11px] font-semibold rounded-lg hover:bg-primary-hover shadow-xs"
+                          >
+                            Log Check-in
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))

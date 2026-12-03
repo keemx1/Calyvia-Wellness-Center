@@ -1,11 +1,18 @@
-import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
 import { CreateLeadDto, UpdateLeadStatusDto, CreateAdmissionDto } from './dto/crm.dto';
 import { KenyaUtils, PatientStatus } from '@calyvia/shared';
 
+const FACILITY_NAME = 'Calyvia Wellness Center';
+const FACILITY_PHONE = '+254700534306';
+
 @Injectable()
 export class CrmService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private communication?: CommunicationService,
+  ) {}
 
   private generateEnquiryNumber(): string {
     const rand = Math.floor(1000 + Math.random() * 9000);
@@ -138,7 +145,30 @@ export class CrmService {
       data: { status: targetStatus },
     });
 
+    await this.sendAdmissionConfirmation(patient);
     return admission;
+  }
+
+  /** Tells the patient their admission is confirmed. Never blocks the admission. */
+  private async sendAdmissionConfirmation(patient: any) {
+    const raw = String(patient?.phone ?? '').trim();
+    if (!raw || !this.communication?.notifyQuietly) return;
+    let phone = raw;
+    try {
+      phone = KenyaUtils.normalizePhoneNumber(raw);
+    } catch {
+      /* keep the raw number; notifyQuietly validates it */
+    }
+    await this.communication.notifyQuietly({
+      recipient: phone,
+      templateKey: 'ADMISSION_CONFIRMATION',
+      recipientType: 'PATIENT',
+      variables: {
+        patient_name: patient?.firstName || 'Client',
+        facility: FACILITY_NAME,
+        phone: FACILITY_PHONE,
+      },
+    });
   }
 
   async getAdmissions() {

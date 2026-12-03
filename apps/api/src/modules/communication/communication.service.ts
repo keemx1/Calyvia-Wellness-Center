@@ -249,6 +249,35 @@ export class CommunicationService implements OnModuleInit {
     return this.toView(record);
   }
 
+  /**
+   * Fire-and-forget notification used by operational flows (admission,
+   * appointment, discharge, reminder). The caller's work is already committed,
+   * so a gateway problem is logged and reported rather than thrown.
+   */
+  async notifyQuietly(input: {
+    recipient: string;
+    templateKey: string;
+    variables?: Record<string, unknown>;
+    recipientType?: string;
+    channel?: CommunicationChannel;
+  }): Promise<boolean> {
+    try {
+      await this.sendMessage({
+        recipient: input.recipient,
+        channel: input.channel || CommunicationChannel.SMS,
+        templateKey: input.templateKey,
+        variables: input.variables,
+        recipientType: input.recipientType || 'PATIENT',
+      });
+      return true;
+    } catch (err: any) {
+      this.logger.warn(
+        `Quiet ${input.templateKey} notification to ${input.recipient} failed: ${err?.message || err}`,
+      );
+      return false;
+    }
+  }
+
   async getRecentLogs(): Promise<CommunicationLogView[]> {
     try {
       const rows = await this.prisma.communicationLog.findMany({

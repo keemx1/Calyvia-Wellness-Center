@@ -9,6 +9,7 @@ import {
   FileText,
   Loader2,
   MessageSquare,
+  BellRing,
   Pencil,
   Plus,
   Receipt,
@@ -350,6 +351,29 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
       setTab('invoices');
     } catch (err: any) {
       setNotice({ type: 'error', text: err?.message || 'Could not create invoice.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemind = async (invoice: any) => {
+    const number = String(pick(invoice, 'invoiceNumber', 'invoice_number') || 'this invoice');
+    if (!window.confirm(`Send an outstanding-balance reminder for ${number}?`)) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`${apiUrl}/billing/invoices/${pick(invoice, 'id')}/remind`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+      });
+      if (!res.ok) throw new Error(await errorMessage(res, 'Could not send the reminder.'));
+      const data = await res.json().catch(() => ({}));
+      setNotice({
+        type: 'success',
+        text: `Reminder sent to ${data.recipient || 'the payer'} for ${number}.`,
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Could not send the reminder.' });
     } finally {
       setBusy(false);
     }
@@ -727,6 +751,17 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
+                        {Number(pick(invoice, 'balanceKES', 'balance_due') ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            title="Send an outstanding-balance reminder by SMS"
+                            onClick={() => void handleRemind(invoice)}
+                            disabled={busy}
+                            className="p-2 rounded-lg border border-border text-muted-foreground hover:text-warning hover:border-warning/40 transition-all disabled:opacity-60"
+                          >
+                            <BellRing className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {Number(pick(invoice, 'balanceKES', 'balance_due') ?? 0) > 0 && (
                           <button
                             type="button"

@@ -329,6 +329,53 @@ export class BillingService {
   }
 
   /**
+   * Ask a client to settle an outstanding balance. Sent on request rather than
+   * on a schedule, so staff stay in control of how often a payer is contacted.
+   */
+  async sendPaymentReminder(id: string) {
+    const invoice = await this.getInvoiceOrThrow(id);
+    const balance = Number(this.invoiceValue(invoice, 'balanceKES', 'balance_due') ?? 0);
+    if (balance <= 0) {
+      throw new BadRequestException('This invoice has no outstanding balance to remind about.');
+    }
+
+    const patientId = this.invoiceValue(invoice, 'patientId', 'patient_id');
+    const patient =
+      patientId && this.prisma.patient?.findUnique
+        ? await this.prisma.patient.findUnique({ where: { id: patientId } })
+        : null;
+    const notes = this.invoiceValue(invoice, 'notes');
+    const recipient =
+      this.noteValue(notes, 'Phone') || this.invoiceValue(invoice, 'billToPhone') || patient?.phone || '';
+    if (!String(recipient || '').trim()) {
+      throw new BadRequestException(
+        'This invoice has no contact number on file, so a reminder cannot be sent.',
+      );
+    }
+
+    await this.communication.sendMessage({
+      recipient: String(recipient),
+      channel: CommunicationChannel.SMS,
+      recipientType: 'PATIENT',
+      templateKey: 'PAYMENT_REMINDER',
+      variables: {
+        patient_name: this.noteValue(notes, 'Bill to') || this.patientName(patient) || 'Client',
+        invoice_number: this.invoiceNumber(invoice),
+        balance: this.formatKes(balance),
+        facility: FACILITY_NAME,
+        phone: FACILITY_PHONE,
+      },
+    });
+
+    return {
+      success: true,
+      invoiceNumber: this.invoiceNumber(invoice),
+      recipient: String(recipient),
+      balanceKES: balance,
+    };
+  }
+
+  /**
    * Create one invoice per currently admitted patient using standard programme
    * rates. Calling it again on the same day skips admissions already invoiced,
    * so finance staff can safely use it as a daily/weekly billing run.
