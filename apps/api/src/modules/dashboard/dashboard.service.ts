@@ -1,11 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { UserRole } from '@calyvia/shared';
 
 @Injectable()
 export class DashboardService {
   constructor(private prisma: PrismaService) {}
 
-  async getExecutiveMetrics() {
+  /**
+   * Month-to-date collections are director-only. Other roles see the rest of
+   * the facility KPIs, but not what the facility has collected this month.
+   */
+  async getExecutiveMetrics(viewerRole?: string) {
     let totalBeds = 0;
     let occupiedBeds = 0;
     let detoxWardOccupancy = 0;
@@ -164,7 +169,10 @@ export class DashboardService {
       },
       financials: {
         currency: 'KES',
-        mtdRevenueCollected: mtdRevenue,
+        // Director-only: month-to-date collections are withheld from every
+        // other role rather than rendered and hidden in the UI.
+        mtdRevenueCollected:
+          viewerRole === UserRole.SUPER_ADMIN ? mtdRevenue : null,
         outstandingBalances,
         mpesaVolumePercentage,
         bankTransferPercentage,

@@ -4,6 +4,7 @@ import { DashboardService } from './dashboard.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '@calyvia/shared';
 
 @ApiTags('22. Management Dashboard')
@@ -22,7 +23,7 @@ export class DashboardController {
     UserRole.FINANCE_BILLING,
   )
   @ApiOperation({ summary: 'Retrieve comprehensive real-time facility KPIs and census' })
-  async getMetrics() {
-    return this.dashboardService.getExecutiveMetrics();
+  async getMetrics(@CurrentUser('role') role: string) {
+    return this.dashboardService.getExecutiveMetrics(role);
   }
 }

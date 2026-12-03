@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DashboardService } from './dashboard.service';
 import { PrismaService } from '../../database/prisma.service';
+import { UserRole } from '@calyvia/shared';
 
 describe('DashboardService (Executive KPIs & Census)', () => {
   let service: DashboardService;
@@ -64,7 +65,7 @@ describe('DashboardService (Executive KPIs & Census)', () => {
   });
 
   it('should calculate executive metrics and census ratios dynamically', async () => {
-    const metrics = await service.getExecutiveMetrics();
+    const metrics = await service.getExecutiveMetrics(UserRole.SUPER_ADMIN);
 
     expect(metrics).toBeDefined();
     expect(metrics.facility.name).toBe('Calyvia Wellness Center');
@@ -82,6 +83,24 @@ describe('DashboardService (Executive KPIs & Census)', () => {
     expect(metrics.financials.currency).toBe('KES');
     expect(metrics.financials.mtdRevenueCollected).toBe(3840000.0);
     expect(metrics.financials.mpesaVolumePercentage + metrics.financials.bankTransferPercentage).toBeCloseTo(100.0);
+  });
+
+  it('withholds month-to-date collections from every role except the Director', async () => {
+    const director = await service.getExecutiveMetrics(UserRole.SUPER_ADMIN);
+    expect(director.financials.mtdRevenueCollected).toBe(3840000.0);
+
+    for (const role of [
+      UserRole.FACILITY_ADMIN,
+      UserRole.MEDICAL_DIRECTOR,
+      UserRole.MANAGEMENT_EXECUTIVE,
+      UserRole.FINANCE_BILLING,
+    ]) {
+      const metrics = await service.getExecutiveMetrics(role);
+      expect(metrics.financials.mtdRevenueCollected).toBeNull();
+      // The rest of the facility picture is still there for them.
+      expect(metrics.census.totalBeds).toBe(32);
+      expect(metrics.financials.outstandingBalances).not.toBeNull();
+    }
   });
 
   it('should return clean zeroes when database is completely empty', async () => {
@@ -107,7 +126,7 @@ describe('DashboardService (Executive KPIs & Census)', () => {
     }).compile();
 
     const emptyService = module.get<DashboardService>(DashboardService);
-    const metrics = await emptyService.getExecutiveMetrics();
+    const metrics = await emptyService.getExecutiveMetrics(UserRole.SUPER_ADMIN);
 
     expect(metrics.census.totalBeds).toBe(0);
     expect(metrics.census.occupiedBeds).toBe(0);

@@ -4,6 +4,7 @@ import { ReportsService } from './reports.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { UserRole } from '@calyvia/shared';
 
 @ApiTags('23. Reports & Analytics')
@@ -16,8 +17,11 @@ export class ReportsController {
   @Get('financial')
   @Roles(UserRole.SUPER_ADMIN, UserRole.FINANCE_BILLING, UserRole.MANAGEMENT_EXECUTIVE)
   @ApiOperation({ summary: 'Generate detailed financial revenue and outstanding billing report' })
-  async getFinancialReport(@Query('month') month?: string) {
-    return this.reportsService.generateFinancialReport(month);
+  async getFinancialReport(
+    @CurrentUser('role') role: string,
+    @Query('month') month?: string,
+  ) {
+    return this.reportsService.generateFinancialReport(month, role);
   }
 
   @Get('clinical-outcomes')

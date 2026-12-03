@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
+import { UserRole } from '@calyvia/shared';
 
 @Injectable()
 export class ReportsService {
   constructor(private prisma: PrismaService) {}
 
-  async generateFinancialReport(month?: string) {
+  /** Collections are director-only; outstanding billing is not. */
+  async generateFinancialReport(month?: string, viewerRole?: string) {
     let totalCollected = 0;
     let totalOutstanding = 0;
 
@@ -31,7 +33,9 @@ export class ReportsService {
       // Line items are not categorised in the database yet, so no fake category
       // totals are reported. Only the ledger-backed totals below are real.
       breakdown: [],
-      totalCollectedKES: totalCollected,
+      // Month-to-date collections are withheld unless the caller is the Director.
+      totalCollectedKES:
+        viewerRole === UserRole.SUPER_ADMIN ? totalCollected : null,
       totalOutstandingKES: totalOutstanding,
     };
   }

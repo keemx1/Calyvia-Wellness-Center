@@ -328,7 +328,15 @@ export default function AdminDashboardPage() {
   const exportReportsCsv = () => {
     const rows: Array<Array<string | number>> = [
       ['Report', 'Metric', 'Value'],
-      ['Financial', 'Collections to date', financialReport?.totalCollectedKES ?? 0],
+      ...(user?.role === 'SUPER_ADMIN'
+        ? [
+            [
+              'Financial',
+              'Collections to date',
+              financialReport?.totalCollectedKES ?? 0,
+            ] as Array<string | number>,
+          ]
+        : []),
       ['Financial', 'Outstanding balance', financialReport?.totalOutstandingKES ?? 0],
       ['Clinical', 'Total detox episodes', clinicalReport?.metrics?.totalDetoxEpisodes ?? 0],
       ['Clinical', 'Detox episodes completed', clinicalReport?.metrics?.totalDetoxEpisodesCompleted ?? 0],
@@ -1105,7 +1113,8 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* MTD Collections Card */}
+                {/* MTD Collections Card — Director only */}
+                {user?.role === 'SUPER_ADMIN' && (
                 <div
                   onClick={() => setActiveModule('billing')}
                   role="button"
@@ -1136,6 +1145,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                 </div>
+                )}
               </div>
 
               {/* Main Dashboard Grid */}
@@ -1984,6 +1994,7 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 text-xs">
+                  {user?.role === 'SUPER_ADMIN' && (
                   <div className="p-4 rounded-xl bg-surface-subtle border border-border">
                     <span className="text-muted-foreground">Collections to Date</span>
                     <div className="text-xl font-bold font-mono text-foreground mt-1">
@@ -1995,6 +2006,7 @@ export default function AdminDashboardPage() {
                     </div>
                     <span className="text-[10px] text-success">Live payment records</span>
                   </div>
+                  )}
                   <div className="p-4 rounded-xl bg-surface-subtle border border-border">
                     <span className="text-muted-foreground">Detox Completion Rate</span>
                     <div className="text-xl font-bold font-serif text-foreground mt-1">
