@@ -318,7 +318,7 @@ export default function StaffDirectory({
   const statCard = (label: string, value: number, caption: string) => (
     <div className="rounded-2xl border border-border bg-surface-subtle p-4">
       <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-foreground">{String(value).padStart(2, '0')}</p>
+      <p className="mt-1 text-2xl font-bold text-foreground">{Number(value) || 0}</p>
       <p className="mt-0.5 text-[10px] text-primary">{caption}</p>
     </div>
   );
@@ -471,7 +471,11 @@ export default function StaffDirectory({
               {!rows.length && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                    {loading ? 'Loading staff records…' : 'No staff records match your search.'}
+                    {loading
+                      ? 'Loading staff records…'
+                      : counts.total > 0
+                        ? 'No staff records match your search or filters.'
+                        : 'No staff registered yet. Use "Register new staff member" to add someone.'}
                   </td>
                 </tr>
               )}

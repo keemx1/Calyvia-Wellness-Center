@@ -221,6 +221,55 @@ describe('StaffRegistrationService (digital personnel file)', () => {
     expect(profile.statutory.kraPin).toBe('A001234567X');
   });
 
+  it('brings existing staff accounts into the directory so it is never empty', async () => {
+    // Staff provisioned as accounts before personnel files existed.
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'user-1', fullName: 'Anthony Kiragu', email: 'anthony@example.co.ke', phone: '0712000001', role: 'COUNSELLOR', isActive: true, approvalStatus: 'APPROVED' },
+      { id: 'user-2', fullName: 'Dr Arthur Mugu', email: 'arthur@example.co.ke', phone: '0712000002', role: 'DOCTOR_PSYCHIATRIST', isActive: true, approvalStatus: 'APPROVED' },
+    ]);
+    (prisma as any).staffProfile = {
+      findUnique: jest.fn(async ({ where }: any) =>
+        where.userId === 'user-1'
+          ? { jobTitle: 'Addiction Counsellor', department: 'Counselling', dateJoined: '2026-01-05' }
+          : null,
+      ),
+    };
+
+    const directory = await service.list();
+
+    expect(directory).toHaveLength(2);
+    expect(directory.map((row: any) => row.staffNumber).sort()).toEqual(['CW-0001', 'CW-0002']);
+    // Profile details are used where they exist; the account role otherwise.
+    const counsellor = directory.find((row: any) => row.name === 'Anthony Kiragu');
+    expect(counsellor).toMatchObject({ accountLinked: true });
+    expect(counsellor.employment).toMatchObject({
+      jobTitle: 'Addiction Counsellor',
+      department: 'Counselling',
+    });
+    const doctor = directory.find((row: any) => row.name === 'Dr Arthur Mugu');
+    expect(doctor).toMatchObject({ accountLinked: true });
+    expect(doctor.employment).toMatchObject({
+      jobTitle: 'Doctor Psychiatrist',
+      department: 'Administration',
+    });
+  });
+
+  it('does not duplicate accounts that already have a personnel file', async () => {
+    prisma.user.findMany.mockResolvedValue([
+      { id: 'user-1', fullName: 'Anthony Kiragu', phone: '0712000001', role: 'COUNSELLOR', isActive: true, approvalStatus: 'APPROVED' },
+    ]);
+    await service.create(dto);
+    await repository.update({
+      where: { id: rows[0].id },
+      data: { userId: 'user-1' },
+    });
+
+    const directory = await service.list();
+
+    expect(directory).toHaveLength(1);
+    expect(directory[0]).toMatchObject({ staffNumber: 'CW-0001', accountLinked: true });
+  });
+
   it('links and unlinks a system account as a separate administrator action', async () => {
     const created = await service.create(dto);
 

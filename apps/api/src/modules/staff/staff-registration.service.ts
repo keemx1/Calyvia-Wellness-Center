@@ -84,13 +84,7 @@ export class StaffRegistrationService {
 
   /** CW-0001 style numbers, matching the owner's prototype. */
   private async nextStaffNumber(): Promise<string> {
-    const repository = this.repository();
-    const rows = (await repository.findMany({ take: 500 })) ?? [];
-    const highest = rows.reduce((max: number, row: any) => {
-      const match = /^CW-(\d+)$/.exec(String(row.staffNumber ?? row.staff_number ?? ''));
-      return match ? Math.max(max, Number(match[1])) : max;
-    }, 0);
-    return `CW-${String(highest + 1).padStart(4, '0')}`;
+    return `CW-${String(await this.nextStaffNumberValue()).padStart(4, '0')}`;
   }
 
   private async signedUrl(client: any, path: string | null | undefined): Promise<string | null> {
@@ -342,7 +336,90 @@ export class StaffRegistrationService {
     }
   }
 
+  /**
+   * Brings existing user accounts into the directory.
+   *
+   * Staff created before personnel files existed, or through account
+   * provisioning alone, would otherwise be invisible. This reconciles on read
+   * and is idempotent, so the directory is never empty while staff exist —
+   * including before the one-off SQL backfill has been applied.
+   */
+  private async reconcileAccounts(): Promise<void> {
+    try {
+      const repository = this.repository();
+      if (!this.prisma?.user?.findMany) return;
+
+      const users = (await this.prisma.user.findMany({ take: 500 })) ?? [];
+      if (!users.length) return;
+
+      const registered = new Set(
+        ((await repository.findMany({ take: 500 })) ?? [])
+          .map((row: any) => String(row.userId ?? row.user_id ?? ''))
+          .filter(Boolean),
+      );
+      const missing = users.filter(
+        (user: any) => user?.id && !registered.has(String(user.id)),
+      );
+      if (!missing.length) return;
+
+      let sequence = await this.nextStaffNumberValue();
+      for (const user of missing) {
+        const profile = this.prisma.staffProfile?.findUnique
+          ? await this.prisma.staffProfile.findUnique({ where: { userId: user.id } })
+          : null;
+
+        const fullName = String(user.fullName ?? user.full_name ?? '').trim();
+        const firstSpace = fullName.indexOf(' ');
+        const firstName = firstSpace > 0 ? fullName.slice(0, firstSpace) : fullName || 'Staff';
+        const surname = firstSpace > 0 ? fullName.slice(firstSpace + 1).trim() : '';
+        const active = user.isActive !== false && user.approvalStatus === 'APPROVED';
+
+        await repository.create({
+          data: {
+            staffNumber: `CW-${String(sequence++).padStart(4, '0')}`,
+            firstName,
+            middleName: null,
+            surname: surname || firstName,
+            phone: String(user.phone ?? '') || 'Not provided',
+            email: user.email ? String(user.email) : null,
+            jobTitle: profile?.jobTitle || this.titleFromRole(user.role),
+            department: profile?.department ?? 'Administration',
+            employmentType: 'Permanent',
+            employmentStatus: active ? 'Active' : 'Suspended',
+            startDate: profile?.dateJoined ?? user.createdAt ?? null,
+            idNumberEncrypted: profile?.nationalIdEncrypted ?? null,
+            qualifications: profile?.qualifications ?? null,
+            emergencyContact: profile?.emergencyContact ?? null,
+            userId: user.id,
+            createdBy: null,
+          },
+        });
+      }
+    } catch (err: any) {
+      // Reconciliation is best effort: an unreadable account list must not stop
+      // the directory from showing the personnel files that do exist.
+      this.logger.warn(`Staff account reconciliation skipped: ${err?.message || err}`);
+    }
+  }
+
+  /** e.g. DOCTOR_PSYCHIATRIST -> "Doctor Psychiatrist". */
+  private titleFromRole(role: unknown): string {
+    const text = this.str(role).replace(/_/g, ' ').toLowerCase();
+    return text ? text.replace(/\b\w/g, (letter) => letter.toUpperCase()) : 'Other';
+  }
+
+  /** Next free CW-#### number, without allocating one. */
+  private async nextStaffNumberValue(): Promise<number> {
+    const repository = this.repository();
+    const rows = (await repository.findMany({ take: 500 })) ?? [];
+    return rows.reduce((max: number, row: any) => {
+      const match = /^CW-(\d+)$/.exec(String(row.staffNumber ?? row.staff_number ?? ''));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0) + 1;
+  }
+
   async list(query?: StaffRegistrationQueryDto) {
+    await this.reconcileAccounts();
     const repository = this.repository();
     const client = this.prisma?.client;
     const rows = (await repository.findMany({ orderBy: { createdAt: 'DESC' }, take: 500 })) ?? [];
