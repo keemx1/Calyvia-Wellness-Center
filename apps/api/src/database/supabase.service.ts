@@ -8,6 +8,7 @@ import * as path from 'path';
 const MODEL_TABLE_MAP: Record<string, string> = {
   user: 'users',
   staffProfile: 'staff_profiles',
+  staffRegistration: 'staff_registrations',
   staffSchedule: 'staff_schedules',
   staffCredential: 'staff_credentials',
   auditLog: 'audit_logs',
@@ -504,6 +505,7 @@ export class SupabaseService implements OnModuleInit, OnModuleDestroy {
   public patient!: ModelRepository;
   public user!: ModelRepository;
   public staffProfile!: ModelRepository;
+  public staffRegistration!: ModelRepository;
   public staffSchedule!: ModelRepository;
   public staffCredential!: ModelRepository;
   public auditLog!: ModelRepository;

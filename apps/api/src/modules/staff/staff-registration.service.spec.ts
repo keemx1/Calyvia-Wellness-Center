@@ -1,0 +1,235 @@
+import { BadRequestException } from '@nestjs/common';
+
+import { StaffRegistrationService } from './staff-registration.service';
+import { CreateStaffRegistrationDto } from './dto/staff-registration.dto';
+
+describe('StaffRegistrationService (digital personnel file)', () => {
+  let rows: any[];
+  let repository: any;
+  let storage: any;
+  let prisma: any;
+  let crypto: any;
+  let service: StaffRegistrationService;
+
+  const personal = {
+    firstName: 'Grace',
+    middleName: 'Wairimu',
+    surname: 'Wanjiku',
+    idNumber: '29104567',
+    phone: '0712345678',
+    email: 'grace@example.co.ke',
+    gender: 'Female',
+    county: 'Kiambu',
+  };
+
+  const employment = {
+    jobTitle: 'Counsellor',
+    department: 'Counselling',
+    employmentType: 'Permanent',
+    startDate: '2026-12-01',
+    employmentStatus: 'Active',
+  };
+
+  const dto: CreateStaffRegistrationDto = {
+    personal,
+    employment,
+  } as CreateStaffRegistrationDto;
+
+  beforeEach(() => {
+    rows = [];
+    let counter = 0;
+    repository = {
+      findMany: jest.fn(async () => rows),
+      findUnique: jest.fn(async ({ where }: any) => rows.find((row) => row.id === where.id) ?? null),
+      create: jest.fn(async ({ data }: any) => {
+        const row = { id: `staff-${++counter}`, createdAt: new Date().toISOString(), ...data };
+        rows.push(row);
+        return row;
+      }),
+      update: jest.fn(async ({ where, data }: any) => {
+        const row = rows.find((item) => item.id === where.id);
+        Object.assign(row, data);
+        return row;
+      }),
+      delete: jest.fn(async ({ where }: any) => {
+        rows = rows.filter((row) => row.id !== where.id);
+        return { id: where.id };
+      }),
+    };
+    storage = {
+      upload: jest.fn(async () => ({ error: null })),
+      remove: jest.fn(async () => ({ error: null })),
+      createSignedUrl: jest.fn(async () => ({ data: { signedUrl: 'https://signed.test/file' } })),
+    };
+    prisma = {
+      staffRegistration: repository,
+      user: { create: jest.fn(), findMany: jest.fn(async () => []) },
+      client: { storage: { from: () => storage } },
+    };
+    crypto = {
+      // Base64 stands in for the real cipher so "stored, not in the clear" is testable.
+      encrypt: jest.fn((value: string) => `enc:${Buffer.from(String(value), 'utf8').toString('base64')}`),
+      decrypt: jest.fn((value: string) => {
+        const text = String(value ?? '');
+        return text.startsWith('enc:')
+          ? Buffer.from(text.slice(4), 'base64').toString('utf8')
+          : text;
+      }),
+    };
+    service = new StaffRegistrationService(prisma as any, crypto as any);
+  });
+
+  it('registers a personnel file without creating or activating a system account', async () => {
+    const created = await service.create(dto, { userId: 'admin-1' });
+
+    expect(created.staffNumber).toBe('CW-0001');
+    expect(created.name).toBe('Grace Wairimu Wanjiku');
+    expect(created.userId).toBeNull();
+    expect(created.accountLinked).toBe(false);
+    // The separation is deliberate: saving a profile must never provision access.
+    expect(prisma.user.create).not.toHaveBeenCalled();
+    expect(repository.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ userId: null, createdBy: 'admin-1' }),
+    });
+  });
+
+  it('numbers each registration CW-0001, CW-0002 … as in the prototype', async () => {
+    await service.create(dto);
+    await service.create(dto);
+
+    expect(rows.map((row) => row.staffNumber)).toEqual(['CW-0001', 'CW-0002']);
+  });
+
+  it('encrypts the ID number, salary and statutory identifiers instead of storing them plainly', async () => {
+    await service.create({
+      ...dto,
+      employment: { ...employment, salary: '120000', allowances: '8000' },
+      statutory: { kraPin: 'A001234567X', accountNumber: '0100 222 333' },
+    } as CreateStaffRegistrationDto);
+
+    const stored = rows[0];
+    expect(stored.idNumberEncrypted).toMatch(/^enc:/);
+    expect(stored.idNumberEncrypted).not.toContain('29104567');
+    expect(stored.salaryEncrypted).toMatch(/^enc:/);
+    expect(stored.salaryEncrypted).not.toContain('120000');
+    expect(stored.allowancesEncrypted).toMatch(/^enc:/);
+    expect(stored.statutoryEncrypted).toMatch(/^enc:/);
+    expect(stored.statutoryEncrypted).not.toContain('A001234567X');
+    expect(JSON.stringify(stored)).not.toContain('0100 222 333');
+  });
+
+  it('keeps the emergency contact and next of kin as separate records', async () => {
+    await service.create({
+      ...dto,
+      emergencyContact: { fullName: 'Peter Otieno', relationship: 'Spouse', phone: '0722000111' },
+      nextOfKin: { fullName: 'Mary Wanjiku', relationship: 'Mother', phone: '0733000222' },
+    } as CreateStaffRegistrationDto);
+
+    expect(rows[0].emergencyContact.fullName).toBe('Peter Otieno');
+    expect(rows[0].nextOfKin.fullName).toBe('Mary Wanjiku');
+  });
+
+  it('stores supporting documents in the private staff bucket and records their metadata', async () => {
+    const created = await service.create({
+      ...dto,
+      documents: [
+        {
+          category: 'National ID / Passport copy',
+          fileName: 'id.pdf',
+          mimeType: 'application/pdf',
+          dataBase64: 'data:application/pdf;base64,JVBERi0xLjQ=',
+          expiryDate: '2028-01-01',
+        },
+      ],
+    } as CreateStaffRegistrationDto);
+
+    expect(storage.upload).toHaveBeenCalledWith(
+      expect.stringContaining(`staff/${rows[0].id}/documents/`),
+      expect.any(Buffer),
+      { contentType: 'application/pdf', upsert: false },
+    );
+    expect(created.documents[0]).toMatchObject({
+      category: 'National ID / Passport copy',
+      fileName: 'id.pdf',
+      expiryDate: '2028-01-01',
+    });
+  });
+
+  it('rejects a document type the personnel file does not accept', async () => {
+    await expect(
+      service.create({
+        ...dto,
+        documents: [
+          {
+            category: 'Other supporting document',
+            fileName: 'run.exe',
+            mimeType: 'application/x-msdownload',
+            dataBase64: 'AAAA',
+          },
+        ],
+      } as CreateStaffRegistrationDto),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(rows).toHaveLength(0);
+    expect(repository.delete).toHaveBeenCalled();
+  });
+
+  it('rolls the record back when a document upload fails', async () => {
+    storage.upload.mockRejectedValueOnce(new Error('bucket unavailable'));
+
+    await expect(
+      service.create({
+        ...dto,
+        documents: [
+          {
+            category: 'Updated CV',
+            fileName: 'cv.pdf',
+            mimeType: 'application/pdf',
+            dataBase64: 'JVBERi0xLjQ=',
+          },
+        ],
+      } as CreateStaffRegistrationDto),
+    ).rejects.toThrow('bucket unavailable');
+
+    expect(rows).toHaveLength(0);
+    expect(repository.delete).toHaveBeenCalled();
+  });
+
+  it('lists the directory without exposing statutory or banking details', async () => {
+    await service.create({
+      ...dto,
+      statutory: { kraPin: 'A001234567X', accountNumber: '0100 222 333' },
+    } as CreateStaffRegistrationDto);
+
+    const directory = await service.list();
+
+    expect(directory).toHaveLength(1);
+    expect(directory[0]).toMatchObject({ name: 'Grace Wairimu Wanjiku', staffNumber: 'CW-0001' });
+    expect(JSON.stringify(directory)).not.toContain('A001234567X');
+    expect(JSON.stringify(directory)).not.toContain('0100 222 333');
+  });
+
+  it('returns the decrypted personnel file on the profile view', async () => {
+    await service.create({
+      ...dto,
+      statutory: { kraPin: 'A001234567X' },
+    } as CreateStaffRegistrationDto);
+
+    const profile = await service.getOne(rows[0].id);
+
+    expect(profile.personal.idNumber).toBe('29104567');
+    expect(profile.statutory.kraPin).toBe('A001234567X');
+  });
+
+  it('links and unlinks a system account as a separate administrator action', async () => {
+    const created = await service.create(dto);
+
+    const linked = await service.linkAccount(created.id, { userId: 'user-9' } as any);
+    expect(linked.userId).toBe('user-9');
+    expect(linked.accountLinked).toBe(true);
+
+    const unlinked = await service.linkAccount(created.id, { unlink: true } as any);
+    expect(unlinked.userId).toBeNull();
+    expect(unlinked.accountLinked).toBe(false);
+  });
+});

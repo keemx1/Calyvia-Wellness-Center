@@ -1,0 +1,426 @@
+import { randomUUID } from 'crypto';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+
+import { CryptoService } from '../../common/crypto/crypto.service';
+import { PrismaService } from '../../database/prisma.service';
+import {
+  CreateStaffRegistrationDto,
+  LinkStaffAccountDto,
+  StaffRegistrationQueryDto,
+} from './dto/staff-registration.dto';
+
+const STAFF_BUCKET = 'staff-documents';
+const SIGNED_URL_SECONDS = 3600;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+
+const ALLOWED_MIME: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+};
+
+/**
+ * Staff registration: the digital personnel file from the owner's staff
+ * management prototype.
+ *
+ * Deliberately does NOT create or activate a system account. Per the prototype,
+ * saving a staff profile and granting system access are separate actions, so an
+ * administrator must assign a role and activate access afterwards via
+ * `linkAccount`.
+ */
+@Injectable()
+export class StaffRegistrationService {
+  private readonly logger = new Logger(StaffRegistrationService.name);
+
+  constructor(
+    private prisma: PrismaService,
+    private crypto: CryptoService,
+  ) {}
+
+  private repository() {
+    const repository = (this.prisma as any)?.staffRegistration;
+    if (!repository) {
+      throw new BadRequestException(
+        'Staff registration storage is unavailable. Apply supabase/sql/20_staff_registrations.sql.',
+      );
+    }
+    return repository;
+  }
+
+  private today(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  private str(value: unknown): string {
+    return value === undefined || value === null ? '' : String(value).trim();
+  }
+
+  private encryptOptional(value: unknown): string | null {
+    const text = this.str(value);
+    return text ? this.crypto.encrypt(text) : null;
+  }
+
+  private decryptOptional(value: unknown): string {
+    const text = this.str(value);
+    if (!text) return '';
+    try {
+      return this.crypto.decrypt(text) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  private fullName(person: any): string {
+    return [person?.firstName, person?.middleName, person?.surname]
+      .map((part) => this.str(part))
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+  }
+
+  /** CW-0001 style numbers, matching the owner's prototype. */
+  private async nextStaffNumber(): Promise<string> {
+    const repository = this.repository();
+    const rows = (await repository.findMany({ take: 500 })) ?? [];
+    const highest = rows.reduce((max: number, row: any) => {
+      const match = /^CW-(\d+)$/.exec(String(row.staffNumber ?? row.staff_number ?? ''));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    return `CW-${String(highest + 1).padStart(4, '0')}`;
+  }
+
+  private async signedUrl(client: any, path: string | null | undefined): Promise<string | null> {
+    if (!path) return null;
+    try {
+      const { data } = await client.storage.from(STAFF_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+      return data?.signedUrl ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async uploadFile(
+    client: any,
+    staffId: string,
+    folder: string,
+    fileName: string,
+    mimeType: string,
+    dataBase64: string,
+  ): Promise<string> {
+    const extension = ALLOWED_MIME[String(mimeType || '').toLowerCase()];
+    if (!extension) {
+      throw new BadRequestException(`Unsupported document type: ${mimeType || 'unknown'}.`);
+    }
+    const raw = dataBase64.includes(',') ? dataBase64.split(',')[1] : dataBase64;
+    const bytes = Buffer.from(raw || '', 'base64');
+    if (!bytes.length) throw new BadRequestException(`The file "${fileName}" is empty.`);
+    if (bytes.length > MAX_FILE_BYTES) {
+      throw new BadRequestException(`"${fileName}" must be 10 MB or smaller.`);
+    }
+    const safeName = String(fileName || `document.${extension}`)
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(-80);
+    const path = `staff/${staffId}/${folder}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeName}`;
+    const { error } = await client.storage.from(STAFF_BUCKET).upload(path, bytes, {
+      contentType: mimeType,
+      upsert: false,
+    });
+    if (error) throw new BadRequestException(`Could not store "${fileName}": ${error.message}`);
+    return path;
+  }
+
+  private mapRecord(row: any, client: any) {
+    return {
+      id: row.id,
+      name: this.fullName(row),
+      staffNumber: row.staffNumber ?? row.staff_number,
+      photoUrl: null as string | null,
+      documentUrls: [] as Array<Record<string, any>>,
+      personal: {
+        firstName: row.firstName ?? row.first_name,
+        middleName: row.middleName ?? row.middle_name ?? '',
+        surname: row.surname,
+        preferredName: row.preferredName ?? row.preferred_name ?? '',
+        dateOfBirth: row.dateOfBirth ?? row.date_of_birth ?? '',
+        gender: row.gender ?? '',
+        nationality: row.nationality ?? '',
+        idNumber: this.decryptOptional(row.idNumberEncrypted ?? row.id_number_encrypted),
+        phone: row.phone,
+        altPhone: row.altPhone ?? row.alt_phone ?? '',
+        email: row.email ?? '',
+        maritalStatus: row.maritalStatus ?? row.marital_status ?? '',
+        address: row.address ?? row.residentialAddress ?? '',
+        county: row.county ?? '',
+      },
+      employment: {
+        employeeNumber: row.employeeNumber ?? row.employee_number ?? '',
+        jobTitle: row.jobTitle ?? row.job_title,
+        department: row.department,
+        employmentType: row.employmentType ?? row.employment_type,
+        startDate: row.startDate ?? row.start_date ?? '',
+        probationPeriodMonths: row.probationPeriodMonths ?? row.probation_period_months ?? '',
+        probationEnd: row.probationEnd ?? row.probation_end ?? '',
+        contractStart: row.contractStart ?? row.contract_start ?? '',
+        contractEnd: row.contractEnd ?? row.contract_end ?? '',
+        reportingManager: row.reportingManager ?? row.reporting_manager ?? '',
+        workStation: row.workStation ?? row.work_station ?? '',
+        employmentStatus: row.employmentStatus ?? row.employment_status,
+        salary: this.decryptOptional(row.salaryEncrypted ?? row.salary_encrypted),
+        allowances: this.decryptOptional(row.allowancesEncrypted ?? row.allowances_encrypted),
+        salaryMethod: row.salaryMethod ?? row.salary_method ?? '',
+      },
+      statutory: this.readStatutory(row.statutoryEncrypted ?? row.statutory_encrypted),
+      emergencyContact: row.emergencyContact ?? row.emergency_contact ?? null,
+      nextOfKin: row.nextOfKin ?? row.next_of_kin ?? null,
+      qualifications: Array.isArray(row.qualifications) ? row.qualifications : [],
+      documents: Array.isArray(row.documents) ? row.documents : [],
+      verification: row.verification ?? null,
+      userId: row.userId ?? row.user_id ?? null,
+      accountLinked: Boolean(row.userId ?? row.user_id),
+      createdBy: row.createdBy ?? row.created_by ?? null,
+      createdAt: row.createdAt ?? row.created_at,
+      updatedAt: row.updatedAt ?? row.updated_at,
+    };
+  }
+
+  private readStatutory(encrypted: unknown) {
+    const json = this.decryptOptional(encrypted);
+    if (!json) return null;
+    try {
+      return JSON.parse(json);
+    } catch {
+      return null;
+    }
+  }
+
+  private async withUrls(record: any, client: any) {
+    if (!client) return record;
+    return {
+      ...record,
+      photoUrl: await this.signedUrl(client, (record as any).photoPath),
+      documentUrls: await Promise.all(
+        (record.documents ?? []).map(async (doc: any) => ({
+          ...doc,
+          url: await this.signedUrl(client, doc.path),
+        })),
+      ),
+    };
+  }
+
+  /**
+   * Registers a staff member as a personnel file. No user account is created or
+   * activated: that is a separate administrator action (`linkAccount`).
+   */
+  async create(dto: CreateStaffRegistrationDto, context: { userId?: string } = {}) {
+    const repository = this.repository();
+    const client = this.prisma?.client;
+    if (!client) throw new BadRequestException('Staff document storage is unavailable.');
+
+    const personal = dto.personal;
+    const employment = dto.employment;
+    const staffNumber = this.str(employment.employeeNumber) || (await this.nextStaffNumber());
+
+    const documents: Array<Record<string, any>> = [];
+    const uploaded: string[] = [];
+    let row: any = null;
+
+    try {
+      // The row is created first so every file lands under the real staff id.
+      row = await repository.create({
+        data: {
+          staffNumber,
+          firstName: this.str(personal.firstName),
+          middleName: this.str(personal.middleName) || null,
+          surname: this.str(personal.surname),
+          preferredName: this.str(personal.preferredName) || null,
+          dateOfBirth: personal.dateOfBirth || null,
+          gender: this.str(personal.gender) || null,
+          nationality: this.str(personal.nationality) || null,
+          idNumberEncrypted: this.encryptOptional(personal.idNumber),
+          phone: this.str(personal.phone),
+          altPhone: this.str(personal.altPhone) || null,
+          email: this.str(personal.email) || null,
+          maritalStatus: this.str(personal.maritalStatus) || null,
+          address: this.str(personal.address) || null,
+          county: this.str(personal.county) || null,
+          photoPath: null,
+          employeeNumber: this.str(employment.employeeNumber) || staffNumber,
+          jobTitle: this.str(employment.jobTitle),
+          department: this.str(employment.department),
+          employmentType: this.str(employment.employmentType),
+          startDate: employment.startDate || null,
+          probationPeriodMonths: this.str(employment.probationPeriodMonths) || null,
+          probationEnd: employment.probationEnd || null,
+          contractStart: employment.contractStart || null,
+          contractEnd: employment.contractEnd || null,
+          reportingManager: this.str(employment.reportingManager) || null,
+          workStation: this.str(employment.workStation) || null,
+          employmentStatus: this.str(employment.employmentStatus) || 'Active',
+          salaryEncrypted: this.encryptOptional(employment.salary),
+          allowancesEncrypted: this.encryptOptional(employment.allowances),
+          salaryMethod: this.str(employment.salaryMethod) || null,
+          statutoryEncrypted: dto.statutory
+            ? this.crypto.encrypt(JSON.stringify(dto.statutory))
+            : null,
+          emergencyContact: dto.emergencyContact ? JSON.parse(JSON.stringify(dto.emergencyContact)) : null,
+          nextOfKin: dto.nextOfKin ? JSON.parse(JSON.stringify(dto.nextOfKin)) : null,
+          qualifications: dto.qualifications?.length
+            ? JSON.parse(JSON.stringify(dto.qualifications))
+            : null,
+          documents: null,
+          verification: dto.verification ? JSON.parse(JSON.stringify(dto.verification)) : null,
+          userId: null,
+          createdBy: context.userId || null,
+        },
+      });
+
+      let photoPath: string | null = null;
+      if (personal.photoBase64) {
+        photoPath = await this.uploadFile(
+          client,
+          row.id,
+          'photo',
+          'staff-photo.png',
+          'image/png',
+          personal.photoBase64,
+        );
+        uploaded.push(photoPath);
+      }
+
+      for (const doc of dto.documents ?? []) {
+        const path = await this.uploadFile(
+          client,
+          row.id,
+          'documents',
+          doc.fileName,
+          doc.mimeType,
+          doc.dataBase64,
+        );
+        uploaded.push(path);
+        documents.push({
+          category: this.str(doc.category),
+          fileName: this.str(doc.fileName),
+          mimeType: this.str(doc.mimeType),
+          expiryDate: this.str(doc.expiryDate),
+          path,
+          uploadedAt: this.today(),
+          verificationStatus: 'Pending',
+        });
+      }
+
+      const updated = photoPath || documents.length
+        ? await repository.update({
+            where: { id: row.id },
+            data: { photoPath, documents: documents.length ? documents : null },
+          })
+        : row;
+
+      return this.withUrls(
+        { ...this.mapRecord(updated ?? row, client), photoPath, documents },
+        client,
+      );
+    } catch (error) {
+      if (uploaded.length) {
+        try {
+          await client.storage.from(STAFF_BUCKET).remove(uploaded);
+        } catch {
+          /* best effort */
+        }
+      }
+      if (row?.id) {
+        try {
+          await repository.delete({ where: { id: row.id } });
+        } catch {
+          /* best effort */
+        }
+      }
+      throw error;
+    }
+  }
+
+  async list(query?: StaffRegistrationQueryDto) {
+    const repository = this.repository();
+    const client = this.prisma?.client;
+    const rows = (await repository.findMany({ orderBy: { createdAt: 'DESC' }, take: 500 })) ?? [];
+
+    const needle = (query?.search ?? '').trim().toLowerCase();
+    const filtered = rows.filter((row: any) => {
+      const department = this.str(row.department);
+      const status = this.str(row.employmentStatus ?? row.employment_status);
+      if (query?.department && department !== query.department) return false;
+      if (query?.status && status !== query.status) return false;
+      if (!needle) return true;
+      return [
+        this.fullName(row),
+        row.staffNumber ?? row.staff_number,
+        row.jobTitle ?? row.job_title,
+        department,
+        row.email,
+        row.phone,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(needle);
+    });
+
+    return Promise.all(
+      filtered.map(async (row: any) => {
+        const record = this.mapRecord(row, client);
+        return {
+          ...record,
+          name: this.fullName(row),
+          photoUrl: await this.signedUrl(client, row.photoPath ?? row.photo_path),
+          statutory: undefined,
+          documents: (record.documents ?? []).map((doc: any) => ({
+            category: doc.category,
+            fileName: doc.fileName,
+            expiryDate: doc.expiryDate ?? '',
+            uploadedAt: doc.uploadedAt ?? '',
+          })),
+        };
+      }),
+    );
+  }
+
+  async getOne(id: string) {
+    const repository = this.repository();
+    const client = this.prisma?.client;
+    const row = await repository.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException(`Staff registration ${id} not found.`);
+
+    const record = this.mapRecord(row, client);
+    const photoPath = row.photoPath ?? row.photo_path ?? null;
+    return {
+      ...record,
+      name: this.fullName(row),
+      photoUrl: await this.signedUrl(client, photoPath),
+      documentUrls: await Promise.all(
+        (record.documents ?? []).map(async (doc: any) => ({
+          ...doc,
+          url: await this.signedUrl(client, doc.path),
+        })),
+      ),
+    };
+  }
+
+  /**
+   * Links (or unlinks) a system account to a registered staff member. This is
+   * the separate "activate access" step an authorised administrator performs.
+   */
+  async linkAccount(id: string, dto: LinkStaffAccountDto) {
+    const repository = this.repository();
+    const row = await repository.findUnique({ where: { id } });
+    if (!row) throw new NotFoundException(`Staff registration ${id} not found.`);
+
+    const userId = dto.unlink ? null : dto.userId || null;
+    if (!dto.unlink && !userId) {
+      throw new BadRequestException('Provide the user id to link, or mark the request as an unlink.');
+    }
+    const updated = await repository.update({ where: { id }, data: { userId } });
+    return this.mapRecord(updated, this.prisma?.client);
+  }
+}

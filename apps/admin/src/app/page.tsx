@@ -93,6 +93,8 @@ import CounsellorWorkspace from '../components/workforce/CounsellorWorkspace';
 import PsychiatristWorkspace from '../components/workforce/PsychiatristWorkspace';
 import PsychiatricNurseWorkspace from '../components/workforce/PsychiatricNurseWorkspace';
 import WorkReportsView from '../components/workforce/WorkReportsView';
+import StaffDirectory from '../components/StaffDirectory';
+import StaffRegistrationWizard from '../components/StaffRegistrationWizard';
 
 const MODULE_TITLES: Record<string, string> = {
   dashboard: 'Management Dashboard',
@@ -273,6 +275,9 @@ export default function AdminDashboardPage() {
   const [showCreatePassword, setShowCreatePassword] = useState<boolean>(false);
   const [creatingStaff, setCreatingStaff] = useState<boolean>(false);
   const [createStaffError, setCreateStaffError] = useState<string | null>(null);
+  // Staff registration (digital personnel file) — separate from account provisioning.
+  const [staffRegOpen, setStaffRegOpen] = useState(false);
+  const [staffRegRefresh, setStaffRegRefresh] = useState(0);
 
   // Edit Staff Form State
   const [editStaffForm, setEditStaffForm] = useState({
@@ -2200,6 +2205,25 @@ export default function AdminDashboardPage() {
           {/* Module: 12. Staff & Licence Roster */}
           {activeModule === 'staff' && (
             <div className="space-y-6">
+              {/* Digital personnel files: registration is separate from account provisioning. */}
+              <StaffDirectory
+                token={token}
+                apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+                canRegister={user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN'}
+                onRegister={() => setStaffRegOpen(true)}
+                refreshKey={staffRegRefresh}
+              />
+              {staffRegOpen && (
+                <StaffRegistrationWizard
+                  token={token}
+                  apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+                  onCancel={() => setStaffRegOpen(false)}
+                  onSaved={() => {
+                    setStaffRegOpen(false);
+                    setStaffRegRefresh((value) => value + 1);
+                  }}
+                />
+              )}
               {/* Administrator Staff Account Management Console: Visible to Super Admin & Facility Admin */}
               {(user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN') && (
                 <div className="bg-card p-6 rounded-2xl border border-border shadow-card space-y-5">
