@@ -9,6 +9,7 @@ import {
   FileText,
   Loader2,
   MessageSquare,
+  Pencil,
   Plus,
   Receipt,
   RefreshCw,
@@ -40,6 +41,15 @@ type StkModalState = {
   startingPaidKES: number;
   startingBalanceKES: number;
   retryable?: boolean;
+};
+
+/** Editing an invoice: its charge lines and discount, recomputed on save. */
+type EditModalState = {
+  invoice: any;
+  items: LineItem[];
+  discount: string;
+  dueDate: string;
+  saving: boolean;
 };
 
 const emptyItem = (): LineItem => ({ description: '', quantity: '1', unitPriceKES: '' });
@@ -112,6 +122,7 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
 
   const [sendModal, setSendModal] = useState<{ invoice: any; recipient: string } | null>(null);
   const [stkModal, setStkModal] = useState<StkModalState | null>(null);
+  const [editModal, setEditModal] = useState<EditModalState | null>(null);
   const stkCancelledRef = useRef(false);
 
   const authHeaders = useMemo(
@@ -215,6 +226,79 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
     setItems((current) =>
       current.map((item, i) => (i === index ? { ...item, ...patch } : item)),
     );
+  };
+
+  const updateEditItem = (index: number, patch: Partial<LineItem>) =>
+    setEditModal((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+          }
+        : current,
+    );
+
+  const openEditModal = async (invoice: any) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await fetch(`${apiUrl}/billing/invoices/${pick(invoice, 'id')}`, {
+        headers: authHeaders,
+      });
+      if (!res.ok) throw new Error(await errorMessage(res, 'Could not load the invoice.'));
+      const detail = await res.json();
+      const loaded: LineItem[] = (detail.items ?? []).map((item: any) => ({
+        description: String(item.description ?? ''),
+        quantity: String(item.quantity ?? 1),
+        unitPriceKES: String(item.unitPriceKES ?? ''),
+      }));
+      setEditModal({
+        invoice,
+        items: loaded.length ? loaded : [emptyItem()],
+        discount: String(pick(detail, 'discount') ?? 0),
+        dueDate: String(pick(detail, 'dueDate', 'due_date') ?? '').slice(0, 10),
+        saving: false,
+      });
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Could not load the invoice for editing.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateInvoice = async () => {
+    if (!editModal) return;
+    const cleanItems = editModal.items
+      .filter((item) => item.description.trim() && Number(item.unitPriceKES) >= 0)
+      .map((item) => ({
+        description: item.description.trim(),
+        quantity: Number(item.quantity) || 1,
+        unitPriceKES: Number(item.unitPriceKES),
+      }));
+    if (!cleanItems.length) {
+      setNotice({ type: 'error', text: 'An invoice needs at least one charge line.' });
+      return;
+    }
+    setEditModal((current) => (current ? { ...current, saving: true } : current));
+    setNotice(null);
+    try {
+      const res = await fetch(`${apiUrl}/billing/invoices/${pick(editModal.invoice, 'id')}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({
+          items: cleanItems,
+          discount: Number(editModal.discount) || 0,
+          dueDate: editModal.dueDate || undefined,
+        }),
+      });
+      if (!res.ok) throw new Error(await errorMessage(res, 'Could not update the invoice.'));
+      setEditModal(null);
+      setNotice({ type: 'success', text: 'Invoice updated and totals recalculated.' });
+      await fetchAll();
+    } catch (err: any) {
+      setNotice({ type: 'error', text: err?.message || 'Could not update the invoice.' });
+      setEditModal((current) => (current ? { ...current, saving: false } : current));
+    }
   };
 
   const handleCreateInvoice = async (event: React.FormEvent) => {
@@ -634,6 +718,15 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          title="Edit charges and discount"
+                          onClick={() => void openEditModal(invoice)}
+                          disabled={busy || String(pick(invoice, 'status') ?? '') === 'VOID'}
+                          className="p-2 rounded-lg border border-border text-muted-foreground hover:text-primary hover:border-primary/40 transition-all disabled:opacity-60"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                         {Number(pick(invoice, 'balanceKES', 'balance_due') ?? 0) > 0 && (
                           <button
                             type="button"
@@ -974,6 +1067,157 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {editModal && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4">
+          <div className="w-full max-w-3xl my-6 bg-card border border-border rounded-2xl p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-serif text-lg font-bold text-foreground">Edit invoice</h3>
+                <p className="text-xs text-muted-foreground mt-1">
+                  {pick(editModal.invoice, 'invoiceNumber', 'invoice_number')} · add, remove or reprice
+                  charges. Totals and the outstanding balance are recalculated on save.
+                </p>
+              </div>
+              <button type="button" onClick={() => setEditModal(null)}>
+                <X className="w-4 h-4 text-muted-foreground" />
+              </button>
+            </div>
+
+            <div className="overflow-x-auto border border-border rounded-xl">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-surface-subtle">
+                  <tr>
+                    <th className="px-3 py-2 font-semibold text-muted-foreground">Description</th>
+                    <th className="px-3 py-2 font-semibold text-muted-foreground w-20">Qty</th>
+                    <th className="px-3 py-2 font-semibold text-muted-foreground w-32">Unit (KES)</th>
+                    <th className="px-3 py-2 font-semibold text-muted-foreground w-32 text-right">Line total</th>
+                    <th className="px-3 py-2 w-10" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {editModal.items.map((item, index) => (
+                    <tr key={index} className="border-t border-border">
+                      <td className="px-3 py-2">
+                        <input
+                          value={item.description}
+                          onChange={(e) => updateEditItem(index, { description: e.target.value })}
+                          placeholder="e.g. Accommodation and meals"
+                          className="w-full bg-surface border border-border rounded-lg p-2 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          value={item.quantity}
+                          onChange={(e) => updateEditItem(index, { quantity: e.target.value })}
+                          className="w-full bg-surface border border-border rounded-lg p-2 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <input
+                          value={item.unitPriceKES}
+                          onChange={(e) => updateEditItem(index, { unitPriceKES: e.target.value })}
+                          className="w-full bg-surface border border-border rounded-lg p-2 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono">
+                        {money((Number(item.quantity) || 1) * (Number(item.unitPriceKES) || 0))}
+                      </td>
+                      <td className="px-3 py-2">
+                        <button
+                          type="button"
+                          title="Remove charge"
+                          onClick={() =>
+                            setEditModal((current) =>
+                              current
+                                ? { ...current, items: current.items.filter((_, i) => i !== index) }
+                                : current,
+                            )
+                          }
+                          className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setEditModal((current) =>
+                    current ? { ...current, items: [...current.items, emptyItem()] } : current,
+                  )
+                }
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:text-foreground"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add charge
+              </button>
+              <label className="block text-xs">
+                <span className="block font-semibold text-foreground mb-1.5">Discount (KES)</span>
+                <input
+                  value={editModal.discount}
+                  onChange={(e) => setEditModal({ ...editModal, discount: e.target.value })}
+                  className="w-32 bg-surface border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                />
+              </label>
+              <label className="block text-xs">
+                <span className="block font-semibold text-foreground mb-1.5">Due date</span>
+                <input
+                  type="date"
+                  value={editModal.dueDate}
+                  onChange={(e) => setEditModal({ ...editModal, dueDate: e.target.value })}
+                  className="bg-surface border border-border rounded-xl p-2.5 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                />
+              </label>
+            </div>
+
+            {(() => {
+              const subtotal = editModal.items.reduce(
+                (sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPriceKES) || 0),
+                0,
+              );
+              const discount = Math.min(subtotal, Math.max(0, Number(editModal.discount) || 0));
+              return (
+                <div className="flex justify-end gap-6 text-xs">
+                  <span className="text-muted-foreground">
+                    Subtotal <span className="font-mono text-foreground">{money(subtotal)}</span>
+                  </span>
+                  <span className="text-muted-foreground">
+                    Discount <span className="font-mono text-foreground">-{money(discount)}</span>
+                  </span>
+                  <span className="font-semibold text-primary">
+                    Total <span className="font-mono">{money(subtotal - discount)}</span>
+                  </span>
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditModal(null)}
+                className="px-4 py-2.5 rounded-xl border border-border text-xs font-semibold text-muted-foreground hover:text-foreground"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleUpdateInvoice()}
+                disabled={editModal.saving}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-primary-foreground rounded-xl text-xs font-bold hover:bg-primary-hover transition-all disabled:opacity-60"
+              >
+                {editModal.saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                Save invoice
+              </button>
+            </div>
           </div>
         </div>
       )}

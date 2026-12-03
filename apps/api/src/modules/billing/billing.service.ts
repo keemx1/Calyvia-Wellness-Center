@@ -34,6 +34,16 @@ export interface RecordPaymentDto {
   receivedBy: string;
 }
 
+/** Line items and discount on an existing invoice may be corrected before payment. */
+export interface UpdateInvoiceDto {
+  items?: Array<{ description: string; quantity: number; unitPriceKES: number }>;
+  discount?: number;
+  dueDate?: string;
+  notes?: string;
+  billToName?: string;
+  billToPhone?: string;
+}
+
 /**
  * Admission programme types billed by the automatic run, mapped to the published
  * tariff package they are charged at. Types without a published package are
@@ -147,6 +157,101 @@ export class BillingService {
       throw new Error('Database connection unavailable');
     } catch (err: any) {
       throw new BadRequestException(`Failed to create invoice: ${err.message || 'Database error'}`);
+    }
+  }
+
+  /**
+   * Correct a raised invoice: add, remove or reprice charge lines and change
+   * the discount. Totals and the outstanding balance are recomputed, and the
+   * payment status follows the new totals. Void invoices cannot be edited.
+   */
+  async updateInvoice(id: string, dto: UpdateInvoiceDto) {
+    const invoice = await this.getInvoiceOrThrow(id);
+    const status = String(this.invoiceValue(invoice, 'status') ?? '');
+    if (status === InvoiceStatus.VOID) {
+      throw new BadRequestException('A voided invoice cannot be edited.');
+    }
+
+    const currentItems = this.prisma.invoiceItem?.findMany
+      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })) ?? []
+      : [];
+    const useNewItems = Array.isArray(dto.items);
+    const items = useNewItems ? dto.items! : currentItems;
+
+    if (useNewItems && items.length === 0) {
+      throw new BadRequestException('An invoice must contain at least one charge line.');
+    }
+    for (const item of items) {
+      if (!String(item?.description ?? '').trim()) {
+        throw new BadRequestException('Every charge line needs a description.');
+      }
+      if (!(Number(item?.unitPriceKES) >= 0)) {
+        throw new BadRequestException('Every charge line needs a valid amount.');
+      }
+    }
+
+    const subtotal = items.reduce(
+      (sum, item) => sum + (Number(item.quantity) || 1) * (Number(item.unitPriceKES) || 0),
+      0,
+    );
+    const discount = Math.min(
+      subtotal,
+      Math.max(0, Number(dto.discount ?? invoice.discount ?? 0)),
+    );
+    const totalAmount = Math.max(0, subtotal - discount);
+    const paidAmount = Number(
+      this.invoiceValue(invoice, 'paidAmountKES', 'paid_amount') ?? 0,
+    );
+    const balance = Math.max(0, totalAmount - paidAmount);
+    const nextStatus =
+      balance === 0 && paidAmount > 0
+        ? InvoiceStatus.FULLY_PAID
+        : paidAmount > 0
+          ? InvoiceStatus.PARTIALLY_PAID
+          : InvoiceStatus.ISSUED;
+
+    const notes = dto.notes?.trim()
+      ? dto.notes.trim()
+      : `${String(invoice.notes ?? '')} | Edited ${new Date().toISOString().slice(0, 10)}`.replace(
+          /^\s*\|\s*/,
+          '',
+        );
+
+    try {
+      if (useNewItems) {
+        for (const existing of currentItems) {
+          await this.prisma.invoiceItem.delete({ where: { id: existing.id } });
+        }
+        for (const item of items) {
+          await this.prisma.invoiceItem.create({
+            data: {
+              invoiceId: id,
+              description: item.description,
+              quantity: Number(item.quantity) || 1,
+              unitPriceKES: Number(item.unitPriceKES) || 0,
+              lineTotal: (Number(item.quantity) || 1) * (Number(item.unitPriceKES) || 0),
+            },
+          });
+        }
+      }
+
+      const updated = await this.prisma.invoice.update({
+        where: { id },
+        data: {
+          subtotal,
+          discount,
+          totalAmountKES: totalAmount,
+          balanceKES: balance,
+          status: nextStatus as any,
+          notes,
+          ...(dto.dueDate ? { dueDate: new Date(dto.dueDate) } : {}),
+          ...(dto.billToName?.trim() ? { billToName: dto.billToName.trim() } : {}),
+          ...(dto.billToPhone?.trim() ? { billToPhone: dto.billToPhone.trim() } : {}),
+        },
+      });
+      return updated;
+    } catch (err: any) {
+      throw new BadRequestException(`Failed to update invoice: ${err.message || 'Database error'}`);
     }
   }
 
@@ -411,6 +516,24 @@ export class BillingService {
 
     await this.prisma.invoice.delete({ where: { id } });
     return { success: true, id, invoiceNumber: this.invoiceNumber(invoice) };
+  }
+
+  /** One invoice with its charge lines, for the billing edit form. */
+  async getInvoice(id: string) {
+    const invoice = await this.getInvoiceOrThrow(id);
+    const rows = this.prisma.invoiceItem?.findMany
+      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })) ?? []
+      : [];
+    return {
+      ...invoice,
+      items: rows.map((item: any) => ({
+        id: item.id,
+        description: item.description,
+        quantity: Number(item.quantity) || 1,
+        unitPriceKES: Number(item.unitPriceKES) || 0,
+        lineTotal: Number(item.lineTotal ?? (Number(item.quantity) || 1) * (Number(item.unitPriceKES) || 0)),
+      })),
+    };
   }
 
   async getInvoices(patientId?: string) {

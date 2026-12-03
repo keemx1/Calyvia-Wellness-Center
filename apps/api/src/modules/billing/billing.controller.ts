@@ -1,7 +1,7 @@
-import { Controller, Get, Post, Delete, Body, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { BillingService, CreateInvoiceDto, RecordPaymentDto } from './billing.service';
+import { BillingService, CreateInvoiceDto, RecordPaymentDto, UpdateInvoiceDto } from './billing.service';
 import { TriggerMpesaStkDto } from './dto/trigger-mpesa-stk.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -36,6 +36,14 @@ export class BillingController {
   @ApiOperation({ summary: 'Create a manual invoice with line items' })
   async createInvoice(@Body() dto: CreateInvoiceDto) {
     return this.billingService.createInvoice(dto);
+  }
+
+  @Patch('invoices/:id')
+  @Roles(...BILLING_ROLES)
+  @AuditLog({ action: 'UPDATE_INVOICE', resource: 'INVOICE' })
+  @ApiOperation({ summary: 'Edit an invoice: add, remove or reprice charges and apply a discount' })
+  async updateInvoice(@Param('id') id: string, @Body() dto: UpdateInvoiceDto) {
+    return this.billingService.updateInvoice(id, dto);
   }
 
   @Post('invoices/auto')
@@ -100,6 +108,13 @@ export class BillingController {
   @ApiOperation({ summary: 'List invoices with manual bill-to details, optionally for one patient' })
   async getInvoices(@Query('patientId') patientId?: string) {
     return this.billingService.getInvoices(patientId);
+  }
+
+  @Get('invoices/:id')
+  @Roles(...BILLING_ROLES)
+  @ApiOperation({ summary: 'One invoice with its charge lines (for editing)' })
+  async getInvoice(@Param('id') id: string) {
+    return this.billingService.getInvoice(id);
   }
 
   @Get('payments')

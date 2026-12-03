@@ -276,4 +276,98 @@ describe('BillingService (Invoicing Center)', () => {
     ).rejects.toThrow(/exceeds the invoice balance/);
     expect(mockMpesa.initiateStk).not.toHaveBeenCalled();
   });
+
+  it('recomputes the invoice totals when charges are added, removed or repriced', async () => {
+    mockPrisma.invoice.findUnique.mockResolvedValue({
+      id: 'inv-test-1',
+      invoiceNumber: 'INV-2026-0042',
+      subtotal: 105000,
+      discount: 0,
+      totalAmountKES: 105000,
+      paidAmountKES: 40000,
+      balanceKES: 65000,
+      notes: 'Source: MANUAL',
+    });
+
+    await service.updateInvoice('inv-test-1', {
+      items: [
+        { description: 'Month 1 - Accommodation and meals', quantity: 1, unitPriceKES: 40000 },
+        { description: 'Month 1 - Individual counselling', quantity: 2, unitPriceKES: 10000 },
+      ],
+      discount: 5000,
+    });
+
+    // The old charge line is replaced by the two edited lines.
+    expect(mockPrisma.invoiceItem.delete).toHaveBeenCalledWith({ where: { id: 'item-1' } });
+    expect(mockPrisma.invoiceItem.create).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.invoice.update).toHaveBeenCalledWith({
+      where: { id: 'inv-test-1' },
+      data: expect.objectContaining({
+        subtotal: 60000,
+        discount: 5000,
+        totalAmountKES: 55000,
+        balanceKES: 15000,
+        status: 'PARTIALLY_PAID',
+      }),
+    });
+  });
+
+  it('never lets the balance fall below zero when an edited invoice is already settled', async () => {
+    mockPrisma.invoice.findUnique.mockResolvedValue({
+      id: 'inv-test-1',
+      invoiceNumber: 'INV-2026-0042',
+      paidAmountKES: 90000,
+      notes: 'Source: MANUAL',
+    });
+
+    await service.updateInvoice('inv-test-1', {
+      items: [{ description: 'Reduced charge', quantity: 1, unitPriceKES: 50000 }],
+    });
+
+    expect(mockPrisma.invoice.update).toHaveBeenCalledWith({
+      where: { id: 'inv-test-1' },
+      data: expect.objectContaining({ totalAmountKES: 50000, balanceKES: 0, status: 'FULLY_PAID' }),
+    });
+  });
+
+  it('clamps a discount at the invoice subtotal', async () => {
+    await service.updateInvoice('inv-test-1', {
+      items: [{ description: 'Single charge', quantity: 1, unitPriceKES: 20000 }],
+      discount: 999999,
+    });
+
+    expect(mockPrisma.invoice.update).toHaveBeenCalledWith({
+      where: { id: 'inv-test-1' },
+      data: expect.objectContaining({ subtotal: 20000, discount: 20000, totalAmountKES: 0 }),
+    });
+  });
+
+  it('refuses to empty an invoice of charge lines', async () => {
+    await expect(service.updateInvoice('inv-test-1', { items: [] })).rejects.toThrow(
+      /at least one charge line/,
+    );
+    expect(mockPrisma.invoice.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to edit a voided invoice', async () => {
+    mockPrisma.invoice.findUnique.mockResolvedValue({
+      id: 'inv-test-1',
+      invoiceNumber: 'INV-2026-0042',
+      status: 'VOID',
+    });
+
+    await expect(
+      service.updateInvoice('inv-test-1', {
+        items: [{ description: 'Charge', quantity: 1, unitPriceKES: 100 }],
+      }),
+    ).rejects.toThrow(/voided invoice/);
+  });
+
+  it('returns an invoice with its charge lines for the edit form', async () => {
+    const invoice = await service.getInvoice('inv-test-1');
+
+    expect(invoice.items).toEqual([
+      expect.objectContaining({ id: 'item-1', description: 'Detox', lineTotal: 105000 }),
+    ]);
+  });
 });
