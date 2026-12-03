@@ -3,24 +3,30 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Ban,
   CheckCircle2,
   Download,
   FileText,
+  KeyRound,
   Link2,
   Loader2,
   MinusCircle,
+  Pencil,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
+  Unlink,
   UserPlus,
   Users,
   X,
 } from 'lucide-react';
+import StaffRegistrationWizard from './StaffRegistrationWizard';
 
 export interface StaffDirectoryProps {
   token: string | null;
   apiUrl: string;
-  /** true for SUPER_ADMIN / FACILITY_ADMIN */
+  /** true for SUPER_ADMIN / FACILITY_ADMIN — may manage staff (register + update) */
   canRegister?: boolean;
   /** opens the registration wizard */
   onRegister: () => void;
@@ -40,6 +46,25 @@ const DEPARTMENT_OPTIONS = [
 ];
 
 const EMPLOYMENT_STATUS_OPTIONS = ['Active', 'On Leave', 'Suspended', 'Resigned', 'Terminated'];
+
+/** System access roles (UserRole). Sent to the API as the raw enum string. */
+const USER_ROLE_OPTIONS: Array<[string, string]> = [
+  ['SUPER_ADMIN', 'Super admin'],
+  ['FACILITY_ADMIN', 'Facility admin'],
+  ['MEDICAL_DIRECTOR', 'Medical director'],
+  ['DOCTOR_PSYCHIATRIST', 'Doctor / Psychiatrist'],
+  ['NURSE', 'Nurse'],
+  ['COUNSELLOR', 'Counsellor'],
+  ['PHARMACIST', 'Pharmacist'],
+  ['ADMISSIONS_FRONT_DESK', 'Admissions / Front desk'],
+  ['FINANCE_BILLING', 'Finance / Billing'],
+  ['INVENTORY_STORE', 'Inventory / Store'],
+  ['MANAGEMENT_EXECUTIVE', 'Management executive'],
+  ['DIGITAL_MARKETER', 'Digital marketer'],
+  ['JANITOR', 'Janitor'],
+  ['SECURITY_OFFICER', 'Security officer'],
+  ['CHEF', 'Chef'],
+];
 
 const CHECKLIST_ORDER = [
   'National ID / Passport verified',
@@ -145,6 +170,9 @@ async function errorMessage(res: Response, fallback: string): Promise<string> {
   return body?.message || fallback;
 }
 
+const accountInputClass =
+  'w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20';
+
 /* ------------------------------------------------------------------ */
 /* Profile building blocks                                             */
 /* ------------------------------------------------------------------ */
@@ -192,6 +220,7 @@ export default function StaffDirectory({
   const [department, setDepartment] = useState('');
   const [status, setStatus] = useState('');
   const [profile, setProfile] = useState<ProfileModalState | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${token || ''}` }), [token]);
 
@@ -261,6 +290,26 @@ export default function StaffDirectory({
           loading: false,
           error: err?.message || 'Could not load the personnel file.',
         });
+      }
+    },
+    [apiUrl, authHeaders, token],
+  );
+
+  /**
+   * Reloads the open personnel file without the loading flash, so panels that
+   * just acted (wizard save, system account) stay mounted and their success
+   * messages remain visible.
+   */
+  const refreshProfile = useCallback(
+    async (id: string) => {
+      if (!token || !id) return;
+      try {
+        const res = await fetch(`${apiUrl}/staff-registrations/${id}`, { headers: authHeaders });
+        if (!res.ok) return;
+        const record = await res.json();
+        setProfile((current) => (current ? { ...current, record, error: null } : current));
+      } catch {
+        /* keep the record currently on screen */
       }
     },
     [apiUrl, authHeaders, token],
@@ -446,14 +495,26 @@ export default function StaffDirectory({
                   {text(profile.record?.staffNumber) || text(profile.summary?.staffNumber) || '—'}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setProfile(null)}
-                title="Close"
-                className="rounded-xl border border-border bg-card p-2 text-muted-foreground transition hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                {canRegister && profile.record && (
+                  <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary-soft"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Update details
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setProfile(null)}
+                  title="Close"
+                  className="rounded-xl border border-border bg-card p-2 text-muted-foreground transition hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="max-h-[75vh] space-y-4 overflow-y-auto p-5">
@@ -472,11 +533,34 @@ export default function StaffDirectory({
               )}
 
               {!profile.loading && !profile.error && profile.record && (
-                <ProfileBody record={profile.record} />
+                <ProfileBody
+                  record={profile.record}
+                  token={token}
+                  apiUrl={apiUrl}
+                  onChanged={() => {
+                    void refreshProfile(text(profile.record?.id));
+                    void fetchList();
+                  }}
+                />
               )}
             </div>
           </div>
         </div>
+      )}
+
+      {/* Update details — the registration wizard in edit mode */}
+      {profile && editing && profile.record && (
+        <StaffRegistrationWizard
+          token={token}
+          apiUrl={apiUrl}
+          record={profile.record}
+          onCancel={() => setEditing(false)}
+          onSaved={(saved) => {
+            setEditing(false);
+            void refreshProfile(text(saved?.id) || text(profile.record?.id));
+            void fetchList();
+          }}
+        />
       )}
     </div>
   );
@@ -486,7 +570,17 @@ export default function StaffDirectory({
 /* Personnel file body                                                 */
 /* ------------------------------------------------------------------ */
 
-function ProfileBody({ record }: { record: any }) {
+function ProfileBody({
+  record,
+  token,
+  apiUrl,
+  onChanged,
+}: {
+  record: any;
+  token: string | null;
+  apiUrl: string;
+  onChanged: () => void;
+}) {
   const personal = record?.personal ?? {};
   const employment = record?.employment ?? {};
   const statutory = record?.statutory ?? {};
@@ -546,10 +640,12 @@ function ProfileBody({ record }: { record: any }) {
       <div className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 p-3 text-xs text-foreground/80">
         <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
         <div>
-          System login: not activated by profile creation. Assign role and permissions through the separate
-          access-control workflow.
+          System login: not activated by profile creation. Saving a profile does not create a login — access is granted
+          separately through the System account panel below.
         </div>
       </div>
+
+      <SystemAccountPanel record={record} token={token} apiUrl={apiUrl} onChanged={onChanged} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ProfileGroup title="Personal information">
@@ -721,4 +817,376 @@ function ProfileBody({ record }: { record: any }) {
 
 function compactValues(values: Record<string, any>): boolean {
   return Object.values(values ?? {}).some((value) => text(value));
+}
+
+/* ------------------------------------------------------------------ */
+/* System account — the separate access-activation step                */
+/* ------------------------------------------------------------------ */
+
+function SystemAccountPanel({
+  record,
+  token,
+  apiUrl,
+  onChanged,
+}: {
+  record: any;
+  token: string | null;
+  apiUrl: string;
+  onChanged: () => void;
+}) {
+  const registrationId = text(record?.id);
+  const userId = text(record?.userId);
+  const accountLinked = Boolean(record?.accountLinked ?? userId);
+  const displayName =
+    text(record?.name) ||
+    [text(record?.personal?.firstName), text(record?.personal?.surname)].filter(Boolean).join(' ') ||
+    'this staff member';
+
+  const [accountRow, setAccountRow] = useState<any | null>(null);
+  const [roleChoice, setRoleChoice] = useState('');
+  const [initialPassword, setInitialPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  /** The account list carries the current role; a miss just leaves the picker blank. */
+  const loadAccounts = useCallback(async () => {
+    if (!accountLinked || !userId) {
+      setAccountRow(null);
+      return;
+    }
+    try {
+      const res = await fetch(`${apiUrl}/staff/accounts`, {
+        headers: { Authorization: `Bearer ${token || ''}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const rows: any[] = Array.isArray(data) ? data : [];
+      setAccountRow(rows.find((row) => text(row?.id) === userId) ?? null);
+    } catch {
+      setAccountRow(null);
+    }
+  }, [accountLinked, apiUrl, token, userId]);
+
+  useEffect(() => {
+    void loadAccounts();
+  }, [loadAccounts]);
+
+  useEffect(() => {
+    const currentRole = text(accountRow?.role);
+    if (currentRole) setRoleChoice(currentRole);
+  }, [accountRow]);
+
+  /** Keep a role coming from elsewhere visible in the picker. */
+  const roleOptions: Array<[string, string]> =
+    roleChoice && !USER_ROLE_OPTIONS.some(([value]) => value === roleChoice)
+      ? [[roleChoice, roleChoice], ...USER_ROLE_OPTIONS]
+      : USER_ROLE_OPTIONS;
+
+  const run = async (path: string, method: 'POST' | 'PATCH', body: Record<string, any>, success: string) => {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const res = await fetch(`${apiUrl}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token || ''}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(await errorMessage(res, 'The system account could not be updated.'));
+      setNotice(success);
+      setInitialPassword('');
+      setNewPassword('');
+      void loadAccounts();
+      onChanged();
+    } catch (err: any) {
+      setError(err?.message || 'The system account could not be updated.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createAccount = () => {
+    const password = initialPassword.trim();
+    if (!roleChoice) {
+      setError('Select the system role before creating the account.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('The temporary password must be at least 8 characters.');
+      return;
+    }
+    void run(
+      `/staff-registrations/${registrationId}/account`,
+      'POST',
+      { role: roleChoice, initialPassword: password },
+      'System account created and linked to this personnel file.',
+    );
+  };
+
+  const changeRole = () => {
+    const role = roleChoice.trim();
+    if (!role) {
+      setError('Select the system role to apply.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Change system role for ${displayName} to ${role}? This changes what they can access immediately.`,
+      )
+    ) {
+      return;
+    }
+    void run(`/staff/${userId}`, 'PATCH', { role }, `System role changed to ${role}.`);
+  };
+
+  const resetPassword = () => {
+    const password = newPassword.trim();
+    if (password.length < 8) {
+      setError('The new temporary password must be at least 8 characters.');
+      return;
+    }
+    void run(
+      `/staff/${userId}/reset-password`,
+      'POST',
+      { newPassword: password },
+      'Temporary password reset. Share it with the staff member securely.',
+    );
+  };
+
+  const setStatus = (status: 'ACTIVE' | 'SUSPENDED') => {
+    const message =
+      status === 'SUSPENDED'
+        ? `Suspend the system account for ${displayName}? They will not be able to sign in until the account is reactivated.`
+        : `Reactivate the system account for ${displayName}? They will be able to sign in again.`;
+    if (!window.confirm(message)) return;
+    void run(
+      `/staff/${userId}/status`,
+      'PATCH',
+      { status },
+      status === 'SUSPENDED' ? 'System account suspended.' : 'System account reactivated.',
+    );
+  };
+
+  const unlinkAccount = () => {
+    if (
+      !window.confirm(
+        `Unlink the system account from ${displayName}'s personnel file? The login stays in the user list but is no longer connected to this staff record.`,
+      )
+    ) {
+      return;
+    }
+    void run(
+      `/staff-registrations/${registrationId}/account`,
+      'PATCH',
+      { unlink: true },
+      'System account unlinked from the personnel file.',
+    );
+  };
+
+  /** null when the account row could not be loaded — both actions stay available then. */
+  const activeNow =
+    accountRow && typeof accountRow.isActive === 'boolean' ? Boolean(accountRow.isActive) : null;
+
+  return (
+    <ProfileGroup title="System account">
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+          accountLinked
+            ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+            : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+        }`}
+      >
+        <Link2 className="h-3 w-3" />
+        {accountLinked ? 'System account linked' : 'System account not linked'}
+      </span>
+
+      {accountLinked ? (
+        <>
+          <div className="mt-2">
+            <DetailRow label="Linked user ID" value={userId} />
+            <DetailRow label="Current role" value={text(accountRow?.role)} />
+            <DetailRow label="Account status" value={accountRow ? (accountRow.isActive ? 'Active' : 'Inactive') : ''} />
+            {!accountRow && <EmptyLine>Role and status could not be loaded — use the controls below.</EmptyLine>}
+          </div>
+
+          {/* Role */}
+          <div className="mt-4 rounded-xl border border-border bg-surface-subtle p-4">
+            <h4 className="text-xs font-semibold text-foreground">System role</h4>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Changing the role changes what the staff member can access immediately.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block min-w-0">
+                <span className="mb-1.5 block text-xs font-semibold text-foreground">Role</span>
+                <select
+                  value={roleChoice}
+                  onChange={(event) => setRoleChoice(event.target.value)}
+                  className={accountInputClass}
+                >
+                  <option value="">Select role</option>
+                  {roleOptions.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={changeRole}
+                  disabled={busy || !roleChoice || roleChoice === text(accountRow?.role)}
+                  className="flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Pencil className="h-3.5 w-3.5" />}
+                  Change role
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Reset password */}
+          <div className="mt-3 rounded-xl border border-border bg-surface-subtle p-4">
+            <h4 className="text-xs font-semibold text-foreground">Reset password</h4>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Sets a new temporary password (minimum 8 characters). Share it securely and ask the staff member to change
+              it after signing in.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block min-w-0">
+                <span className="mb-1.5 block text-xs font-semibold text-foreground">New temporary password</span>
+                <input
+                  type="password"
+                  value={newPassword}
+                  autoComplete="new-password"
+                  placeholder="Minimum 8 characters"
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  className={accountInputClass}
+                />
+              </label>
+              <div className="flex items-end">
+                <button
+                  type="button"
+                  onClick={resetPassword}
+                  disabled={busy}
+                  className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-surface-subtle hover:text-foreground disabled:opacity-60"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Reset password
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Suspend / reactivate / unlink */}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            {activeNow !== false && (
+              <button
+                type="button"
+                onClick={() => setStatus('SUSPENDED')}
+                disabled={busy}
+                className="flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3 py-2 text-xs font-semibold text-destructive transition hover:border-destructive/60 disabled:opacity-60"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                Suspend account
+              </button>
+            )}
+            {activeNow !== true && (
+              <button
+                type="button"
+                onClick={() => setStatus('ACTIVE')}
+                disabled={busy}
+                className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-surface-subtle hover:text-foreground disabled:opacity-60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                Reactivate account
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={unlinkAccount}
+              disabled={busy}
+              className="flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3 py-2 text-xs font-semibold text-destructive transition hover:border-destructive/60 disabled:opacity-60"
+            >
+              <Unlink className="h-3.5 w-3.5" />
+              Unlink account
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="mt-3 rounded-xl border border-border bg-surface-subtle p-4">
+          <h4 className="text-xs font-semibold text-foreground">Create system account</h4>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            This is the separate access-activation step: saving a profile never creates a login. Assign the role and a
+            temporary password here to grant access.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block min-w-0">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">
+                Role<span className="text-destructive"> *</span>
+              </span>
+              <select
+                value={roleChoice}
+                onChange={(event) => setRoleChoice(event.target.value)}
+                className={accountInputClass}
+              >
+                <option value="">Select role</option>
+                {roleOptions.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block min-w-0">
+              <span className="mb-1.5 block text-xs font-semibold text-foreground">
+                Temporary password<span className="text-destructive"> *</span>
+              </span>
+              <input
+                type="password"
+                value={initialPassword}
+                autoComplete="new-password"
+                placeholder="Minimum 8 characters"
+                onChange={(event) => setInitialPassword(event.target.value)}
+                className={accountInputClass}
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            onClick={createAccount}
+            disabled={busy}
+            className="mt-3 flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover disabled:opacity-60"
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
+            Create system account
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-3 text-xs text-destructive">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-700 dark:text-emerald-300">
+          <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{notice}</span>
+        </div>
+      )}
+
+      <div className="mt-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 p-3 text-xs text-foreground/80">
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+        <div>
+          <span className="font-semibold text-foreground">Account security:</span> Saving a profile does not create a
+          login. Access is granted separately here — assign a role and a temporary password, and hand the credentials
+          over securely.
+        </div>
+      </div>
+    </ProfileGroup>
+  );
 }

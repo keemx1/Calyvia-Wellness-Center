@@ -1,15 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsEnum,
   IsIn,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
+import { UserRole } from '@calyvia/shared';
 
 /**
  * Staff registration from the owner's staff management prototype.
@@ -210,6 +214,61 @@ export class CreateStaffRegistrationDto {
   @ApiPropertyOptional({ type: StaffVerificationDto })
   @IsOptional() @ValidateNested() @Type(() => StaffVerificationDto)
   verification?: StaffVerificationDto;
+}
+
+/**
+ * Completing a personnel file: every section is optional so an administrator can
+ * fill in only what is missing on an existing staff member's profile.
+ */
+export class UpdateStaffRegistrationDto {
+  @ApiPropertyOptional({ type: () => PartialType(StaffPersonalDto) })
+  @IsOptional() @ValidateNested() @Type(() => StaffPersonalDto)
+  personal?: Partial<StaffPersonalDto>;
+
+  @ApiPropertyOptional({ type: () => PartialType(StaffEmploymentDto) })
+  @IsOptional() @ValidateNested() @Type(() => StaffEmploymentDto)
+  employment?: Partial<StaffEmploymentDto>;
+
+  @ApiPropertyOptional({ type: StaffStatutoryDto })
+  @IsOptional() @ValidateNested() @Type(() => StaffStatutoryDto)
+  statutory?: StaffStatutoryDto;
+
+  @ApiPropertyOptional({ type: StaffContactDto })
+  @IsOptional() @ValidateNested() @Type(() => StaffContactDto)
+  emergencyContact?: StaffContactDto;
+
+  @ApiPropertyOptional({ type: StaffContactDto })
+  @IsOptional() @ValidateNested() @Type(() => StaffContactDto)
+  nextOfKin?: StaffContactDto;
+
+  @ApiPropertyOptional({ type: [StaffQualificationDto] })
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => StaffQualificationDto)
+  qualifications?: StaffQualificationDto[];
+
+  @ApiPropertyOptional({ type: [StaffDocumentDto] })
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => StaffDocumentDto)
+  documents?: StaffDocumentDto[];
+
+  @ApiPropertyOptional({ type: StaffVerificationDto })
+  @IsOptional() @ValidateNested() @Type(() => StaffVerificationDto)
+  verification?: StaffVerificationDto;
+}
+
+/**
+ * Giving a registered staff member system access. This is the separate
+ * administrator action the prototype calls for: the personnel file exists first,
+ * and only now is a login created and linked to it.
+ */
+export class ProvisionStaffAccountDto {
+  @ApiProperty({ enum: UserRole, example: UserRole.COUNSELLOR })
+  @IsEnum(UserRole, { message: 'A valid institutional system role must be selected' })
+  @IsNotEmpty()
+  role!: UserRole;
+
+  @ApiProperty({ example: 'TempPass2026!' })
+  @IsString()
+  @MinLength(8, { message: 'Initial temporary password must be at least 8 characters long.' })
+  initialPassword!: string;
 }
 
 export class StaffRegistrationQueryDto {

@@ -10,8 +10,11 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import {
   CreateStaffRegistrationDto,
   LinkStaffAccountDto,
+  ProvisionStaffAccountDto,
   StaffRegistrationQueryDto,
+  UpdateStaffRegistrationDto,
 } from './dto/staff-registration.dto';
+import { StaffService } from './staff.service';
 import { StaffRegistrationService } from './staff-registration.service';
 
 const WRITE_ROLES = [UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN];
@@ -26,7 +29,10 @@ const READ_ROLES = [
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class StaffRegistrationController {
-  constructor(private readonly service: StaffRegistrationService) {}
+  constructor(
+    private readonly service: StaffRegistrationService,
+    private readonly staffService: StaffService,
+  ) {}
 
   @Get()
   @Roles(...READ_ROLES)
@@ -50,6 +56,43 @@ export class StaffRegistrationController {
   })
   create(@Body() dto: CreateStaffRegistrationDto, @CurrentUser('id') userId: string) {
     return this.service.create(dto, { userId });
+  }
+
+  @Patch(':id')
+  @Roles(...WRITE_ROLES)
+  @AuditLog({ action: 'UPDATE_STAFF_REGISTRATION', resource: 'STAFF_REGISTRATION' })
+  @ApiOperation({
+    summary: 'Complete or correct a personnel file — fill in whatever is missing',
+  })
+  update(@Param('id') id: string, @Body() dto: UpdateStaffRegistrationDto) {
+    return this.service.update(id, dto);
+  }
+
+  @Post(':id/account')
+  @Roles(...WRITE_ROLES)
+  @AuditLog({ action: 'PROVISION_STAFF_ACCOUNT', resource: 'STAFF_REGISTRATION' })
+  @ApiOperation({
+    summary: 'Give a registered staff member system access and link it to their record',
+  })
+  async provisionAccount(
+    @Param('id') id: string,
+    @Body() dto: ProvisionStaffAccountDto,
+    @CurrentUser() user: any,
+  ) {
+    const record = await this.service.getOne(id);
+    const account = await this.staffService.createStaffAccount(user, {
+      fullName: record.name || [record.personal?.firstName, record.personal?.surname].filter(Boolean).join(' '),
+      email: record.personal?.email,
+      phone: record.personal?.phone,
+      department: record.employment?.department,
+      jobTitle: record.employment?.jobTitle,
+      role: dto.role,
+      initialPassword: dto.initialPassword,
+    } as any);
+    const userId = (account as any)?.id ?? (account as any)?.user?.id;
+    if (!userId) return { account, registration: record };
+    const registration = await this.service.linkAccount(id, { userId } as LinkStaffAccountDto);
+    return { account, registration };
   }
 
   @Patch(':id/account')

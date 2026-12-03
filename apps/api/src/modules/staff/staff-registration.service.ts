@@ -7,6 +7,7 @@ import {
   CreateStaffRegistrationDto,
   LinkStaffAccountDto,
   StaffRegistrationQueryDto,
+  UpdateStaffRegistrationDto,
 } from './dto/staff-registration.dto';
 
 const STAFF_BUCKET = 'staff-documents';
@@ -405,6 +406,133 @@ export class StaffRegistrationService {
         })),
       ),
     };
+  }
+
+  /**
+   * Completes or corrects a personnel file. Sections that are not sent are left
+   * alone, so an administrator can fill in only what is missing on an existing
+   * staff member's profile.
+   */
+  async update(id: string, dto: UpdateStaffRegistrationDto) {
+    const repository = this.repository();
+    const client = this.prisma?.client;
+    const existing = await repository.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Staff registration ${id} not found.`);
+
+    const patch: Record<string, any> = {};
+    const personal = dto.personal;
+    const employment = dto.employment;
+
+    if (personal) {
+      const field = (key: string, current: any) =>
+        personal[key as keyof typeof personal] !== undefined
+          ? this.str(personal[key as keyof typeof personal]) || null
+          : current;
+      patch.firstName = field('firstName', existing.firstName ?? existing.first_name);
+      patch.middleName = field('middleName', existing.middleName ?? existing.middle_name);
+      patch.surname = field('surname', existing.surname);
+      patch.preferredName = field('preferredName', existing.preferredName ?? existing.preferred_name);
+      patch.dateOfBirth = field('dateOfBirth', existing.dateOfBirth ?? existing.date_of_birth);
+      patch.gender = field('gender', existing.gender);
+      patch.nationality = field('nationality', existing.nationality);
+      patch.phone = field('phone', existing.phone);
+      patch.altPhone = field('altPhone', existing.altPhone ?? existing.alt_phone);
+      patch.email = field('email', existing.email);
+      patch.maritalStatus = field('maritalStatus', existing.maritalStatus ?? existing.marital_status);
+      patch.address = field('address', existing.address ?? existing.residentialAddress);
+      patch.county = field('county', existing.county);
+      if (personal.idNumber !== undefined) {
+        patch.idNumberEncrypted = this.encryptOptional(personal.idNumber);
+      }
+    }
+
+    if (employment) {
+      const field = (key: string, current: any) =>
+        employment[key as keyof typeof employment] !== undefined
+          ? this.str(employment[key as keyof typeof employment]) || null
+          : current;
+      patch.employeeNumber = field('employeeNumber', existing.employeeNumber ?? existing.employee_number);
+      patch.jobTitle = field('jobTitle', existing.jobTitle ?? existing.job_title);
+      patch.department = field('department', existing.department);
+      patch.employmentType = field('employmentType', existing.employmentType ?? existing.employment_type);
+      patch.startDate = field('startDate', existing.startDate ?? existing.start_date);
+      patch.probationPeriodMonths = field(
+        'probationPeriodMonths',
+        existing.probationPeriodMonths ?? existing.probation_period_months,
+      );
+      patch.probationEnd = field('probationEnd', existing.probationEnd ?? existing.probation_end);
+      patch.contractStart = field('contractStart', existing.contractStart ?? existing.contract_start);
+      patch.contractEnd = field('contractEnd', existing.contractEnd ?? existing.contract_end);
+      patch.reportingManager = field('reportingManager', existing.reportingManager ?? existing.reporting_manager);
+      patch.workStation = field('workStation', existing.workStation ?? existing.work_station);
+      patch.employmentStatus = field(
+        'employmentStatus',
+        existing.employmentStatus ?? existing.employment_status,
+      );
+      patch.salaryMethod = field('salaryMethod', existing.salaryMethod ?? existing.salary_method);
+      if (employment.salary !== undefined) {
+        patch.salaryEncrypted = this.encryptOptional(employment.salary);
+      }
+      if (employment.allowances !== undefined) {
+        patch.allowancesEncrypted = this.encryptOptional(employment.allowances);
+      }
+    }
+
+    if (dto.statutory) patch.statutoryEncrypted = this.crypto.encrypt(JSON.stringify(dto.statutory));
+    if (dto.emergencyContact) patch.emergencyContact = JSON.parse(JSON.stringify(dto.emergencyContact));
+    if (dto.nextOfKin) patch.nextOfKin = JSON.parse(JSON.stringify(dto.nextOfKin));
+    if (dto.qualifications) {
+      patch.qualifications = dto.qualifications.length
+        ? JSON.parse(JSON.stringify(dto.qualifications))
+        : null;
+    }
+    if (dto.verification) patch.verification = JSON.parse(JSON.stringify(dto.verification));
+
+    // Photographs and documents are appended, never silently discarded.
+    const uploaded: string[] = [];
+    try {
+      if (personal?.photoBase64) {
+        patch.photoPath = await this.uploadFile(
+          client,
+          id,
+          'photo',
+          'staff-photo.png',
+          'image/png',
+          personal.photoBase64,
+        );
+        uploaded.push(patch.photoPath);
+      }
+
+      if (dto.documents?.length) {
+        const stored = Array.isArray(existing.documents) ? [...existing.documents] : [];
+        for (const doc of dto.documents) {
+          const path = await this.uploadFile(client, id, 'documents', doc.fileName, doc.mimeType, doc.dataBase64);
+          uploaded.push(path);
+          stored.push({
+            category: this.str(doc.category),
+            fileName: this.str(doc.fileName),
+            mimeType: this.str(doc.mimeType),
+            expiryDate: this.str(doc.expiryDate),
+            path,
+            uploadedAt: this.today(),
+            verificationStatus: 'Pending',
+          });
+        }
+        patch.documents = stored;
+      }
+
+      const updated = await repository.update({ where: { id }, data: patch });
+      return this.getOne(id).then((record) => record ?? this.mapRecord(updated, client));
+    } catch (error) {
+      if (uploaded.length) {
+        try {
+          await client.storage.from(STAFF_BUCKET).remove(uploaded);
+        } catch {
+          /* best effort */
+        }
+      }
+      throw error;
+    }
   }
 
   /**

@@ -20,6 +20,8 @@ import {
 export interface StaffRegistrationWizardProps {
   token: string | null;
   apiUrl: string;
+  /** existing personnel file -> edit mode */
+  record?: any;
   onSaved: (record: any) => void;
   onCancel: () => void;
 }
@@ -273,6 +275,111 @@ const emptyQualification = (): QualificationRow => ({
 });
 
 /* ------------------------------------------------------------------ */
+/* Prefill — edit mode reads an existing personnel file back into state */
+/* ------------------------------------------------------------------ */
+
+const str = (value: any): string => (value === undefined || value === null ? '' : String(value).trim());
+
+/** Date inputs need YYYY-MM-DD; stored values may be full ISO timestamps. */
+const dateValue = (value: any): string => {
+  const raw = str(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : raw;
+};
+
+const personalFrom = (record: any): PersonalState => {
+  const source = record?.personal ?? {};
+  return {
+    photoBase64: '',
+    firstName: str(source.firstName),
+    middleName: str(source.middleName),
+    surname: str(source.surname),
+    preferredName: str(source.preferredName),
+    dateOfBirth: dateValue(source.dateOfBirth),
+    gender: str(source.gender),
+    nationality: str(source.nationality),
+    idNumber: str(source.idNumber),
+    phone: str(source.phone),
+    altPhone: str(source.altPhone),
+    email: str(source.email),
+    maritalStatus: str(source.maritalStatus),
+    address: str(source.address),
+    county: str(source.county),
+  };
+};
+
+const employmentFrom = (record: any): EmploymentState => {
+  const source = record?.employment ?? {};
+  return {
+    employeeNumber: str(source.employeeNumber),
+    jobTitle: str(source.jobTitle),
+    department: str(source.department),
+    employmentType: str(source.employmentType),
+    startDate: dateValue(source.startDate),
+    probationPeriodMonths: str(source.probationPeriodMonths),
+    probationEnd: dateValue(source.probationEnd),
+    contractStart: dateValue(source.contractStart),
+    contractEnd: dateValue(source.contractEnd),
+    reportingManager: str(source.reportingManager),
+    workStation: str(source.workStation),
+    employmentStatus: str(source.employmentStatus),
+    salary: str(source.salary),
+    allowances: str(source.allowances),
+    salaryMethod: str(source.salaryMethod),
+  };
+};
+
+const statutoryFrom = (record: any): StatutoryState => {
+  const source = record?.statutory ?? {};
+  return {
+    kraPin: str(source.kraPin),
+    nssf: str(source.nssf),
+    sha: str(source.sha),
+    bankName: str(source.bankName),
+    bankBranch: str(source.bankBranch),
+    accountName: str(source.accountName),
+    accountNumber: str(source.accountNumber),
+    paymentMethod: str(source.paymentMethod),
+  };
+};
+
+const contactFrom = (source: any): ContactState => ({
+  fullName: str(source?.fullName),
+  relationship: str(source?.relationship),
+  phone: str(source?.phone),
+  altPhone: str(source?.altPhone),
+  address: str(source?.address),
+});
+
+const qualificationFrom = (source: any): QualificationRow => ({
+  academicLevel: str(source?.academicLevel),
+  course: str(source?.course),
+  institution: str(source?.institution),
+  yearCompleted: str(source?.yearCompleted),
+  professionalQualification: str(source?.professionalQualification),
+  professionalBody: str(source?.professionalBody),
+  registrationNumber: str(source?.registrationNumber),
+  licenceNumber: str(source?.licenceNumber),
+  licenceExpiry: dateValue(source?.licenceExpiry),
+  membership: str(source?.membership),
+  experience: str(source?.experience),
+  previousEmployer: str(source?.previousEmployer),
+  previousPosition: str(source?.previousPosition),
+});
+
+/** Known checklist items keep their order; unknown items from the record survive too. */
+const checklistFrom = (record: any): Record<string, boolean> => {
+  const source = record?.verification?.checklist ?? {};
+  return {
+    ...Object.fromEntries(VERIFICATION_CHECKLIST.map((item) => [item, Boolean(source[item])])),
+    ...Object.fromEntries(
+      Object.entries(source)
+        .filter(([item]) => !VERIFICATION_CHECKLIST.includes(item))
+        .map(([item, value]) => [item, Boolean(value)]),
+    ),
+  };
+};
+
+/* ------------------------------------------------------------------ */
 /* Small building blocks                                               */
 /* ------------------------------------------------------------------ */
 
@@ -350,7 +457,7 @@ function SelectField({
     <Field label={label} required={required} full={full}>
       <select value={value} onChange={(event) => onChange(event.target.value)} className={inputClass}>
         <option value="">Select {label.toLowerCase()}</option>
-        {options.map((option) => (
+        {(value && !options.includes(value) ? [value, ...options] : options).map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
@@ -418,29 +525,50 @@ const readAsDataUrl = (file: File) =>
 export default function StaffRegistrationWizard({
   token,
   apiUrl,
+  record,
   onSaved,
   onCancel,
 }: StaffRegistrationWizardProps) {
+  const isEdit = Boolean(record);
   const [step, setStep] = useState(0);
-  const [personal, setPersonal] = useState<PersonalState>(emptyPersonal);
-  const [employment, setEmployment] = useState<EmploymentState>(emptyEmployment);
-  const [statutory, setStatutory] = useState<StatutoryState>(emptyStatutory);
-  const [emergencyContact, setEmergencyContact] = useState<ContactState>(emptyContact);
-  const [nextOfKin, setNextOfKin] = useState<ContactState>(emptyContact);
-  const [qualifications, setQualifications] = useState<QualificationRow[]>([emptyQualification()]);
+  const [personal, setPersonal] = useState<PersonalState>(() => (record ? personalFrom(record) : emptyPersonal()));
+  const [employment, setEmployment] = useState<EmploymentState>(() =>
+    record ? employmentFrom(record) : emptyEmployment(),
+  );
+  const [statutory, setStatutory] = useState<StatutoryState>(() =>
+    record ? statutoryFrom(record) : emptyStatutory(),
+  );
+  const [emergencyContact, setEmergencyContact] = useState<ContactState>(() =>
+    record ? contactFrom(record?.emergencyContact) : emptyContact(),
+  );
+  const [nextOfKin, setNextOfKin] = useState<ContactState>(() =>
+    record ? contactFrom(record?.nextOfKin) : emptyContact(),
+  );
+  const [qualifications, setQualifications] = useState<QualificationRow[]>(() => {
+    const saved = Array.isArray(record?.qualifications) ? record.qualifications : [];
+    return saved.length ? saved.map(qualificationFrom) : [emptyQualification()];
+  });
   const [documents, setDocuments] = useState<PendingDocument[]>([]);
   const [docCategory, setDocCategory] = useState<string>(DOCUMENT_CATEGORIES[0]);
   const [docExpiryDate, setDocExpiryDate] = useState('');
   const [checklist, setChecklist] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(VERIFICATION_CHECKLIST.map((item) => [item, false])),
+    record
+      ? checklistFrom(record)
+      : Object.fromEntries(VERIFICATION_CHECKLIST.map((item) => [item, false])),
   );
-  const [verifiedBy, setVerifiedBy] = useState('');
-  const [verificationDate, setVerificationDate] = useState('');
-  const [verificationStatus, setVerificationStatus] = useState('');
-  const [verificationRemarks, setVerificationRemarks] = useState('');
+  const [verifiedBy, setVerifiedBy] = useState(() => str(record?.verification?.verifiedBy));
+  const [verificationDate, setVerificationDate] = useState(() => dateValue(record?.verification?.verificationDate));
+  const [verificationStatus, setVerificationStatus] = useState(() => str(record?.verification?.status));
+  const [verificationRemarks, setVerificationRemarks] = useState(() => str(record?.verification?.remarks));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
+
+  /** Documents already stored on the personnel file (edit mode) — new uploads are appended. */
+  const savedDocuments = useMemo<any[]>(
+    () => (Array.isArray(record?.documents) ? record.documents : []),
+    [record],
+  );
 
   const patchPersonal = useCallback(
     (patch: Partial<PersonalState>) => setPersonal((current) => ({ ...current, ...patch })),
@@ -539,7 +667,9 @@ export default function StaffRegistrationWizard({
   }, [personal, employment]);
 
   const saveStaff = async () => {
-    if (missingMandatory.length) {
+    // Create mode keeps the mandatory-field rule; edit mode saves whatever is
+    // filled in so missing details can be completed over time.
+    if (!isEdit && missingMandatory.length) {
       setError(MANDATORY_MESSAGE);
       setStep(Math.min(...missingMandatory));
       return;
@@ -558,41 +688,47 @@ export default function StaffRegistrationWizard({
       const verificationTouched =
         checklistTicked || verifiedBy.trim() || verificationDate || verificationStatus || verificationRemarks.trim();
 
+      const personalValues: Record<string, any> = {
+        firstName: personal.firstName.trim(),
+        middleName: personal.middleName.trim() || undefined,
+        surname: personal.surname.trim(),
+        preferredName: personal.preferredName.trim() || undefined,
+        dateOfBirth: personal.dateOfBirth || undefined,
+        gender: personal.gender || undefined,
+        nationality: personal.nationality.trim() || undefined,
+        idNumber: personal.idNumber.trim(),
+        phone: personal.phone.trim(),
+        altPhone: personal.altPhone.trim() || undefined,
+        email: personal.email.trim(),
+        maritalStatus: personal.maritalStatus || undefined,
+        address: personal.address.trim() || undefined,
+        county: personal.county || undefined,
+        photoBase64: personal.photoBase64 || undefined,
+      };
+      const employmentValues: Record<string, any> = {
+        employeeNumber: employment.employeeNumber.trim() || undefined,
+        jobTitle: employment.jobTitle || undefined,
+        department: employment.department || undefined,
+        employmentType: employment.employmentType || undefined,
+        startDate: employment.startDate || undefined,
+        probationPeriodMonths: employment.probationPeriodMonths.trim() || undefined,
+        probationEnd: employment.probationEnd || undefined,
+        contractStart: employment.contractStart || undefined,
+        contractEnd: employment.contractEnd || undefined,
+        reportingManager: employment.reportingManager.trim() || undefined,
+        workStation: employment.workStation || undefined,
+        employmentStatus: employment.employmentStatus || undefined,
+        salary: employment.salary.trim() || undefined,
+        allowances: employment.allowances.trim() || undefined,
+        salaryMethod: employment.salaryMethod || undefined,
+      };
+
       const payload: Record<string, any> = {
-        personal: {
-          firstName: personal.firstName.trim(),
-          middleName: personal.middleName.trim() || undefined,
-          surname: personal.surname.trim(),
-          preferredName: personal.preferredName.trim() || undefined,
-          dateOfBirth: personal.dateOfBirth || undefined,
-          gender: personal.gender || undefined,
-          nationality: personal.nationality.trim() || undefined,
-          idNumber: personal.idNumber.trim(),
-          phone: personal.phone.trim(),
-          altPhone: personal.altPhone.trim() || undefined,
-          email: personal.email.trim(),
-          maritalStatus: personal.maritalStatus || undefined,
-          address: personal.address.trim() || undefined,
-          county: personal.county || undefined,
-          photoBase64: personal.photoBase64 || undefined,
-        },
-        employment: {
-          employeeNumber: employment.employeeNumber.trim() || undefined,
-          jobTitle: employment.jobTitle || undefined,
-          department: employment.department || undefined,
-          employmentType: employment.employmentType || undefined,
-          startDate: employment.startDate || undefined,
-          probationPeriodMonths: employment.probationPeriodMonths.trim() || undefined,
-          probationEnd: employment.probationEnd || undefined,
-          contractStart: employment.contractStart || undefined,
-          contractEnd: employment.contractEnd || undefined,
-          reportingManager: employment.reportingManager.trim() || undefined,
-          workStation: employment.workStation || undefined,
-          employmentStatus: employment.employmentStatus || undefined,
-          salary: employment.salary.trim() || undefined,
-          allowances: employment.allowances.trim() || undefined,
-          salaryMethod: employment.salaryMethod || undefined,
-        },
+        // Edit mode sends only filled-in fields — the API keeps anything omitted,
+        // so blank fields never wipe stored values and photoBase64 only travels
+        // when the user picked a new photo.
+        personal: isEdit ? compact(personalValues) : personalValues,
+        employment: isEdit ? compact(employmentValues) : employmentValues,
       };
 
       if (Object.keys(statutoryValues).length) payload.statutory = statutoryValues;
@@ -618,21 +754,24 @@ export default function StaffRegistrationWizard({
         };
       }
 
-      const res = await fetch(`${apiUrl}/staff-registrations`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token || ''}`,
+      const res = await fetch(
+        isEdit ? `${apiUrl}/staff-registrations/${record?.id}` : `${apiUrl}/staff-registrations`,
+        {
+          method: isEdit ? 'PATCH' : 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token || ''}`,
+          },
+          body: JSON.stringify(payload),
         },
-        body: JSON.stringify(payload),
-      });
+      );
       if (!res.ok) {
         const body = await res.json().catch(() => null);
         const message = Array.isArray(body?.message) ? body.message.join(' ') : body?.message;
         throw new Error(message || 'Could not save the staff profile.');
       }
-      const record = await res.json();
-      onSaved(record);
+      const saved = await res.json();
+      onSaved(saved);
     } catch (err: any) {
       setError(err?.message || 'Could not save the staff profile.');
     } finally {
@@ -659,9 +798,13 @@ export default function StaffRegistrationWizard({
           <p className="mb-5 text-xs text-muted-foreground">Capture the employee's identity and contact details.</p>
           <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-border bg-surface-subtle p-4">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primary-soft text-primary">
-              {personal.photoBase64 ? (
+              {(personal.photoBase64 || (isEdit && str(record?.photoUrl))) ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={personal.photoBase64} alt="Staff photograph" className="h-full w-full object-cover" />
+                <img
+                  src={personal.photoBase64 || str(record?.photoUrl)}
+                  alt="Staff photograph"
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 <UserPlus className="h-7 w-7" />
               )}
@@ -669,7 +812,9 @@ export default function StaffRegistrationWizard({
             <div className="min-w-0">
               <p className="text-xs font-semibold text-foreground">Staff photograph</p>
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                Upload an existing photo or take one using the device camera.
+                {isEdit
+                  ? 'A newly chosen photo replaces the stored one. Leaving it unchanged keeps the current photograph.'
+                  : 'Upload an existing photo or take one using the device camera.'}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-primary-soft px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary/15">
@@ -889,6 +1034,38 @@ export default function StaffRegistrationWizard({
               </div>
             </div>
           </div>
+          {isEdit && savedDocuments.length > 0 && (
+            <div className="mt-3 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Already on file</p>
+              {savedDocuments.map((doc: any, index: number) => (
+                <div
+                  key={`${str(doc?.fileName)}-${index}`}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-3"
+                >
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <FileText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-foreground">{str(doc?.fileName) || 'Document'}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {[str(doc?.category), str(doc?.uploadedAt) && `Uploaded ${str(doc?.uploadedAt)}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        {str(doc?.expiryDate) ? ` · Expires ${str(doc?.expiryDate)}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-surface-subtle px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">
+                    On file
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {isEdit && documents.length > 0 && (
+            <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              New uploads
+            </p>
+          )}
           <div className="mt-3 space-y-2">
             {documents.length ? (
               documents.map((doc, index) => (
@@ -984,8 +1161,12 @@ export default function StaffRegistrationWizard({
       <div className="my-6 w-full max-w-5xl overflow-hidden rounded-2xl border border-border bg-card shadow-card">
         <div className="flex items-start justify-between gap-4 border-b border-border bg-surface p-5">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">Employee onboarding</p>
-            <h2 className="mt-1 font-serif text-xl font-bold text-foreground">Register new staff member</h2>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-primary">
+              {isEdit ? 'Personnel file' : 'Employee onboarding'}
+            </p>
+            <h2 className="mt-1 font-serif text-xl font-bold text-foreground">
+              {isEdit ? 'Update staff profile' : 'Register new staff member'}
+            </h2>
           </div>
           <button
             type="button"
@@ -1020,6 +1201,16 @@ export default function StaffRegistrationWizard({
         </div>
 
         <div className="min-h-[380px] p-5 sm:p-6">
+          {isEdit && (
+            <div className="mb-4 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary-soft/60 p-3 text-xs text-foreground/80">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <div>
+                Fill in whatever is missing and save. Blank fields keep their current values, a chosen photo replaces
+                the stored one and new documents are added to the personnel file. Saving profile details never creates a
+                system login — access is granted separately.
+              </div>
+            </div>
+          )}
           {error && (
             <div className="mb-4 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive-soft p-3 text-xs text-destructive">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1056,7 +1247,7 @@ export default function StaffRegistrationWizard({
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" />
               )}
-              {step === SECTIONS.length - 1 ? 'Save staff profile' : 'Next section'}
+              {step === SECTIONS.length - 1 ? (isEdit ? 'Save changes' : 'Save staff profile') : 'Next section'}
             </button>
           </div>
         </div>

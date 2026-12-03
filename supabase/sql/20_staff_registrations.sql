@@ -130,6 +130,78 @@ BEGIN
     END IF;
 END $$;
 
+-- ------------------------------------------------------------------------------
+-- One-time backfill: bring existing staff accounts into the single directory.
+-- Every existing user becomes a personnel file linked to their account, so the
+-- directory is the one place staff are managed and missing details can be
+-- completed on their profile.
+-- ------------------------------------------------------------------------------
+DO $$
+DECLARE
+    seq INTEGER;
+    rec RECORD;
+    first_part TEXT;
+    surname_part TEXT;
+BEGIN
+    IF to_regclass('public.users') IS NULL
+       OR to_regclass('public.staff_registrations') IS NULL THEN
+        RETURN;
+    END IF;
+
+    SELECT COALESCE(MAX(NULLIF(regexp_replace(staff_number, '\D', '', 'g'), '')::INTEGER), 0)
+      INTO seq
+      FROM public.staff_registrations;
+
+    FOR rec IN
+        SELECT u.*,
+               sp.department   AS sp_department,
+               sp.job_title    AS sp_job_title,
+               sp.date_joined  AS sp_date_joined,
+               sp.national_id_encrypted AS sp_national_id,
+               sp.qualifications AS sp_qualifications,
+               sp.emergency_contact AS sp_emergency
+          FROM public.users u
+          LEFT JOIN public.staff_profiles sp ON sp.user_id = u.id
+         WHERE NOT EXISTS (
+                   SELECT 1 FROM public.staff_registrations sr WHERE sr.user_id = u.id
+               )
+         ORDER BY u.created_at
+    LOOP
+        seq := seq + 1;
+        first_part := split_part(rec.full_name, ' ', 1);
+        surname_part := NULLIF(trim(substring(rec.full_name from length(first_part) + 1)), '');
+        IF surname_part IS NULL THEN
+            surname_part := first_part;
+            first_part := 'Staff';
+        END IF;
+
+        INSERT INTO public.staff_registrations (
+            staff_number, first_name, surname, email, phone,
+            job_title, department, employment_type, employment_status,
+            start_date, id_number_encrypted, qualifications, emergency_contact,
+            user_id, created_at, updated_at
+        ) VALUES (
+            'CW-' || lpad(seq::TEXT, 4, '0'),
+            first_part,
+            surname_part,
+            rec.email::TEXT,
+            COALESCE(rec.phone, 'Not provided'),
+            COALESCE(rec.sp_job_title, initcap(replace(rec.role::TEXT, '_', ' ')), 'Other'),
+            COALESCE(rec.sp_department, 'Administration'),
+            'Permanent',
+            CASE WHEN rec.is_active AND rec.approval_status = 'APPROVED'
+                 THEN 'Active' ELSE 'Suspended' END,
+            COALESCE(rec.sp_date_joined, rec.created_at),
+            rec.sp_national_id,
+            rec.sp_qualifications,
+            rec.sp_emergency,
+            rec.id,
+            COALESCE(rec.created_at, now()),
+            now()
+        );
+    END LOOP;
+END $$;
+
 DO $$
 BEGIN
     RAISE NOTICE 'staff_registrations table ready.';
