@@ -218,16 +218,21 @@ export class CreateStaffRegistrationDto {
 
 /**
  * Completing a personnel file: every section is optional so an administrator can
- * fill in only what is missing on an existing staff member's profile.
+ * fill in only what is missing on an existing staff member's profile. The
+ * classes are genuinely partial at runtime too — an edit must never demand the
+ * create-mode mandatory fields.
  */
-export class UpdateStaffRegistrationDto {
-  @ApiPropertyOptional({ type: () => PartialType(StaffPersonalDto) })
-  @IsOptional() @ValidateNested() @Type(() => StaffPersonalDto)
-  personal?: Partial<StaffPersonalDto>;
+export class UpdateStaffPersonalDto extends PartialType(StaffPersonalDto) {}
+export class UpdateStaffEmploymentDto extends PartialType(StaffEmploymentDto) {}
 
-  @ApiPropertyOptional({ type: () => PartialType(StaffEmploymentDto) })
-  @IsOptional() @ValidateNested() @Type(() => StaffEmploymentDto)
-  employment?: Partial<StaffEmploymentDto>;
+export class UpdateStaffRegistrationDto {
+  @ApiPropertyOptional({ type: UpdateStaffPersonalDto })
+  @IsOptional() @ValidateNested() @Type(() => UpdateStaffPersonalDto)
+  personal?: UpdateStaffPersonalDto;
+
+  @ApiPropertyOptional({ type: UpdateStaffEmploymentDto })
+  @IsOptional() @ValidateNested() @Type(() => UpdateStaffEmploymentDto)
+  employment?: UpdateStaffEmploymentDto;
 
   @ApiPropertyOptional({ type: StaffStatutoryDto })
   @IsOptional() @ValidateNested() @Type(() => StaffStatutoryDto)

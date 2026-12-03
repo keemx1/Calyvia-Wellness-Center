@@ -1234,20 +1234,35 @@ export default function StaffRegistrationWizard({
               <ChevronLeft className="h-3.5 w-3.5" />
               Previous
             </button>
+            {isEdit && step < SECTIONS.length - 1 && (
+              <button
+                type="button"
+                onClick={() => move(1)}
+                disabled={saving}
+                className="flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-surface-subtle hover:text-foreground disabled:opacity-50"
+              >
+                Next section
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => move(1)}
+              onClick={() => (isEdit ? void saveStaff() : move(1))}
               disabled={saving}
               className="flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition hover:bg-primary-hover disabled:opacity-60"
             >
               {saving ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : step === SECTIONS.length - 1 ? (
+              ) : isEdit || step === SECTIONS.length - 1 ? (
                 <Save className="h-3.5 w-3.5" />
               ) : (
                 <ChevronRight className="h-3.5 w-3.5" />
               )}
-              {step === SECTIONS.length - 1 ? (isEdit ? 'Save changes' : 'Save staff profile') : 'Next section'}
+              {isEdit
+                ? 'Save changes'
+                : step === SECTIONS.length - 1
+                  ? 'Save staff profile'
+                  : 'Next section'}
             </button>
           </div>
         </div>
