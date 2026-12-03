@@ -101,12 +101,13 @@ export class PatientsService {
         const guardianMessages = dto.deferGuardianWelcome
           ? []
           : await this.sendGuardianWelcome(patient, dto);
+        const patientMessages = await this.sendPatientWelcome(patient);
         const adminMessages = await this.sendAdministratorNotification(patient, dto);
 
         return {
           ...this.sanitizePatient(patient),
           guardian,
-          welcomeNotifications: [...guardianMessages, ...adminMessages],
+          welcomeNotifications: [...patientMessages, ...guardianMessages, ...adminMessages],
         };
       }
       throw new Error('Database connection unavailable');
@@ -147,6 +148,46 @@ export class PatientsService {
    * Welcome messages are fire-and-forget: a gateway failure must never undo a
    * successful patient registration. Each attempt is reported back to the UI.
    */
+  private async sendPatientWelcome(patient: any) {
+    const recipient = this.normalizePhone(patient?.phone);
+    if (!recipient || !this.communication?.sendMessage) return [];
+
+    try {
+      const sent = await this.communication.sendMessage({
+        recipient,
+        channel: CommunicationChannel.SMS,
+        recipientType: 'PATIENT',
+        templateKey: 'WELCOME',
+        variables: {
+          patient_name: patient.firstName || 'Welcome',
+          facility: FACILITY_NAME,
+          phone: FACILITY_PHONE,
+        },
+      });
+      return [
+        {
+          audience: 'PATIENT',
+          channel: CommunicationChannel.SMS,
+          recipient,
+          status: sent?.status || 'SENT',
+          provider: sent?.provider || null,
+        },
+      ];
+    } catch (err: any) {
+      const message = err?.message || 'Gateway error';
+      this.logger.warn(`Patient welcome SMS failed for ${recipient}: ${message}`);
+      return [
+        {
+          audience: 'PATIENT',
+          channel: CommunicationChannel.SMS,
+          recipient,
+          status: 'FAILED',
+          error: message,
+        },
+      ];
+    }
+  }
+
   private async sendGuardianWelcome(patient: any, dto: CreatePatientDto) {
     const calls: Array<{ channel: CommunicationChannel; recipient: string }> = [];
     const sms = this.normalizePhone(dto.guardianPhone);

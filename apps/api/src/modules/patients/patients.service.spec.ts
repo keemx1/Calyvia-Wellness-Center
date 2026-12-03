@@ -104,7 +104,16 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
       where: { role: { in: expect.arrayContaining(['SUPER_ADMIN', 'FACILITY_ADMIN']) }, isActive: true },
       take: 10,
     });
-    expect(communication.sendMessage).toHaveBeenCalledTimes(4);
+    expect(communication.sendMessage).toHaveBeenCalledTimes(5);
+    expect(communication.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: CommunicationChannel.SMS,
+        recipient: '+254703377395',
+        templateKey: 'WELCOME',
+        recipientType: 'PATIENT',
+        variables: expect.objectContaining({ patient_name: 'Jane' }),
+      }),
+    );
     expect(communication.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: CommunicationChannel.SMS,
@@ -135,8 +144,9 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
         templateKey: 'ADMIN_NEW_PATIENT',
       }),
     );
-    expect(created.welcomeNotifications).toHaveLength(4);
+    expect(created.welcomeNotifications).toHaveLength(5);
     expect(created.welcomeNotifications).toEqual([
+      expect.objectContaining({ audience: 'PATIENT', channel: 'SMS', status: 'SENT' }),
       expect.objectContaining({ audience: 'GUARDIAN', channel: 'SMS', status: 'SENT' }),
       expect.objectContaining({ audience: 'GUARDIAN', channel: 'WHATSAPP', status: 'SENT' }),
       expect.objectContaining({ audience: 'ADMIN', channel: 'SMS', status: 'SENT' }),
@@ -145,10 +155,12 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
   });
 
   it('does not fail registration when a gateway rejects a welcome message', async () => {
-    communication.sendMessage
-      .mockResolvedValueOnce({ status: 'SENT' })
-      .mockRejectedValueOnce(new Error('WhatSocket not connected'))
-      .mockResolvedValue({ status: 'SENT' });
+    communication.sendMessage.mockImplementation(async (input: any) => {
+      if (input?.channel === CommunicationChannel.WHATSAPP) {
+        throw new Error('WhatSocket not connected');
+      }
+      return { status: 'SENT' };
+    });
 
     const created = await service.create({
       ...baseDto,
@@ -158,31 +170,34 @@ describe('PatientsService (guardian, welcome messages, photos)', () => {
     });
 
     expect(created.id).toBe('patient-1');
-    expect(created.welcomeNotifications?.[1]).toEqual(
-      expect.objectContaining({ channel: 'WHATSAPP', status: 'FAILED' }),
-    );
+    expect(
+      created.welcomeNotifications?.find((entry: any) => entry.status === 'FAILED'),
+    ).toEqual(expect.objectContaining({ channel: 'WHATSAPP', status: 'FAILED' }));
   });
 
-  it('skips guardian writes/messages but still alerts administrators', async () => {
+  it('skips guardian writes/messages but still alerts the patient and administrators', async () => {
     const created = await service.create(baseDto);
 
     expect(prisma.emergencyContact.create).not.toHaveBeenCalled();
     expect(created.welcomeNotifications).toEqual([
+      expect.objectContaining({ audience: 'PATIENT', channel: 'SMS' }),
       expect.objectContaining({ audience: 'ADMIN', channel: 'SMS' }),
       expect.objectContaining({ audience: 'ADMIN', channel: 'WHATSAPP' }),
     ]);
-    expect(communication.sendMessage).toHaveBeenCalledTimes(2);
+    expect(communication.sendMessage).toHaveBeenCalledTimes(3);
   });
 
   it('reports a failed administrator notification without failing registration', async () => {
-    // No guardian supplied: the two calls are admin SMS + admin WhatsApp.
-    communication.sendMessage
-      .mockResolvedValueOnce({ status: 'SENT' })
-      .mockRejectedValueOnce(new Error('Baileys offline'));
+    communication.sendMessage.mockImplementation(async (input: any) => {
+      if (input?.templateKey === 'ADMIN_NEW_PATIENT' && input?.channel === CommunicationChannel.WHATSAPP) {
+        throw new Error('Baileys offline');
+      }
+      return { status: 'SENT' };
+    });
 
     const created = await service.create(baseDto);
 
-    expect(created.welcomeNotifications?.[1]).toEqual(
+    expect(created.welcomeNotifications?.find((entry: any) => entry.status === 'FAILED')).toEqual(
       expect.objectContaining({ audience: 'ADMIN', channel: 'WHATSAPP', status: 'FAILED' }),
     );
   });
