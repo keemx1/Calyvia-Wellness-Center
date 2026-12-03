@@ -89,6 +89,10 @@ import MarketingWorkspace from '../components/workforce/MarketingWorkspace';
 import JanitorWorkspace from '../components/workforce/JanitorWorkspace';
 import SecurityWorkspace from '../components/workforce/SecurityWorkspace';
 import ChefWorkspace from '../components/workforce/ChefWorkspace';
+import CounsellorWorkspace from '../components/workforce/CounsellorWorkspace';
+import PsychiatristWorkspace from '../components/workforce/PsychiatristWorkspace';
+import PsychiatricNurseWorkspace from '../components/workforce/PsychiatricNurseWorkspace';
+import WorkReportsView from '../components/workforce/WorkReportsView';
 
 const MODULE_TITLES: Record<string, string> = {
   dashboard: 'Management Dashboard',
@@ -3030,6 +3034,33 @@ export default function AdminDashboardPage() {
               token={token}
               apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
               isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'counsellor_ops' && (
+            <CounsellorWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'psychiatrist_ops' && (
+            <PsychiatristWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'psychiatric_nurse_ops' && (
+            <PsychiatricNurseWorkspace
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              isManagement={workforceIsManagement}
+            />
+          )}
+          {activeModule === 'workforce_reports' && (
+            <WorkReportsView
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
             />
           )}
 

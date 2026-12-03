@@ -1,4 +1,11 @@
-export type WorkforceDomain = 'MARKETING' | 'JANITOR' | 'SECURITY' | 'CHEF';
+export type WorkforceDomain =
+  | 'MARKETING'
+  | 'JANITOR'
+  | 'SECURITY'
+  | 'CHEF'
+  | 'COUNSELLOR'
+  | 'PSYCHIATRIST'
+  | 'PSYCHIATRIC_NURSE';
 
 export interface WorkforceRecord {
   id: string;
@@ -33,6 +40,8 @@ export interface WorkforceReport {
   nextSteps?: string | null;
   notes?: string | null;
   submittedBy?: string | null;
+  /** Resolved staff name on the Director's cross-domain register. */
+  submittedByName?: string | null;
   createdAt: string;
 }
 
@@ -139,6 +148,20 @@ export const workforceApi = {
 
   reports: (apiUrl: string, token: string | null, domain: WorkforceDomain) =>
     request<WorkforceReport[]>(apiUrl, token, `/reports?domain=${domain}`),
+
+  /** Every work report across all domains (Director / management review). */
+  reportsAll: (
+    apiUrl: string,
+    token: string | null,
+    params: { domain?: string; from?: string; to?: string } = {},
+  ) => {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value) query.set(key, value);
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return request<WorkforceReport[]>(apiUrl, token, `/reports/all${suffix}`);
+  },
 
   submitReport: (
     apiUrl: string,

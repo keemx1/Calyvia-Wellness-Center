@@ -293,32 +293,36 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
     'discharge', 'aftercare', 'communication', 'feedback',
     'security', 'system_admin', 'integrations', 'automation', 'cms', 'gallery',
-    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
+    'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
   ],
   [UserRole.FACILITY_ADMIN]: [
     'dashboard', 'reports', 'patients', 'crm', 'family', 'referrals', 'documents',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
     'discharge', 'aftercare', 'communication', 'feedback',
     'security', 'system_admin', 'integrations', 'automation', 'cms',
-    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
+    'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
   ],
   [UserRole.MEDICAL_DIRECTOR]: [
     'dashboard', 'reports', 'patients', 'clinical', 'detox', 'counselling',
     'appointments', 'pharmacy', 'rooms', 'incidents', 'staff', 'discharge',
-    'aftercare', 'security'
+    'aftercare', 'security',
+    'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
   ],
   [UserRole.DOCTOR_PSYCHIATRIST]: [
     'dashboard', 'patients', 'clinical', 'detox', 'counselling',
     'appointments', 'pharmacy', 'rooms', 'discharge', 'aftercare',
-    'incidents'
+    'incidents', 'psychiatrist_ops'
   ],
   [UserRole.NURSE]: [
     'dashboard', 'patients', 'clinical', 'detox', 'pharmacy',
-    'appointments', 'rooms', 'movement', 'incidents', 'tasks'
+    'appointments', 'rooms', 'movement', 'incidents', 'tasks',
+    'psychiatric_nurse_ops'
   ],
   [UserRole.COUNSELLOR]: [
     'dashboard', 'patients', 'counselling', 'appointments',
-    'discharge', 'aftercare', 'feedback', 'tasks'
+    'discharge', 'aftercare', 'feedback', 'tasks', 'counsellor_ops'
   ],
   [UserRole.PHARMACIST]: [
     'dashboard', 'pharmacy', 'inventory', 'patients', 'tasks'
@@ -337,7 +341,8 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
   ],
   [UserRole.MANAGEMENT_EXECUTIVE]: [
     'dashboard', 'reports', 'crm', 'billing', 'feedback', 'incidents', 'cms',
-    'digital_marketing', 'janitor', 'security_operations', 'chef_operations'
+    'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
+    'workforce_reports'
   ],
   [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'tasks'],
   [UserRole.JANITOR]: ['janitor', 'tasks'],

@@ -15,8 +15,10 @@ import {
   FileText,
   ShieldAlert,
   MessageSquare,
+  NotebookPen,
   BarChart3,
   Sliders,
+  ScrollText,
   LogOut,
   ChevronLeft,
   ChevronRight,
@@ -30,6 +32,8 @@ import {
   SprayCan,
   ShieldCheck,
   ChefHat,
+  ClipboardList,
+  ClipboardPlus,
   LucideIcon,
 } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
@@ -199,6 +203,26 @@ export const NAVIGATION_STRUCTURE: NavigationSection[] = [
         id: 'chef_operations',
         name: 'Chef & Kitchen',
         icon: ChefHat,
+      },
+      {
+        id: 'counsellor_ops',
+        name: 'Counsellor Management',
+        icon: NotebookPen,
+      },
+      {
+        id: 'psychiatrist_ops',
+        name: 'Consultant Psychiatrist',
+        icon: ClipboardPlus,
+      },
+      {
+        id: 'psychiatric_nurse_ops',
+        name: 'Psychiatric Nursing',
+        icon: ClipboardList,
+      },
+      {
+        id: 'workforce_reports',
+        name: 'Work Reports',
+        icon: ScrollText,
       },
     ],
   },

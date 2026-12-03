@@ -691,6 +691,56 @@ export class WorkforceService {
     return this.domainReports(actor, domain);
   }
 
+  /**
+   * Every work report across every domain, for the Director's report section.
+   * Staff may only see their own submissions.
+   */
+  async getAllReports(actor: WorkforceActor, filters?: { domain?: string; from?: string; to?: string }): Promise<any[]> {
+    if (!isManagerRole(actor?.role, 'read')) {
+      throw new ForbiddenException('Only management may review all work reports.');
+    }
+    const where: Record<string, any> = {};
+    if (filters?.domain) where.domain = normalizeDomain(filters.domain);
+    const rows =
+      (await this.prisma.staffReport.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: MAX_RECORDS_FETCH,
+      })) ?? [];
+    // Resolve who submitted each report so the Director sees names, not ids.
+    const ids = [...new Set(rows.map((row: any) => String(row.submittedBy ?? '')).filter(Boolean))];
+    const users =
+      ids.length && this.prisma.user?.findMany
+        ? (await this.prisma.user.findMany({ where: { id: { in: ids } } })) ?? []
+        : [];
+    const nameById = new Map<string, string>(
+      users.map((user: any) => [String(user.id), [user.firstName, user.lastName].filter(Boolean).join(' ').trim()]),
+    );
+    const fromDay = filters?.from ? dayOf(filters.from) : '';
+    const toDay = filters?.to ? dayOf(filters.to) : '';
+    return rows
+      .filter((row: any) => {
+        const day = dayOf(row.createdAt);
+        if (fromDay && day < fromDay) return false;
+        if (toDay && day > toDay) return false;
+        return true;
+      })
+      .map((row: any) => ({
+        id: row.id,
+        domain: row.domain,
+        reportType: row.reportType,
+        periodStart: row.periodStart ?? null,
+        periodEnd: row.periodEnd ?? null,
+        summary: row.summary,
+        challenges: row.challenges ?? null,
+        nextSteps: row.nextSteps ?? null,
+        notes: row.notes ?? null,
+        submittedBy: row.submittedBy ?? null,
+        submittedByName: row.submittedBy ? nameById.get(String(row.submittedBy)) ?? null : null,
+        createdAt: row.createdAt,
+      }));
+  }
+
   async submitReport(actor: WorkforceActor, dto: SubmitStaffReportDto): Promise<any> {
     const domain = normalizeDomain(dto?.domain);
     assertDomainAccess(actor, domain, 'write');

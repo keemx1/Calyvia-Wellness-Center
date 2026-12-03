@@ -12,6 +12,7 @@ import {
   LEAD_WRITE_ROLES,
   MEAL_PLAN_ROLES,
   ProcurementCadence,
+  READ_MANAGER_ROLES,
   WRITE_MANAGER_ROLES,
 } from './constants';
 import {
@@ -83,6 +84,18 @@ export class WorkforceController {
   @ApiOperation({ summary: 'Perform an authorised workflow action on a work record' })
   performAction(@CurrentUser() user: any, @Param('id') id: string, @Body() dto: WorkRecordActionDto) {
     return this.service.performAction(this.actor(user), id, dto);
+  }
+
+  @Get('reports/all')
+  @Roles(...READ_MANAGER_ROLES)
+  @ApiOperation({ summary: 'Every work report across all domains (Director / management review)' })
+  allReports(
+    @CurrentUser() user: any,
+    @Query('domain') domain?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.service.getAllReports(this.actor(user), { domain, from, to });
   }
 
   @Get('reports')

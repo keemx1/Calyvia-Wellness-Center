@@ -285,6 +285,69 @@ describe('WorkforceService', () => {
   });
 
   describe('reports and alerts', () => {
+    it('gives the Director every work report across all domains with who submitted it', async () => {
+      prisma.staffReport.findMany.mockResolvedValue([
+        {
+          id: 'report-1',
+          domain: 'COUNSELLOR',
+          reportType: 'Weekly Report',
+          summary: 'Fourteen sessions held',
+          challenges: 'Room availability',
+          nextSteps: 'Add a Friday slot',
+          submittedBy: 'staff-1',
+          createdAt: '2026-12-01T09:00:00.000Z',
+        },
+        {
+          id: 'report-2',
+          domain: 'PSYCHIATRIC_NURSE',
+          reportType: 'Shift Report',
+          summary: 'Handover completed',
+          submittedBy: 'staff-2',
+          createdAt: '2026-12-02T09:00:00.000Z',
+        },
+      ]);
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'staff-1', firstName: 'Grace', lastName: 'Wanjiku' },
+        { id: 'staff-2', firstName: 'Peter', lastName: 'Otieno' },
+      ]);
+
+      const reports = await service.getAllReports(actor('director-1', UserRole.SUPER_ADMIN));
+
+      expect(reports).toHaveLength(2);
+      expect(reports[0]).toMatchObject({
+        domain: 'COUNSELLOR',
+        submittedByName: 'Grace Wanjiku',
+      });
+      expect(reports[1]).toMatchObject({ domain: 'PSYCHIATRIC_NURSE', submittedByName: 'Peter Otieno' });
+    });
+
+    it('refuses to show the cross-domain register to staff', async () => {
+      await expect(
+        service.getAllReports(actor('staff-1', UserRole.COUNSELLOR)),
+      ).rejects.toThrow(/management/);
+      expect(prisma.staffReport.findMany).not.toHaveBeenCalled();
+    });
+
+    it('filters the register by domain and reporting period', async () => {
+      prisma.staffReport.findMany.mockResolvedValue([
+        { id: 'r1', domain: 'COUNSELLOR', reportType: 'Weekly Report', summary: 'A', submittedBy: 's1', createdAt: '2026-12-01T09:00:00.000Z' },
+        { id: 'r2', domain: 'COUNSELLOR', reportType: 'Weekly Report', summary: 'B', submittedBy: 's1', createdAt: '2026-11-01T09:00:00.000Z' },
+      ]);
+
+      const reports = await service.getAllReports(actor('director-1', UserRole.SUPER_ADMIN), {
+        domain: 'COUNSELLOR',
+        from: '2026-12-01',
+        to: '2026-12-31',
+      });
+
+      expect(prisma.staffReport.findMany).toHaveBeenCalledWith({
+        where: { domain: 'COUNSELLOR' },
+        orderBy: { createdAt: 'desc' },
+        take: expect.any(Number),
+      });
+      expect(reports.map((row: any) => row.id)).toEqual(['r1']);
+    });
+
     it('notifies the Director and Facility Manager when a staff report is submitted', async () => {
       prisma.staffReport.create.mockImplementation(({ data }: any) => ({ id: 'report-1', ...data }));
       const dto: SubmitStaffReportDto = {

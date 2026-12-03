@@ -1,11 +1,14 @@
 import { UserRole } from '@calyvia/shared';
 
-/** Domains served by the non-clinical workforce module. */
+/** Domains served by the workforce module. Clinical domains report to the Director. */
 export enum WorkforceDomainEnum {
   MARKETING = 'MARKETING',
   JANITOR = 'JANITOR',
   SECURITY = 'SECURITY',
   CHEF = 'CHEF',
+  COUNSELLOR = 'COUNSELLOR',
+  PSYCHIATRIST = 'PSYCHIATRIST',
+  PSYCHIATRIC_NURSE = 'PSYCHIATRIC_NURSE',
 }
 
 export const WORKFORCE_DOMAINS = Object.values(WorkforceDomainEnum) as WorkforceDomainEnum[];
@@ -16,6 +19,9 @@ export const DOMAIN_ROLES: Record<WorkforceDomainEnum, UserRole> = {
   [WorkforceDomainEnum.JANITOR]: UserRole.JANITOR,
   [WorkforceDomainEnum.SECURITY]: UserRole.SECURITY_OFFICER,
   [WorkforceDomainEnum.CHEF]: UserRole.CHEF,
+  [WorkforceDomainEnum.COUNSELLOR]: UserRole.COUNSELLOR,
+  [WorkforceDomainEnum.PSYCHIATRIST]: UserRole.DOCTOR_PSYCHIATRIST,
+  [WorkforceDomainEnum.PSYCHIATRIC_NURSE]: UserRole.NURSE,
 };
 
 /** SUPER_ADMIN is the Director; FACILITY_ADMIN is the Facility Manager. */
@@ -24,6 +30,7 @@ export const READ_MANAGER_ROLES: UserRole[] = [
   UserRole.SUPER_ADMIN,
   UserRole.FACILITY_ADMIN,
   UserRole.MANAGEMENT_EXECUTIVE,
+  UserRole.MEDICAL_DIRECTOR,
 ];
 export const DIRECTOR_ROLES: UserRole[] = [UserRole.SUPER_ADMIN];
 export const STAFF_ROLES: UserRole[] = [
@@ -31,6 +38,9 @@ export const STAFF_ROLES: UserRole[] = [
   UserRole.JANITOR,
   UserRole.SECURITY_OFFICER,
   UserRole.CHEF,
+  UserRole.COUNSELLOR,
+  UserRole.DOCTOR_PSYCHIATRIST,
+  UserRole.NURSE,
 ];
 
 export const LEAD_READ_ROLES: UserRole[] = [
@@ -284,6 +294,107 @@ export const CHEF = {
   ],
 } as const;
 
+export const COUNSELLOR = {
+  assessmentTypes: ['Initial Assessment', 'Review Assessment'],
+  referralContexts: ['Self-referral', 'Family', 'Clinician', 'Facility', 'Community', 'Other'],
+  sourceOfInformation: ['Client', 'Family', 'Clinician', 'Facility records', 'Other'],
+  presentationStatus: ['Stable', 'Anxious', 'Low mood', 'Agitated', 'Under the influence', 'Other'],
+  supportSystems: ['Family', 'Peers', 'Faith community', 'Employer / school', 'Community group', 'None identified'],
+  goalStatus: ['Not started', 'In progress', 'Achieved', 'Reviewed', 'Not achieved'],
+  sessionTypes: ['Individual', 'Group', 'Family', 'Crisis', 'Review'],
+  attendance: ['Attended', 'Late', 'Missed', 'Cancelled', 'Rescheduled'],
+  referralPriorities: ['Routine', 'Urgent', 'Emergency'],
+  escalationReasons: [
+    'Risk of harm to self or others',
+    'Safeguarding concern',
+    'Clinical deterioration',
+    'Substance use relapse',
+    'Family / relationship crisis',
+    'Housing / legal / financial',
+    'Other',
+  ],
+  oversightStatuses: ['Open', 'In Progress', 'Resolved', 'Closed'],
+} as const;
+
+export const PSYCHIATRIST = {
+  referralSources: ['Self', 'Family', 'Clinician', 'Facility', 'Court', 'Other'],
+  examinationAreas: [
+    'General appearance and behaviour',
+    'Speech',
+    'Mood and affect',
+    'Thought form and content',
+    'Perception',
+    'Cognition',
+    'Insight and judgement',
+    'Risk',
+  ],
+  medicationRoutes: ['Oral', 'Intramuscular', 'Sublingual', 'Topical', 'Other'],
+  prescriptionStatuses: ['Active', 'Changed', 'Tapering', 'Stopped', 'Completed'],
+  reviewChecklist: [
+    'Current medication verified',
+    'Allergy record verified',
+    'Adherence reviewed',
+    'Side effects reviewed',
+    'Laboratory / investigations reviewed',
+    'Patient and family informed',
+  ],
+  riskDomains: [
+    'Risk to self',
+    'Risk to others',
+    'Self-neglect',
+    'Vulnerability / exploitation',
+    'Absconding',
+    'Substance use',
+  ],
+  riskLevels: ['Low', 'Moderate', 'High', 'Severe'],
+  planRoles: ['Psychiatrist', 'Clinical officer', 'Nurse', 'Counsellor', 'Pharmacist', 'Family', 'Patient'],
+  referralTypes: ['Internal review', 'Specialist referral', 'Hospital / medical transfer', 'External service'],
+  dischargeDestinations: ['Home', 'Referral facility', 'Supported accommodation', 'Other'],
+  governanceWorkstreams: [
+    'Clinical supervision',
+    'Case conference',
+    'Audit and quality improvement',
+    'Policy and procedure review',
+    'Incident review',
+    'Training and development',
+    'Other',
+  ],
+} as const;
+
+export const PSYCHIATRIC_NURSE = {
+  wardAreas: [
+    'Assessment unit',
+    'Detox unit',
+    'Rehab ward',
+    'Private room',
+    'Outpatient clinic',
+    'Other',
+  ],
+  vitalStatuses: ['Within expected range', 'Needs attention', 'Escalated'],
+  medicationRoutes: ['Oral', 'Intramuscular', 'Sublingual', 'Topical', 'Other'],
+  administrationOutcomes: ['Given as ordered', 'Held', 'Refused', 'Omitted', 'Given late'],
+  prnReasons: [
+    'Anxiety / agitation',
+    'Insomnia',
+    'Pain',
+    'Nausea',
+    'Withdrawal symptoms',
+    'Other',
+  ],
+  prnEffects: ['Effective', 'Partially effective', 'Not effective'],
+  observationTypes: ['Mental state observation', 'Risk observation', 'Withdrawal observation', 'Sleep observation'],
+  careTaskStatuses: ['Assigned', 'In Progress', 'Completed', 'Not completed'],
+  alertSeverities: ['Routine', 'Urgent', 'Critical'],
+  alertCategories: [
+    'Deteriorating mental state',
+    'Risk to self or others',
+    'Withdrawal / medical emergency',
+    'Medication error',
+    'Safeguarding concern',
+    'Other',
+  ],
+} as const;
+
 export const MEAL_PLAN_NOTES = [
   'Approved weekly menu. Any change requires a manager-approved “Approved change” meal record.',
   'Meal times: 7:00 AM breakfast, 10:00 AM snack, 1:00 PM lunch, 4:00 PM snack, 7:00 PM supper.',
@@ -302,6 +413,39 @@ export const RECORD_TYPES_BY_DOMAIN: Record<WorkforceDomainEnum, readonly string
     'HANDOVER',
   ],
   [WorkforceDomainEnum.CHEF]: ['MEAL', 'KITCHEN_CHECK', 'STOCK', 'REQUISITION'],
+  [WorkforceDomainEnum.COUNSELLOR]: [
+    'ASSESSMENT',
+    'RECOVERY_PLAN',
+    'SESSION',
+    'APPOINTMENT',
+    'GROUP_SESSION',
+    'FAMILY_SUPPORT',
+    'PROGRESS_REPORT',
+    'REFERRAL',
+    'OVERSIGHT',
+  ],
+  [WorkforceDomainEnum.PSYCHIATRIST]: [
+    'ASSESSMENT',
+    'DIAGNOSIS',
+    'TREATMENT_PLAN',
+    'PRESCRIPTION',
+    'MEDICATION_REVIEW',
+    'CLINICAL_REVIEW',
+    'RISK_ASSESSMENT',
+    'REFERRAL',
+    'DISCHARGE_PLAN',
+    'GOVERNANCE',
+  ],
+  [WorkforceDomainEnum.PSYCHIATRIC_NURSE]: [
+    'NURSING_KARDEX',
+    'VITAL_SIGNS',
+    'MEDICATION_ADMIN',
+    'PRN_ADMIN',
+    'OBSERVATION',
+    'CARE_TASK',
+    'HANDOVER',
+    'CLINICAL_ALERT',
+  ],
 };
 
 const MARKETING_GENERIC_STATUSES = [
@@ -337,6 +481,33 @@ export const STATUSES_BY_TYPE: Record<string, readonly string[]> = {
   'CHEF:KITCHEN_CHECK': CHEF.kitchenResults,
   'CHEF:STOCK': CHEF.stockStatuses,
   'CHEF:REQUISITION': CHEF.requisitionStatuses,
+  'COUNSELLOR:ASSESSMENT': [...COUNSELLOR.assessmentTypes, 'Draft', 'Submitted for Review', 'Reviewed', 'Completed'],
+  'COUNSELLOR:RECOVERY_PLAN': ['Draft', 'Agreed with patient', 'Submitted for Review', 'Active', 'Reviewed', 'Completed'],
+  'COUNSELLOR:SESSION': [...COUNSELLOR.sessionTypes, ...COUNSELLOR.attendance, 'Held', 'Completed'],
+  'COUNSELLOR:APPOINTMENT': ['Scheduled', 'Confirmed', 'Held', 'Missed', 'Cancelled', 'Rescheduled'],
+  'COUNSELLOR:GROUP_SESSION': ['Scheduled', 'Held', 'Cancelled', 'Completed'],
+  'COUNSELLOR:FAMILY_SUPPORT': ['Planned', 'Held', 'Follow-up required', 'Completed'],
+  'COUNSELLOR:PROGRESS_REPORT': ['Draft', 'Submitted for Review', 'Reviewed', 'Completed'],
+  'COUNSELLOR:REFERRAL': ['Open', 'In Progress', 'Escalated', 'Resolved', 'Closed'],
+  'COUNSELLOR:OVERSIGHT': COUNSELLOR.oversightStatuses,
+  'PSYCHIATRIST:ASSESSMENT': ['Draft', 'Submitted for Review', 'Reviewed', 'Completed'],
+  'PSYCHIATRIST:DIAGNOSIS': ['Provisional', 'Confirmed', 'Reviewed'],
+  'PSYCHIATRIST:TREATMENT_PLAN': ['Draft', 'Active', 'Submitted for Review', 'Reviewed', 'Completed'],
+  'PSYCHIATRIST:PRESCRIPTION': PSYCHIATRIST.prescriptionStatuses,
+  'PSYCHIATRIST:MEDICATION_REVIEW': ['Due', 'Reviewed', 'Changes Required', 'Completed'],
+  'PSYCHIATRIST:CLINICAL_REVIEW': ['Scheduled', 'Held', 'Completed'],
+  'PSYCHIATRIST:RISK_ASSESSMENT': ['Low', 'Moderate', 'High', 'Severe', 'Mitigated', 'Closed'],
+  'PSYCHIATRIST:REFERRAL': ['Open', 'Sent', 'Accepted', 'Declined', 'Closed'],
+  'PSYCHIATRIST:DISCHARGE_PLAN': ['Draft', 'Agreed', 'Completed'],
+  'PSYCHIATRIST:GOVERNANCE': ['Planned', 'In Progress', 'Submitted for Review', 'Completed'],
+  'PSYCHIATRIC_NURSE:NURSING_KARDEX': ['Draft', 'Updated', 'Submitted for Review', 'Reviewed', 'Completed'],
+  'PSYCHIATRIC_NURSE:VITAL_SIGNS': PSYCHIATRIC_NURSE.vitalStatuses,
+  'PSYCHIATRIC_NURSE:MEDICATION_ADMIN': PSYCHIATRIC_NURSE.administrationOutcomes,
+  'PSYCHIATRIC_NURSE:PRN_ADMIN': ['Given', 'Not given', ...PSYCHIATRIC_NURSE.prnEffects],
+  'PSYCHIATRIC_NURSE:OBSERVATION': ['Recorded', 'Needs attention', 'Escalated', 'Completed'],
+  'PSYCHIATRIC_NURSE:CARE_TASK': PSYCHIATRIC_NURSE.careTaskStatuses,
+  'PSYCHIATRIC_NURSE:HANDOVER': ['Submitted', 'Acknowledged', 'Closed'],
+  'PSYCHIATRIC_NURSE:CLINICAL_ALERT': ['Open', 'Acknowledged', 'Escalated', 'Resolved', 'Closed'],
 };
 
 /**
@@ -348,6 +519,14 @@ export const MANAGER_ONLY_STATUSES: ReadonlySet<string> = new Set([
   'MARKETING:CONTENT:Published',
   'CHEF:REQUISITION:Approved',
   'CHEF:REQUISITION:Declined',
+  // Director/medical review sign-off. Clinicians submit; the reviewer confirms.
+  'COUNSELLOR:ASSESSMENT:Reviewed',
+  'COUNSELLOR:RECOVERY_PLAN:Reviewed',
+  'COUNSELLOR:PROGRESS_REPORT:Reviewed',
+  'PSYCHIATRIST:DIAGNOSIS:Confirmed',
+  'PSYCHIATRIST:TREATMENT_PLAN:Reviewed',
+  'PSYCHIATRIC_NURSE:NURSING_KARDEX:Reviewed',
+  'PSYCHIATRIC_NURSE:CLINICAL_ALERT:Resolved',
 ]);
 
 export const ALLOWED_ACTIONS = [
