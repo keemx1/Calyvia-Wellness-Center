@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Sidebar } from '../components/Sidebar';
 import { Header } from '../components/Header';
+import CalendarPanel from '../components/CalendarPanel';
 import {
   Users,
   Activity,
@@ -170,6 +171,7 @@ export default function AdminDashboardPage() {
   const [activeModule, setActiveModule] = useState<string>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
+  const [calendarOpen, setCalendarOpen] = useState<boolean>(false);
 
   // Initialize and persist user's explicit desktop sidebar collapse preference
   useEffect(() => {
@@ -888,6 +890,25 @@ export default function AdminDashboardPage() {
           onToggleMobileMenu={() => setMobileMenuOpen(true)}
           onSelectModule={setActiveModule}
           alertCount={dashboardMetrics?.clinical?.criticalVitalsAlerts ?? null}
+          extraActions={
+            <>
+              <button
+                onClick={() => setCalendarOpen(!calendarOpen)}
+                title="Calendar of Events"
+                aria-label="Calendar of Events"
+                className="w-9 h-9 rounded-xl border border-border bg-surface hover:bg-surface-elevated text-foreground flex items-center justify-center hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 shadow-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden"
+              >
+                <CalendarIcon className="w-4 h-4 text-muted-foreground" />
+              </button>
+              {calendarOpen && (
+                <CalendarPanel
+                  token={token}
+                  apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+                  onClose={() => setCalendarOpen(false)}
+                />
+              )}
+            </>
+          }
         />
 
         <main className="flex-1 overflow-y-auto p-3 sm:p-6 lg:p-8 space-y-6 pb-24 md:pb-8 pb-safe">

@@ -52,6 +52,7 @@ const MODEL_TABLE_MAP: Record<string, string> = {
   systemSetting: 'system_settings',
   staffOperation: 'staff_operations',
   staffReport: 'staff_reports',
+  calendarEvent: 'staff_calendar_events',
 };
 
 // Key transformation utilities. `table` is supplied where a generic name means
@@ -111,6 +112,10 @@ function toSnake(str: string, table?: string): string {
 
   // Billing line items keep their real `quantity` column; inventory uses `current_stock`.
   if (table === 'invoice_items' && str === 'quantity') return 'quantity';
+
+  // Shared calendar entries keep their real `category` column; incidents use
+  // `incident_type`.
+  if (table === 'staff_calendar_events' && str === 'category') return 'category';
 
   // Inventory
   if (str === 'name') return 'item_name';
@@ -258,12 +263,24 @@ export class ModelRepository {
           if (v.contains !== undefined) {
             conditions.push(`"${col}" ILIKE $${idx++}`);
             values.push(`%${v.contains}%`);
-          } else if (v.in !== undefined && Array.isArray(v.in)) {
+          }
+          if (v.in !== undefined && Array.isArray(v.in)) {
             conditions.push(`"${col}" = ANY($${idx++})`);
             values.push(v.in);
-          } else if (v.not !== undefined) {
+          }
+          if (v.not !== undefined) {
             conditions.push(`"${col}" != $${idx++}`);
             values.push(v.not);
+          }
+          // Range filters, e.g. { gte: '2026-12-01', lte: '2026-12-31' } for
+          // calendar date ranges. Operators may be combined on one column.
+          if (v.gte !== undefined) {
+            conditions.push(`"${col}" >= $${idx++}`);
+            values.push(v.gte);
+          }
+          if (v.lte !== undefined) {
+            conditions.push(`"${col}" <= $${idx++}`);
+            values.push(v.lte);
           }
         } else {
           conditions.push(`"${col}" = $${idx++}`);
@@ -458,12 +475,24 @@ export class ModelRepository {
           if (v.contains !== undefined) {
             conditions.push(`"${col}" ILIKE $${idx++}`);
             values.push(`%${v.contains}%`);
-          } else if (v.in !== undefined && Array.isArray(v.in)) {
+          }
+          if (v.in !== undefined && Array.isArray(v.in)) {
             conditions.push(`"${col}" = ANY($${idx++})`);
             values.push(v.in);
-          } else if (v.not !== undefined) {
+          }
+          if (v.not !== undefined) {
             conditions.push(`"${col}" != $${idx++}`);
             values.push(v.not);
+          }
+          // Range filters, e.g. { gte: '2026-12-01', lte: '2026-12-31' } for
+          // calendar date ranges. Operators may be combined on one column.
+          if (v.gte !== undefined) {
+            conditions.push(`"${col}" >= $${idx++}`);
+            values.push(v.gte);
+          }
+          if (v.lte !== undefined) {
+            conditions.push(`"${col}" <= $${idx++}`);
+            values.push(v.lte);
           }
         } else {
           conditions.push(`"${col}" = $${idx++}`);
@@ -548,6 +577,7 @@ export class SupabaseService implements OnModuleInit, OnModuleDestroy {
   public systemSetting!: ModelRepository;
   public staffOperation!: ModelRepository;
   public staffReport!: ModelRepository;
+  public calendarEvent!: ModelRepository;
 
   constructor() {
     this.initRepositories((sql, params) => this.pool.query(sql, params));

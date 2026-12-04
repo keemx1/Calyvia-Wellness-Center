@@ -38,6 +38,7 @@ import { TasksModule } from './modules/tasks/tasks.module';
 import { MovementModule } from './modules/movement/movement.module';
 import { IncidentsModule } from './modules/incidents/incidents.module';
 import { WorkforceModule } from './modules/workforce/workforce.module';
+import { CalendarModule } from './modules/calendar/calendar.module';
 
 // Transitions & Communications
 import { DischargeModule } from './modules/discharge/discharge.module';
@@ -100,6 +101,7 @@ import * as path from 'path';
     MovementModule,
     IncidentsModule,
     WorkforceModule,
+    CalendarModule,
 
     // Phase 4
     DischargeModule,

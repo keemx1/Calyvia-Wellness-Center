@@ -9,9 +9,11 @@ interface HeaderProps {
   onSelectModule?: (moduleId: string) => void;
   /** Live critical-vitals alert count. null means the metric is not tracked. */
   alertCount?: number | null;
+  /** Optional extra header controls, rendered beside the notification bell. */
+  extraActions?: React.ReactNode;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onSelectModule, alertCount }) => {
+export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onSelectModule, alertCount, extraActions }) => {
   const [showNotifications, setShowNotifications] = useState<boolean>(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState<boolean>(false);
   const { theme, toggleTheme } = useTheme();
@@ -111,6 +113,9 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileMenu, onSelectModu
             </div>
           )}
         </div>
+
+        {/* Extra controls (e.g. shared calendar of events) */}
+        {extraActions}
 
         {/* Theme Toggle Button */}
         <button
