@@ -330,6 +330,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }));
   };
 
+  // Sidebar categories can be folded away. The workforce block holds eight
+  // workspaces, so it starts folded; the choice is remembered between visits.
+  const COLLAPSED_CATEGORIES_KEY = 'calyvia.sidebar.collapsedCategories';
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(COLLAPSED_CATEGORIES_KEY);
+      if (raw) return JSON.parse(raw) as Record<string, boolean>;
+    } catch {
+      /* storage unavailable or unreadable: fall back to the default */
+    }
+    return { 'WORKFORCE WORKSPACES': true };
+  });
+
+  const toggleCategory = (category: string) => {
+    setCollapsedCategories((prev) => {
+      const next = { ...prev, [category]: prev[category] !== true };
+      try {
+        window.localStorage.setItem(COLLAPSED_CATEGORIES_KEY, JSON.stringify(next));
+      } catch {
+        /* remembering the choice is a nicety, never a blocker */
+      }
+      return next;
+    });
+  };
+
   // Filter structure based on role access
   const visibleSections = NAVIGATION_STRUCTURE.map((section) => {
     const modules = section.modules
@@ -437,6 +462,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     // In desktop, it is expanded if not collapsed OR if temporarily hovered.
     const isEffectivelyExpanded = isDrawer || !isCollapsed || isHovered;
 
+    // A category is folded only when the user folded it and it does not hold
+    // the page they are on — otherwise they could hide their own location.
+    const isSectionFolded = (section: { category: string; modules: Array<{ id: string; submodules?: Array<{ id: string }> }> }) =>
+      isEffectivelyExpanded &&
+      collapsedCategories[section.category] === true &&
+      !section.modules.some(
+        (mod) =>
+          mod.id === currentModule ||
+          (mod.submodules ?? []).some((sub) => sub.id === currentModule),
+      );
+
     return (
       <div className="h-full flex flex-col bg-surface text-foreground select-none overflow-hidden">
         {/* Brand Header */}
@@ -513,9 +549,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div key={sIdx} className="space-y-1">
               {/* Category Heading (expanded) or Subtle Divider (collapsed) */}
               {isEffectivelyExpanded ? (
-                <h2 className="px-3 pt-2 pb-1 text-[10px] uppercase font-bold tracking-wider text-muted-foreground/80 truncate">
-                  {section.category}
-                </h2>
+                <button
+                  type="button"
+                  onClick={() => toggleCategory(section.category)}
+                  aria-expanded={!isSectionFolded(section)}
+                  className="w-full flex items-center justify-between gap-2 px-3 pt-2 pb-1 text-[10px] uppercase font-bold tracking-wider text-muted-foreground/80 hover:text-foreground transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden rounded-md"
+                >
+                  <span className="truncate">{section.category}</span>
+                  <ChevronDown
+                    className={`w-3 h-3 flex-shrink-0 transition-transform duration-200 ${
+                      isSectionFolded(section) ? '-rotate-90' : ''
+                    }`}
+                  />
+                </button>
               ) : (
                 sIdx > 0 && (
                   <div
@@ -526,7 +572,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               {/* Module Items */}
-              {section.modules.map((mod) => {
+              {(isSectionFolded(section) ? [] : section.modules).map((mod) => {
                 const Icon = mod.icon;
                 const hasSub = mod.submodules && mod.submodules.length > 0;
                 const isDirectActive = currentModule === mod.id;
