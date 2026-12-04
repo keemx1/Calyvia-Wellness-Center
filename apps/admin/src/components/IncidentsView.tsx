@@ -169,7 +169,7 @@ export const IncidentsView: React.FC<IncidentsViewProps> = ({ token, apiUrl }) =
                         className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                           inc.severity === 'CRITICAL' || inc.severity === 'HIGH'
                             ? 'bg-danger-soft text-danger border border-danger/20'
-                            : 'bg-warning-soft text-warning border border-warning/20'
+                            : 'bg-destructive-soft text-destructive border border-destructive/20'
                         }`}
                       >
                         {inc.severity}

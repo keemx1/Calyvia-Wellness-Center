@@ -1405,7 +1405,7 @@ export default function ChefWorkspace({
                   quantity <= minimum ? (
                     <span
                       key={record.id}
-                      className="inline-flex rounded-full bg-amber-500/10 px-2.5 py-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300"
+                      className="inline-flex rounded-full bg-destructive/10 px-2.5 py-1 text-[10px] font-semibold text-destructive"
                     >
                       Reorder attention
                     </span>

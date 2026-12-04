@@ -1364,7 +1364,7 @@ export default function SecurityWorkspace({
               </div>
 
               {inspectionForced && (
-                <p className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <p className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
                   Overall result is forced to Unsatisfactory because a checklist item failed or
                   odour / maintenance was marked Yes.
                 </p>

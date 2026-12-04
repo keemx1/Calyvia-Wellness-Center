@@ -291,7 +291,7 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'dashboard', 'reports', 'patients', 'crm', 'family', 'referrals', 'documents',
     'clinical', 'detox', 'counselling', 'appointments', 'pharmacy', 'rooms',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
-    'discharge', 'aftercare', 'communication', 'feedback',
+    'discharge', 'aftercare', 'communication', 'messages', 'feedback',
     'security', 'system_admin', 'integrations', 'automation', 'cms', 'gallery',
     'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
     'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
@@ -299,7 +299,7 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
   [UserRole.FACILITY_ADMIN]: [
     'dashboard', 'reports', 'patients', 'crm', 'family', 'referrals', 'documents',
     'billing', 'movement', 'incidents', 'staff', 'tasks', 'inventory',
-    'discharge', 'aftercare', 'communication', 'feedback',
+    'discharge', 'aftercare', 'communication', 'messages', 'feedback',
     'security', 'system_admin', 'integrations', 'automation', 'cms',
     'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
     'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
@@ -307,47 +307,47 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
   [UserRole.MEDICAL_DIRECTOR]: [
     'dashboard', 'reports', 'patients', 'clinical', 'detox', 'counselling',
     'appointments', 'pharmacy', 'rooms', 'incidents', 'staff', 'discharge',
-    'aftercare', 'security',
+    'aftercare', 'security', 'messages',
     'counsellor_ops', 'psychiatrist_ops', 'psychiatric_nurse_ops', 'workforce_reports'
   ],
   [UserRole.DOCTOR_PSYCHIATRIST]: [
     'dashboard', 'patients', 'clinical', 'detox', 'counselling',
     'appointments', 'pharmacy', 'rooms', 'discharge', 'aftercare',
-    'incidents', 'psychiatrist_ops'
+    'incidents', 'psychiatrist_ops', 'messages'
   ],
   [UserRole.NURSE]: [
     'dashboard', 'patients', 'clinical', 'detox', 'pharmacy',
     'appointments', 'rooms', 'movement', 'incidents', 'tasks',
-    'psychiatric_nurse_ops'
+    'psychiatric_nurse_ops', 'messages'
   ],
   [UserRole.COUNSELLOR]: [
     'dashboard', 'patients', 'counselling', 'appointments',
-    'discharge', 'aftercare', 'feedback', 'rooms', 'counsellor_ops'
+    'discharge', 'aftercare', 'feedback', 'rooms', 'counsellor_ops', 'messages'
   ],
   [UserRole.PHARMACIST]: [
-    'dashboard', 'pharmacy', 'inventory', 'patients', 'tasks'
+    'dashboard', 'pharmacy', 'inventory', 'patients', 'tasks', 'messages'
   ],
   [UserRole.ADMISSIONS_FRONT_DESK]: [
     'dashboard', 'patients', 'crm', 'appointments', 'rooms',
-    'movement', 'documents', 'feedback', 'tasks'
+    'movement', 'documents', 'feedback', 'tasks', 'messages'
   ],
   // Cashier / Billing Officer: STRICTLY finance, billing, authorized reports, and tasks.
   // Clinical records, detox, notes, and admin are strictly prohibited.
   [UserRole.FINANCE_BILLING]: [
-    'billing', 'reports', 'tasks'
+    'billing', 'reports', 'tasks', 'messages'
   ],
   [UserRole.INVENTORY_STORE]: [
-    'inventory', 'pharmacy', 'tasks'
+    'inventory', 'pharmacy', 'tasks', 'messages'
   ],
   [UserRole.MANAGEMENT_EXECUTIVE]: [
     'dashboard', 'reports', 'crm', 'billing', 'feedback', 'incidents', 'cms',
     'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
-    'workforce_reports'
+    'workforce_reports', 'messages'
   ],
-  [UserRole.DIGITAL_MARKETER]: ['digital_marketing'],
-  [UserRole.JANITOR]: ['janitor'],
-  [UserRole.SECURITY_OFFICER]: ['security_operations', 'incidents'],
-  [UserRole.CHEF]: ['chef_operations'],
+  [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'messages'],
+  [UserRole.JANITOR]: ['janitor', 'messages'],
+  [UserRole.SECURITY_OFFICER]: ['security_operations', 'incidents', 'messages'],
+  [UserRole.CHEF]: ['chef_operations', 'messages'],
 };
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {

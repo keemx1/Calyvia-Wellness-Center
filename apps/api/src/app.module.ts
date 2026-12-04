@@ -44,6 +44,7 @@ import { CalendarModule } from './modules/calendar/calendar.module';
 import { DischargeModule } from './modules/discharge/discharge.module';
 import { AftercareModule } from './modules/aftercare/aftercare.module';
 import { CommunicationModule } from './modules/communication/communication.module';
+import { MessagesModule } from './modules/messages/messages.module';
 import { FeedbackModule } from './modules/feedback/feedback.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { AutomationModule } from './modules/automation/automation.module';
@@ -107,6 +108,7 @@ import * as path from 'path';
     DischargeModule,
     AftercareModule,
     CommunicationModule,
+    MessagesModule,
     FeedbackModule,
     IntegrationsModule,
     AutomationModule,

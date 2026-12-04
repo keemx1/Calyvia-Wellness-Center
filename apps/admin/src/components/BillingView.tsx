@@ -84,7 +84,7 @@ const shortDate = (value: any) => {
 const statusTone = (status: string) => {
   const value = String(status || '').toUpperCase();
   if (value === 'FULLY_PAID' || value === 'PAID') return 'bg-success-soft text-success';
-  if (value === 'PARTIALLY_PAID') return 'bg-warning-soft text-warning';
+  if (value === 'PARTIALLY_PAID') return 'bg-destructive-soft text-destructive';
   if (value === 'VOID' || value === 'CANCELLED') return 'bg-destructive-soft text-destructive';
   return 'bg-info-soft text-info';
 };
@@ -738,7 +738,7 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                     <td className="px-4 py-3 text-right font-semibold">
                       {money(pick(invoice, 'totalAmountKES', 'total_amount'))}
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold text-warning">
+                    <td className="px-4 py-3 text-right font-semibold text-destructive">
                       {money(pick(invoice, 'balanceKES', 'balance_due'))}
                     </td>
                     <td className="px-4 py-3">
@@ -758,7 +758,7 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                             title="Send an outstanding-balance reminder by SMS"
                             onClick={() => void handleRemind(invoice)}
                             disabled={busy}
-                            className="p-2 rounded-lg border border-border text-muted-foreground hover:text-warning hover:border-warning/40 transition-all disabled:opacity-60"
+                            className="p-2 rounded-lg border border-border text-muted-foreground hover:text-destructive hover:border-destructive/40 transition-all disabled:opacity-60"
                           >
                             <BellRing className="w-3.5 h-3.5" />
                           </button>

@@ -37,6 +37,7 @@ export class AppointmentsService {
           },
         });
         await this.sendAppointmentReminder(dto);
+        await this.sendStaffAppointmentNotice(dto);
         return appointment;
       }
     } catch (err) {
@@ -44,6 +45,57 @@ export class AppointmentsService {
       throw err;
     }
     throw new Error('Database connection unavailable');
+  }
+
+  /**
+   * Tells the clinician they have been booked to see a patient. The appointment
+   * is already saved, so a lookup or gateway problem is reported, not raised.
+   */
+  private async sendStaffAppointmentNotice(dto: CreateAppointmentDto) {
+    const name = String(dto.staffMemberName ?? '').trim();
+    if (!name || !this.communication?.notifyQuietly) return;
+
+    const staff = this.prisma?.user?.findMany
+      ? (await this.prisma.user.findMany({ take: 500 }))?.find(
+          (user: any) =>
+            String(user?.fullName ?? user?.full_name ?? '').trim().toLowerCase() ===
+            name.toLowerCase(),
+        )
+      : null;
+    const phone = String(staff?.phone ?? '').trim();
+    if (!phone) return;
+
+    const patient = dto.patientId && this.prisma?.patient?.findUnique
+      ? await this.prisma.patient.findUnique({ where: { id: dto.patientId } })
+      : null;
+    const patientName = patient
+      ? `${patient.firstName || ''} ${patient.lastName || ''}`.trim() || 'a client'
+      : 'a client';
+
+    const start = new Date(dto.startTime);
+    const when = Number.isNaN(start.getTime())
+      ? String(dto.startTime)
+      : start.toLocaleString('en-GB', {
+          weekday: 'short',
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+    await this.communication.notifyQuietly({
+      recipient: phone,
+      templateKey: 'STAFF_APPOINTMENT',
+      recipientType: 'STAFF',
+      variables: {
+        staff_name: String(staff?.fullName ?? name),
+        patient_name: patientName,
+        appointment_date: when,
+        location: dto.location || 'the facility',
+        appointment_type: dto.appointmentType || 'appointment',
+        phone: FACILITY_PHONE,
+      },
+    });
   }
 
   /** Reminds the patient when the appointment is booked. Never fails the booking. */

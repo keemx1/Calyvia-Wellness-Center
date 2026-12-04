@@ -3,6 +3,7 @@ export enum ClinicalFormType {
   COUNSELLING_CONSENT = 'COUNSELLING_CONSENT',
   SOAP_NOTES = 'SOAP_NOTES',
   COUNSELLING_SESSION_PLAN = 'COUNSELLING_SESSION_PLAN',
+  PSYCHIATRIC_ASSESSMENT = 'PSYCHIATRIC_ASSESSMENT',
 }
 
 /** Only these types may be created going forward. */
@@ -17,6 +18,7 @@ export const CLINICAL_FORM_NAMES: Record<string, string> = {
   [ClinicalFormType.COUNSELLING_CONSENT]: 'Counselling Consent Form',
   [ClinicalFormType.SOAP_NOTES]: 'SOAP Notes',
   [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'Counselling Session Plan',
+  [ClinicalFormType.PSYCHIATRIC_ASSESSMENT]: 'Psychiatric Assessment',
 
   // Legacy types retained for historical rows only.
   TREATMENT_DISCHARGE_SUMMARY: 'Treatment Discharge Summary',

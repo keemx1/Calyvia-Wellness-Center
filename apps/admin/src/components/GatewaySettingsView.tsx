@@ -290,9 +290,9 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
   return (
     <div className="space-y-6 pt-3">
       {/* ToS / ban risk warning */}
-      <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 flex items-start space-x-3">
-        <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-700 space-y-1">
+      <div className="p-4 rounded-xl border border-destructive/20 bg-destructive-soft flex items-start space-x-3">
+        <ShieldAlert className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
+        <div className="text-xs text-destructive space-y-1">
           <p className="font-semibold">WhatsApp runs on an unofficial client (Baileys).</p>
           <p>
             This violates WhatsApp&rsquo;s Terms of Service for automated messaging and the linked
@@ -332,7 +332,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
               onClick={handleReset}
               disabled={resetting}
               title="SUPER_ADMIN only — clears the saved session"
-              className="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-amber-500/30 text-amber-700 hover:bg-amber-500/10 transition disabled:opacity-50"
+              className="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-destructive/30 text-destructive hover:bg-destructive-soft transition disabled:opacity-50"
             >
               {resetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
               <span>Reset session</span>
@@ -581,7 +581,7 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
 
                       <p className="text-[10px] text-muted-foreground leading-relaxed">{s.description}</p>
                       {s.source === 'env' && (
-                        <p className="text-[10px] text-amber-600">
+                        <p className="text-[10px] text-destructive">
                           Locked: <code className="font-mono">{s.envVar}</code> is set in Coolify and
                           takes precedence. Change it there and redeploy.
                         </p>

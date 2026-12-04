@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -974,7 +975,12 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
           </button>
         </div>
         {notice && <p className="px-5 py-2 text-[11px] text-primary bg-primary/5">{notice}</p>}
-        {error && !open && <p className="px-5 py-2 text-[11px] text-destructive bg-destructive/5">{error}</p>}
+        {error && !open && (
+          <div className="flex items-center gap-2 px-5 py-2.5 text-[11px] font-semibold text-destructive bg-destructive-soft border-y border-destructive/20">
+            <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
         {forms.length === 0 ? (
           <p className="p-10 text-center text-xs text-muted-foreground">
             No programme admission forms saved for this patient yet.
@@ -1056,39 +1062,46 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
               </div>
             </div>
             <div className="p-5 sm:p-6">{renderStep()}</div>
-            <div className="sticky bottom-0 bg-surface border-t border-border px-5 py-3 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setStepIndex((index) => Math.max(index - 1, 0));
-                }}
-                disabled={stepIndex === 0 || saving}
-                className="inline-flex items-center gap-1 px-3 py-2 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-surface-elevated disabled:opacity-40"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /> Back
-              </button>
-              {error && <p className="flex-1 text-center text-[11px] text-destructive">{error}</p>}
-              {stepIndex === steps.length - 1 ? (
-                <button
-                  type="button"
-                  onClick={submit}
-                  disabled={saving}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-60"
-                >
-                  {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
-                  {saving ? 'Saving…' : 'Save all forms'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={next}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover"
-                >
-                  <PenLine className="w-3.5 h-3.5" /> Next
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
+            <div className="sticky bottom-0 bg-surface border-t border-border px-5 py-3 space-y-2">
+              {error && (
+                <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive-soft px-3 py-2 text-[11px] font-semibold text-destructive">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{error}</span>
+                </div>
               )}
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setStepIndex((index) => Math.max(index - 1, 0));
+                  }}
+                  disabled={stepIndex === 0 || saving}
+                  className="inline-flex items-center gap-1 px-3 py-2 border border-border rounded-xl text-xs font-semibold text-muted-foreground hover:bg-surface-elevated disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" /> Back
+                </button>
+                {stepIndex === steps.length - 1 ? (
+                  <button
+                    type="button"
+                    onClick={submit}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-60"
+                  >
+                    {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileText className="w-3.5 h-3.5" />}
+                    {saving ? 'Saving…' : 'Save all forms'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={next}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover"
+                  >
+                    <PenLine className="w-3.5 h-3.5" /> Next
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>

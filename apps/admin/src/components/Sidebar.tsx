@@ -179,6 +179,11 @@ export const NAVIGATION_STRUCTURE: NavigationSection[] = [
           { id: 'feedback', name: 'Patient Feedback & Complaints' },
         ],
       },
+      {
+        id: 'messages',
+        name: 'Staff Messages',
+        icon: MessageSquare,
+      },
     ],
   },
   {

@@ -470,7 +470,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
                       </td>
                       <td className="px-4 py-3 text-foreground">{p.counsellorInCharge}</td>
                       <td className="px-4 py-3">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft text-warning">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-destructive-soft text-destructive">
                           {p.relapseRiskLevel}
                         </span>
                       </td>

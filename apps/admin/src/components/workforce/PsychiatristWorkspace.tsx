@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import PatientPicker from '../PatientPicker';
 import {
   workforceApi,
   type WorkforceOverview,
@@ -65,7 +66,6 @@ const STATUS: Record<string, string[]> = {
   GOVERNANCE: ['Planned', 'In Progress', 'Submitted for Review', 'Completed'],
 };
 
-const PATIENTS = ['CW-104', 'CW-108', 'CW-112'];
 const ASSESSMENT_TYPES = ['Initial psychiatric assessment', 'Follow-up review', 'Urgent assessment', 'Second opinion', 'Discharge assessment'];
 const MEDICATION_RECORD_STATES = ['Reviewed and documented', 'Allergy information incomplete — do not finalise'];
 const DIAGNOSIS_CONFIDENCE = ['High', 'Moderate', 'Low'];
@@ -111,6 +111,20 @@ const toIso = (value: string): string => {
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : 'Something went wrong. Please try again.';
+
+// Mirrors the name shown in PatientPicker so records display the picked patient consistently.
+const patientDisplayName = (patient: { firstName?: string | null; lastName?: string | null } | null | undefined): string => {
+  if (!patient) return '';
+  const name = [patient.firstName, patient.lastName].filter(Boolean).join(' ').trim();
+  return name || 'Unnamed patient';
+};
+
+// Extracts the API's own message from a failed response (e.g. validation errors from /clinical-forms).
+const responseError = async (response: Response): Promise<string> => {
+  const body = await response.json().catch(() => null);
+  const message = Array.isArray(body?.message) ? body.message.join(', ') : body?.message;
+  return asText(message) || `Could not complete the request (${response.status}).`;
+};
 
 const metricValue = (overview: WorkforceOverview | null, ...keys: string[]): number | undefined => {
   if (!overview?.metrics) return undefined;
@@ -203,12 +217,17 @@ function TextAreaField({
   );
 }
 
-function Feedback({ error, notice }: { error?: string; notice?: string }) {
+function Feedback({ error, notice, warning }: { error?: string; notice?: string; warning?: string }) {
   return (
     <>
       {error && (
         <p aria-live="polite" className="mt-3 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
           {error}
+        </p>
+      )}
+      {warning && (
+        <p aria-live="polite" className="mt-3 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+          {warning}
         </p>
       )}
       {notice && (
@@ -222,7 +241,7 @@ function Feedback({ error, notice }: { error?: string; notice?: string }) {
 
 function Notice({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+    <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed font-medium text-destructive">
       {children}
     </div>
   );
@@ -231,6 +250,7 @@ function Notice({ children }: { children: React.ReactNode }) {
 type PlanAction = { role: string; action: string; dueDate: string; reviewDate: string };
 
 const initialAssessment = () => ({
+  patientId: '',
   patient: '',
   assessedAt: nowLocal(),
   assessmentType: ASSESSMENT_TYPES[0],
@@ -253,6 +273,7 @@ const initialMse = (): Record<string, string> =>
   PSYCHIATRIST.examinationAreas.reduce<Record<string, string>>((acc, area) => ({ ...acc, [area]: '' }), {});
 
 const initialDiagnosis = () => ({
+  patientId: '',
   patient: '',
   dateEstablished: today(),
   primaryDiagnosis: '',
@@ -266,6 +287,7 @@ const initialDiagnosis = () => ({
 });
 
 const initialTreatment = () => ({
+  patientId: '',
   patient: '',
   planDate: today(),
   leadClinician: 'Consultant Psychiatrist',
@@ -284,6 +306,7 @@ const initialPlanActions = (): PlanAction[] => [
 ];
 
 const initialPrescription = () => ({
+  patientId: '',
   patient: '',
   orderDate: nowLocal(),
   medication: '',
@@ -300,6 +323,7 @@ const initialPrescription = () => ({
 });
 
 const initialMedReview = () => ({
+  patientId: '',
   patient: '',
   reviewDate: nowLocal(),
   medication: '',
@@ -312,6 +336,7 @@ const initialChecklist = (): Record<string, boolean> =>
   PSYCHIATRIST.reviewChecklist.reduce<Record<string, boolean>>((acc, item) => ({ ...acc, [item]: false }), {});
 
 const initialRisk = () => ({
+  patientId: '',
   patient: '',
   assessedAt: nowLocal(),
   urgency: RISK_URGENCY[0],
@@ -325,6 +350,7 @@ const initialRisk = () => ({
 });
 
 const initialReview = () => ({
+  patientId: '',
   patient: '',
   reviewDate: nowLocal(),
   reviewType: REVIEW_TYPES[0],
@@ -337,6 +363,7 @@ const initialReview = () => ({
 });
 
 const initialReferral = () => ({
+  patientId: '',
   patient: '',
   referralDate: today(),
   destination: '',
@@ -351,6 +378,7 @@ const initialReferral = () => ({
 });
 
 const initialDischarge = () => ({
+  patientId: '',
   patient: '',
   dischargeDate: '',
   destination: PSYCHIATRIST.dischargeDestinations[0],
@@ -393,9 +421,11 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
   const [loadError, setLoadError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notices, setNotices] = useState<Record<string, string>>({});
+  const [warnings, setWarnings] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
 
   const [assessment, setAssessment] = useState(initialAssessment);
+  const [filedNote, setFiledNote] = useState('');
   const [mse, setMse] = useState<Record<string, string>>(initialMse);
   const [diagnosis, setDiagnosis] = useState(initialDiagnosis);
   const [treatment, setTreatment] = useState(initialTreatment);
@@ -450,14 +480,21 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
       delete next[key];
       return next;
     });
+    setWarnings((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
-  const withBusy = async (key: string, work: () => Promise<void>, success: string): Promise<void> => {
+  // Work may return a string to override the default success notice (e.g. when the outcome
+  // depends on a follow-up request). Returning '' suppresses the notice entirely.
+  const withBusy = async (key: string, work: () => Promise<void | string>, success: string): Promise<void> => {
     clearFeedback(key);
     setBusy((prev) => ({ ...prev, [key]: true }));
     try {
-      await work();
-      setNotices((prev) => ({ ...prev, [key]: success }));
+      const outcome = await work();
+      setNotices((prev) => ({ ...prev, [key]: typeof outcome === 'string' ? outcome : success }));
     } catch (error) {
       setErrors((prev) => ({ ...prev, [key]: errorMessage(error) }));
     } finally {
@@ -517,10 +554,29 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
 
   const submitAssessment = () =>
     withBusy('assessment', async () => {
-      if (!assessment.patient) throw new Error('Patient is required.');
+      if (!assessment.patientId) throw new Error('Select the patient this assessment belongs to before saving.');
       if (!assessment.assessedAt) throw new Error('Assessment date and time are required.');
       if (!assessment.presentingComplaint.trim()) throw new Error('Presenting complaint and history is required.');
       if (!assessment.plan.trim()) throw new Error('Plan, advice and follow-up is required.');
+      setFiledNote('');
+      const formData = {
+        patient: assessment.patient,
+        assessedAt: toIso(assessment.assessedAt),
+        assessmentType: assessment.assessmentType,
+        referralSource: assessment.referralSource,
+        presentingComplaint: assessment.presentingComplaint,
+        history: assessment.history,
+        medicationAllergies: assessment.medicationAllergies,
+        medicationVerified: assessment.medicationVerified,
+        substanceUse: assessment.substanceUse,
+        physicalFindings: assessment.physicalFindings,
+        riskSummary: assessment.riskSummary,
+        capacity: assessment.capacity,
+        formulation: assessment.formulation,
+        plan: assessment.plan,
+        signature: assessment.signature,
+        mentalState: { ...mse },
+      };
       await workforceApi.createRecord(apiUrl, token, {
         domain: 'PSYCHIATRIST',
         recordType: RECORD_TYPE.ASSESSMENT,
@@ -529,9 +585,28 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
         occurredAt: toIso(assessment.assessedAt),
         data: { ...assessment, mentalStateExamination: mse },
       });
+      // Also file the assessment as a clinical form so it appears under Forms in the
+      // patient dashboard. A failure here must not lose the workforce record above.
+      let filingWarning = '';
+      try {
+        const response = await fetch(`${apiUrl}/clinical-forms`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ patientId: assessment.patientId, formType: 'PSYCHIATRIC_ASSESSMENT', formData }),
+        });
+        if (!response.ok) throw new Error(await responseError(response));
+        setFiledNote('Filed to the patient record — visible under Forms in the patient dashboard.');
+      } catch (error) {
+        filingWarning = `The assessment was recorded in the clinical record, but it could not be filed to the patient record: ${errorMessage(error)}`;
+      }
       setAssessment(initialAssessment());
       setMse(initialMse());
       await reload();
+      if (filingWarning) {
+        setWarnings((prev) => ({ ...prev, assessment: filingWarning }));
+        return '';
+      }
+      return 'Assessment saved and filed to the patient record.';
     }, 'Psychiatric assessment saved to the clinical record.');
 
   const submitDiagnosis = () =>
@@ -829,7 +904,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Psychiatric Assessment" subtitle="Structured assessment and documentation by the authorised consultant psychiatrist.">
             <form onSubmit={(event) => { event.preventDefault(); void submitAssessment(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={assessment.patient} options={PATIENTS} empty="Select patient" onChange={bind(setAssessment, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={assessment.patientId}
+                  onChange={(patientId, patient) => setAssessment((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Assessment date & time" required type="datetime-local" value={assessment.assessedAt} onChange={bind(setAssessment, 'assessedAt')} />
                 <SelectField label="Assessment type" value={assessment.assessmentType} options={ASSESSMENT_TYPES} onChange={bind(setAssessment, 'assessmentType')} />
                 <SelectField label="History / referral source (self / family / clinician / facility)" value={assessment.referralSource} options={PSYCHIATRIST.referralSources} onChange={bind(setAssessment, 'referralSource')} />
@@ -861,7 +944,10 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
                   {busy.assessment ? 'Saving…' : 'Save psychiatric assessment'}
                 </button>
               </div>
-              <Feedback error={errors.assessment} notice={notices.assessment} />
+              <Feedback error={errors.assessment} notice={notices.assessment} warning={warnings.assessment} />
+              {filedNote && (
+                <p aria-live="polite" className="mt-2 text-[11px] text-muted-foreground">{filedNote}</p>
+              )}
             </form>
           </Panel>
 
@@ -876,7 +962,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Diagnosis & Formulation" subtitle="Maintain a clinician-authored diagnostic record, differential considerations and review history.">
             <form onSubmit={(event) => { event.preventDefault(); void submitDiagnosis(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={diagnosis.patient} options={PATIENTS} empty="Select patient" onChange={bind(setDiagnosis, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={diagnosis.patientId}
+                  onChange={(patientId, patient) => setDiagnosis((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Date established / reviewed" required type="date" value={diagnosis.dateEstablished} onChange={bind(setDiagnosis, 'dateEstablished')} />
                 <InputField label="Primary diagnosis / clinical impression" required placeholder="Clinician-entered diagnosis" value={diagnosis.primaryDiagnosis} onChange={bind(setDiagnosis, 'primaryDiagnosis')} />
                 <InputField label="Classification system / code (ICD-10 / ICD-11)" placeholder="e.g. ICD-10 / ICD-11 code, if applicable" value={diagnosis.classification} onChange={bind(setDiagnosis, 'classification')} />
@@ -910,7 +1004,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Clinical Treatment Plan" subtitle="Set clinical goals, interventions, responsibilities and review dates.">
             <form onSubmit={(event) => { event.preventDefault(); void submitTreatment(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={treatment.patient} options={PATIENTS} empty="Select patient" onChange={bind(setTreatment, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={treatment.patientId}
+                  onChange={(patientId, patient) => setTreatment((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Plan date" required type="date" value={treatment.planDate} onChange={bind(setTreatment, 'planDate')} />
                 <Field label="Lead clinician">
                   <input className={inputClass} value={treatment.leadClinician} readOnly />
@@ -980,7 +1082,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Prescriptions & Medication Review" subtitle="Create or review medication orders through an authenticated prescriber workflow.">
             <form onSubmit={(event) => { event.preventDefault(); void submitPrescription(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={prescription.patient} options={PATIENTS} empty="Select patient" onChange={bind(setPrescription, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={prescription.patientId}
+                  onChange={(patientId, patient) => setPrescription((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Order date" required type="datetime-local" value={prescription.orderDate} onChange={bind(setPrescription, 'orderDate')} />
                 <InputField label="Medication name" required placeholder="Prescriber enters medication" value={prescription.medication} onChange={bind(setPrescription, 'medication')} />
                 <InputField label="Strength / formulation" placeholder="As clinically prescribed" value={prescription.strength} onChange={bind(setPrescription, 'strength')} />
@@ -1006,7 +1116,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Medication review checklist" subtitle="Confirm current list, indication, effectiveness, adverse effects, adherence, allergies, interactions, monitoring needs and patient understanding. Record any changes as a new authorised order with full history.">
             <form onSubmit={(event) => { event.preventDefault(); void submitMedReview(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={medReview.patient} options={PATIENTS} empty="Select patient" onChange={bind(setMedReview, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={medReview.patientId}
+                  onChange={(patientId, patient) => setMedReview((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Review date & time" required type="datetime-local" value={medReview.reviewDate} onChange={bind(setMedReview, 'reviewDate')} />
                 <InputField label="Medication reviewed" required placeholder="Medication name / list reviewed" value={medReview.medication} onChange={bind(setMedReview, 'medication')} />
                 <SelectField label="Review status" value={medReview.status} options={STATUS.MEDICATION_REVIEW} onChange={bind(setMedReview, 'status')} />
@@ -1062,7 +1180,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Risk & Safety Management" subtitle="Document clinical risk formulation, safety measures and review responsibility.">
             <form onSubmit={(event) => { event.preventDefault(); void submitRisk(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={risk.patient} options={PATIENTS} empty="Select patient" onChange={bind(setRisk, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={risk.patientId}
+                  onChange={(patientId, patient) => setRisk((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Assessment date & time" required type="datetime-local" value={risk.assessedAt} onChange={bind(setRisk, 'assessedAt')} />
                 <SelectField label="Clinical urgency" value={risk.urgency} options={RISK_URGENCY} onChange={bind(setRisk, 'urgency')} />
                 <SelectField label="Risk level" value={risk.level} options={PSYCHIATRIST.riskLevels} onChange={bind(setRisk, 'level')} />
@@ -1103,7 +1229,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Clinical Reviews" subtitle="Schedule and document consultant reviews and multidisciplinary case conferences.">
             <form onSubmit={(event) => { event.preventDefault(); void submitReview(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={review.patient} options={PATIENTS} empty="Select patient" onChange={bind(setReview, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={review.patientId}
+                  onChange={(patientId, patient) => setReview((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Review date & time" required type="datetime-local" value={review.reviewDate} onChange={bind(setReview, 'reviewDate')} />
                 <SelectField label="Review type" value={review.reviewType} options={REVIEW_TYPES} onChange={bind(setReview, 'reviewType')} />
                 <InputField label="Participants / who attends" required placeholder="Doctor, nurse, counsellor, patient / family as appropriate" value={review.participants} onChange={bind(setReview, 'participants')} />
@@ -1125,7 +1259,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Referrals & Consultations" subtitle="Record specialist referrals, investigations and communication with external providers.">
             <form onSubmit={(event) => { event.preventDefault(); void submitReferral(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={referral.patient} options={PATIENTS} empty="Select patient" onChange={bind(setReferral, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={referral.patientId}
+                  onChange={(patientId, patient) => setReferral((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Referral date" required type="date" value={referral.referralDate} onChange={bind(setReferral, 'referralDate')} />
                 <InputField label="Referral destination" required placeholder="Hospital / specialist / service" value={referral.destination} onChange={bind(setReferral, 'destination')} />
                 <SelectField label="Referral type" value={referral.referralType} options={PSYCHIATRIST.referralTypes} onChange={bind(setReferral, 'referralType')} />
@@ -1158,7 +1300,15 @@ export default function PsychiatristWorkspace({ token, apiUrl, isManagement = fa
           <Panel title="Discharge & Aftercare" subtitle="Consultant-led clinical discharge decision and coordinated continuity plan.">
             <form onSubmit={(event) => { event.preventDefault(); void submitDischarge(); }}>
               <div className="grid gap-4 md:grid-cols-2">
-                <SelectField label="Patient" required value={discharge.patient} options={PATIENTS} empty="Select patient" onChange={bind(setDischarge, 'patient')} />
+                <PatientPicker
+                  token={token}
+                  apiUrl={apiUrl}
+                  value={discharge.patientId}
+                  onChange={(patientId, patient) => setDischarge((prev) => ({ ...prev, patientId, patient: patientDisplayName(patient) }))}
+                  label="Patient"
+                  placeholder="Search name, ID or phone…"
+                  emptyLabel="Select the patient"
+                />
                 <InputField label="Proposed / actual discharge date" type="date" value={discharge.dischargeDate} onChange={bind(setDischarge, 'dischargeDate')} />
                 <SelectField label="Discharge status" value={discharge.status} options={STATUS.DISCHARGE_PLAN} onChange={bind(setDischarge, 'status')} />
                 <SelectField label="Destination / onward care provider" value={discharge.destination} options={PSYCHIATRIST.dischargeDestinations} onChange={bind(setDischarge, 'destination')} />

@@ -929,13 +929,13 @@ export const PatientDashboardView: React.FC<PatientDashboardViewProps> = ({
                     {selectedProgrammeService.description}
                   </p>
                   {selectedProgrammeService.note && (
-                    <p className="text-[11px] text-warning mt-2">{selectedProgrammeService.note}</p>
+                    <p className="text-[11px] text-destructive mt-2">{selectedProgrammeService.note}</p>
                   )}
                 </div>
               </div>
 
               {!selectedProgrammeService.modes.includes(programmeMode) && (
-                <div className="p-3 rounded-xl border border-warning/30 bg-warning-soft text-xs text-warning">
+                <div className="p-3 rounded-xl border border-destructive/20 bg-destructive-soft text-xs text-destructive">
                   {selectedProgrammeService.name} is only available in{' '}
                   {selectedProgrammeService.modes.join(' / ').split('_').join(' ')} mode.
                 </div>

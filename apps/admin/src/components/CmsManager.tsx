@@ -591,7 +591,7 @@ export function CmsManager() {
                     <button
                       type="button"
                       onClick={() => changeStatus(post, false)}
-                      className="px-3 py-2 rounded-xl border border-amber-500/30 text-xs font-semibold text-amber-600 hover:bg-amber-500/5"
+                      className="px-3 py-2 rounded-xl border border-destructive/30 text-xs font-semibold text-destructive hover:bg-destructive-soft"
                     >
                       Unpublish
                     </button>

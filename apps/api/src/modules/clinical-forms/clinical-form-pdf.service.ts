@@ -15,6 +15,8 @@ const TEMPLATES: Record<ClinicalFormType, string> = {
   [ClinicalFormType.COUNSELLING_CONSENT]: 'COUNSELLING CONSENT FORM.pdf',
   [ClinicalFormType.SOAP_NOTES]: 'SOAP NOTES.pdf',
   [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'COUNSELLING SESSION PLAN.pdf',
+  // Composed on the Calyvia letterhead rather than filled onto an owner template.
+  [ClinicalFormType.PSYCHIATRIC_ASSESSMENT]: 'calyvia-letterhead.pdf',
 };
 
 const PLAN_COLUMNS = ['personal', 'psychiatric', 'spiritual', 'family', 'others'] as const;
@@ -57,6 +59,20 @@ export class ClinicalFormPdfService {
       if (fs.existsSync(file)) return fs.readFileSync(file);
     }
     this.logger.warn(`Clinical form template ${template} not found; using plain PDF.`);
+    return null;
+  }
+
+  /** Assets that live directly in `assets/` rather than `assets/forms/`. */
+  private assetBytes(name: string): Uint8Array | null {
+    const candidates = [
+      path.join(process.cwd(), 'apps', 'api', 'assets', name),
+      path.join(process.cwd(), 'assets', name),
+      path.join(__dirname, '..', '..', '..', 'assets', name),
+      path.join(__dirname, '..', '..', 'assets', name),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) return fs.readFileSync(file);
+    }
     return null;
   }
 
@@ -533,12 +549,168 @@ export class ClinicalFormPdfService {
     return doc;
   }
 
+  /**
+   * A psychiatric assessment has no pre-printed owner template, so it is
+   * composed on the Calyvia letterhead: heading, the assessment sections the
+   * psychiatrist fills, the mental state examination and the signature block.
+   */
+  private async generatePsychiatricAssessment(data: {
+    fields: Record<string, any>;
+    audit?: { userId?: string; patientId?: string };
+  }): Promise<{ bytes: Uint8Array; fileName: string }> {
+    const fields = data.fields || {};
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+    const letterhead = this.assetBytes('calyvia-letterhead.pdf');
+    const width = 595.4;
+    const height = 841.6;
+    const margin = 42;
+    const headerStrip = 118;
+    const topY = height - headerStrip - 26;
+    const bottomY = margin + 30;
+
+    let page: PDFPage | null = null;
+    let y = topY;
+
+    const addPage = async (): Promise<void> => {
+      page = doc.addPage([width, height]);
+      y = topY;
+      if (!letterhead) return;
+      try {
+        const source = await PDFDocument.load(letterhead);
+        const strip = await doc.embedPage(source.getPage(0), {
+          left: 0,
+          bottom: height - headerStrip,
+          right: width,
+          top: height,
+        });
+        page.drawPage(strip, { x: 0, y: height - headerStrip, width, height: headerStrip });
+      } catch {
+        /* a missing or unreadable letterhead must not lose the assessment */
+      }
+    };
+
+    const ensure = async (needed: number): Promise<PDFPage> => {
+      if (!page || y < needed) await addPage();
+      return page as unknown as PDFPage;
+    };
+
+    const heading = async (text: string) => {
+      y -= 4;
+      const target = await ensure(bottomY + 46);
+      target.drawText(this.clean(text).toUpperCase(), { x: margin, y, size: 9, font: bold, color: INK });
+      y -= 14;
+    };
+
+    const line = async (text: string, size: number, f: PDFFont, indent = 0) => {
+      const wrapped = this.wrapLines(this.clean(text, true), f, size, [width - margin * 2 - indent]);
+      for (const chunk of wrapped) {
+        const target = await ensure(bottomY);
+        target.drawText(chunk, { x: margin + indent, y, size, font: f, color: INK });
+        y -= size + 3.2;
+      }
+    };
+
+    const first = await ensure(topY);
+    first.drawText('PSYCHIATRIC ASSESSMENT', { x: margin, y, size: 15, font: bold, color: INK });
+    y -= 22;
+
+    const meta: Array<[string, string]> = [
+      ['Patient', this.clean(fields.patient)],
+      ['Assessment date', this.clean(fields.assessedAt)],
+      ['Assessment type', this.clean(fields.assessmentType)],
+      ['Referral source', this.clean(fields.referralSource)],
+    ];
+    for (const [label, value] of meta) {
+      if (!value) continue;
+      const target = await ensure(bottomY);
+      target.drawText(`${label}:`, { x: margin, y, size: 9, font: bold, color: INK });
+      target.drawText(this.fit(value, font, 9, width - margin * 2 - 120), {
+        x: margin + 110,
+        y,
+        size: 9,
+        font,
+        color: INK,
+      });
+      y -= 13;
+    }
+    y -= 6;
+
+    const sections: Array<[string, unknown]> = [
+      ['Presenting complaint', fields.presentingComplaint],
+      ['History', fields.history],
+      ['Medication and allergies', fields.medicationAllergies],
+      ['Medication record verified', fields.medicationVerified],
+      ['Substance use', fields.substanceUse],
+      ['Physical findings', fields.physicalFindings],
+    ];
+    for (const [title, value] of sections) {
+      const text = this.clean(value, true);
+      if (!text) continue;
+      await heading(title);
+      await line(text, 9, font);
+    }
+
+    const mse = fields.mentalState ?? fields.mse;
+    if (mse && typeof mse === 'object') {
+      const rows = Object.entries(mse).filter(([, value]) => this.clean(value, true));
+      if (rows.length) {
+        await heading('Mental state examination');
+        for (const [area, value] of rows) {
+          const target = await ensure(bottomY + 20);
+          target.drawText(this.clean(area), { x: margin, y, size: 8.5, font: bold, color: INK });
+          y -= 11;
+          await line(String(value), 9, font, 10);
+          y -= 2;
+        }
+      }
+    }
+
+    for (const [title, value] of [
+      ['Risk', fields.riskSummary],
+      ['Capacity', fields.capacity],
+      ['Formulation', fields.formulation],
+      ['Plan', fields.plan],
+    ] as Array<[string, unknown]>) {
+      const text = this.clean(value, true);
+      if (!text) continue;
+      await heading(title);
+      await line(text, 9, font);
+    }
+
+    y -= 10;
+    const sign = await ensure(bottomY + 60);
+    sign.drawText('Clinician signature', { x: margin, y, size: 8.5, font: bold, color: INK });
+    y -= 12;
+    const signature = this.clean(fields.signature);
+    if (signature) {
+      sign.drawText(this.fit(signature, font, 9, 240), { x: margin, y: y + 2, size: 9, font, color: INK });
+    }
+    sign.drawLine({ start: { x: margin, y }, end: { x: margin + 240, y }, thickness: 0.7, color: INK });
+    y -= 14;
+    sign.drawText(this.fit(this.clean(fields.assessedAt), font, 8, 240), {
+      x: margin,
+      y,
+      size: 8,
+      font,
+      color: MUTED,
+    });
+
+    const fileName = `Calyvia-${(CLINICAL_FORM_NAMES[ClinicalFormType.PSYCHIATRIC_ASSESSMENT] || 'Psychiatric-Assessment').replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+    return { bytes: await doc.save(), fileName };
+  }
+
   async generate(data: {
     formType: ClinicalFormType;
     fields: Record<string, any>;
     audit?: { userId?: string; patientId?: string };
   }): Promise<{ bytes: Uint8Array; fileName: string }> {
     const { formType } = data;
+    if (formType === ClinicalFormType.PSYCHIATRIC_ASSESSMENT) {
+      return this.generatePsychiatricAssessment(data);
+    }
     const template = this.templateBytes(TEMPLATES[formType]);
     const fileName = `Calyvia-${(CLINICAL_FORM_NAMES[formType] || formType).replace(
       /[^A-Za-z0-9]+/g,

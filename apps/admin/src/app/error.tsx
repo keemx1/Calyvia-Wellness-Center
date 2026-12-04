@@ -20,13 +20,13 @@ export default function ErrorBoundary({
     <div className="min-h-screen bg-background text-foreground flex flex-col items-center justify-center p-6 text-center select-none">
       <div className="max-w-md w-full bg-surface border border-border rounded-3xl p-8 shadow-elevated space-y-6">
         {/* Emblem / Badge */}
-        <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shadow-xs">
+        <div className="w-16 h-16 mx-auto rounded-2xl bg-destructive/10 border border-destructive/20 flex items-center justify-center text-destructive shadow-xs">
           <AlertTriangle className="w-8 h-8" />
         </div>
 
         {/* Text */}
         <div className="space-y-2">
-          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-destructive">
             System Notice • Error Boundary
           </span>
           <h1 className="font-serif text-2xl font-bold text-foreground">
@@ -61,7 +61,7 @@ export default function ErrorBoundary({
         </div>
 
         <div className="pt-2 border-t border-border/60 text-[11px] text-muted-foreground flex items-center justify-center space-x-1.5">
-          <ShieldAlert className="w-3.5 h-3.5 text-primary" />
+          <ShieldAlert className="w-3.5 h-3.5 text-destructive" />
           <span>Calyvia Wellness Center • Ruiru, Kenya</span>
         </div>
       </div>

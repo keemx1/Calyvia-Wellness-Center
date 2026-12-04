@@ -130,7 +130,7 @@ function Feedback({ error, notice }: { error?: string; notice?: string }) {
 
 function Notice({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+    <div className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs leading-relaxed font-medium text-destructive">
       {children}
     </div>
   );

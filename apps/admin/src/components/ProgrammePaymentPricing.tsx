@@ -180,7 +180,7 @@ export const ProgrammePaymentPricing: React.FC<ProgrammePaymentPricingProps> = (
     )}
 
     {unpriced && (
-      <p className="text-[10px] text-warning">
+      <p className="text-[10px] text-destructive">
         No published tariff exists for this programme, mode and payment method yet, so the agreement
         cannot be issued.
       </p>

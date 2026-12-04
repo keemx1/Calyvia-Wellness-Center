@@ -71,10 +71,12 @@ export function EmptyState({ children }: { children: React.ReactNode }) {
 
 export function StatusPill({ status }: { status: string }) {
   const value = status.toLowerCase();
+  // Needs-attention states are red so they are noticed at a glance; green is
+  // reserved for work that is done.
   const tone = value.includes('critical') || value.includes('urgent') || value.includes('declined') || value.includes('not completed') || value.includes('not served')
     ? 'bg-destructive/10 text-destructive'
     : value.includes('attention') || value.includes('pending') || value.includes('awaiting') || value.includes('blocked') || value.includes('delay') || value.includes('open') || value.includes('required') || value.includes('progress')
-      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+      ? 'bg-destructive/10 text-destructive'
       : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
   return (
     <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${tone}`}>

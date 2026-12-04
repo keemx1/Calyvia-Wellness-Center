@@ -868,7 +868,7 @@ export default function JanitorWorkspace({
               {attention.map((alert, index) => (
                 <li
                   key={index}
-                  className="rounded-lg border border-amber-500/20 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                  className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
                 >
                   {alert}
                 </li>

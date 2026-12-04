@@ -18,12 +18,12 @@ export default function GlobalError({
     <html lang="en">
       <body className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center justify-center p-6 antialiased font-sans">
         <div className="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-xl space-y-6 text-center">
-          <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-600 dark:text-amber-400 shadow-sm">
+          <div className="w-16 h-16 mx-auto rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-600 dark:text-red-400 shadow-sm">
             <AlertTriangle className="w-8 h-8" />
           </div>
 
           <div className="space-y-2">
-            <span className="text-xs font-mono font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+            <span className="text-xs font-mono font-semibold uppercase tracking-wider text-red-600 dark:text-red-400">
               HTTP 500 • Application Recovery
             </span>
             <h1 className="text-2xl font-bold tracking-tight">
@@ -50,7 +50,7 @@ export default function GlobalError({
           </div>
 
           <div className="pt-2 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-400 flex items-center justify-center space-x-1.5">
-            <ShieldAlert className="w-3.5 h-3.5 text-emerald-600" />
+            <ShieldAlert className="w-3.5 h-3.5 text-red-600" />
             <span>Calyvia Wellness Center • Ruiru, Kenya</span>
           </div>
         </div>

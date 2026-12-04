@@ -18,11 +18,12 @@ describe('ClinicalFormPdfService', () => {
     expect(bytes.byteLength).toBeGreaterThan(1000);
   };
 
-  it('offers exactly the four current clinical forms', () => {
+  it('offers exactly the current clinical forms', () => {
     expect([...CLINICAL_FORM_TYPES].sort()).toEqual([
       'BIO_PSYCHOSOCIAL_INTAKE',
       'COUNSELLING_CONSENT',
       'COUNSELLING_SESSION_PLAN',
+      'PSYCHIATRIC_ASSESSMENT',
       'SOAP_NOTES',
     ]);
   });

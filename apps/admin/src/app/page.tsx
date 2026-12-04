@@ -96,6 +96,7 @@ import PsychiatricNurseWorkspace from '../components/workforce/PsychiatricNurseW
 import WorkReportsView from '../components/workforce/WorkReportsView';
 import StaffDirectory from '../components/StaffDirectory';
 import StaffRegistrationWizard from '../components/StaffRegistrationWizard';
+import MessagesView from '../components/MessagesView';
 
 const MODULE_TITLES: Record<string, string> = {
   dashboard: 'Management Dashboard',
@@ -979,9 +980,9 @@ export default function AdminDashboardPage() {
 
                 if (criticalCount > 0) {
                   return (
-                    <div className="p-4 rounded-2xl bg-warning-soft border border-warning/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div className="p-4 rounded-2xl bg-destructive-soft border border-destructive/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                       <div className="flex items-center space-x-3">
-                        <div className="w-8 h-8 rounded-xl bg-warning/20 text-warning flex items-center justify-center flex-shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-destructive/20 text-destructive flex items-center justify-center flex-shrink-0">
                           <AlertTriangle className="w-4 h-4" />
                         </div>
                         <div>
@@ -993,7 +994,7 @@ export default function AdminDashboardPage() {
                       </div>
                       <button
                         onClick={() => setActiveModule('clinical')}
-                        className="px-3 py-1.5 rounded-xl bg-warning text-warning-foreground font-semibold hover:opacity-90 transition-opacity self-start sm:self-auto text-xs cursor-pointer"
+                        className="px-3 py-1.5 rounded-xl bg-destructive text-destructive-foreground font-semibold hover:opacity-90 transition-opacity self-start sm:self-auto text-xs cursor-pointer"
                       >
                         Open Detox Station &rarr;
                       </button>
@@ -1120,7 +1121,7 @@ export default function AdminDashboardPage() {
                       <span className="text-xs text-muted-foreground font-sans">CIWA / COWS</span>
                     </div>
                     <div className="mt-2.5 flex items-center justify-between text-xs">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-warning-soft text-warning border border-warning/20">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-destructive-soft text-destructive border border-destructive/20">
                         <AlertCircle className="w-3 h-3 mr-0.5" />
                         {dashboardMetrics?.clinical?.criticalVitalsAlerts === null ||
                         dashboardMetrics?.clinical?.criticalVitalsAlerts === undefined
@@ -1587,10 +1588,10 @@ export default function AdminDashboardPage() {
                   </div>
                   <div className="p-4 rounded-xl bg-surface-subtle border border-border">
                     <span className="text-[10px] uppercase font-bold text-muted-foreground">Triage Pending</span>
-                    <div className="text-2xl font-bold font-serif text-warning mt-1">
+                    <div className="text-2xl font-bold font-serif text-destructive mt-1">
                       {leads.filter((l) => l.priority === 'HIGH' || l.priority === 'URGENT').length}
                     </div>
-                    <span className="text-[10px] text-warning">High Priority</span>
+                    <span className="text-[10px] text-destructive">High Priority</span>
                   </div>
                   <div className="p-4 rounded-xl bg-surface-subtle border border-border">
                     <span className="text-[10px] uppercase font-bold text-muted-foreground">Assessment Booked</span>
@@ -1647,7 +1648,7 @@ export default function AdminDashboardPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3">
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft text-warning">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-destructive-soft text-destructive">
                                 {l.priority}
                               </span>
                             </td>
@@ -1852,7 +1853,7 @@ export default function AdminDashboardPage() {
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                                   med.status === 'LOW_STOCK'
-                                    ? 'bg-warning-soft text-warning border border-warning/20'
+                                    ? 'bg-destructive-soft text-destructive border border-destructive/20'
                                     : 'bg-success-soft text-success border border-success/20'
                                 }`}
                               >
@@ -1982,7 +1983,7 @@ export default function AdminDashboardPage() {
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-warning-soft border border-warning/20 text-[11px] text-warning">
+              <div className="p-3 rounded-xl bg-destructive-soft border border-destructive/20 text-[11px] text-destructive">
                 Reference display only. CIWA-Ar/COWS scoring is not captured or persisted to patient records in this build; use the paper protocol and record observations through clinical notes.
               </div>
 
@@ -2327,6 +2328,14 @@ export default function AdminDashboardPage() {
               token={token}
               apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
               userRole={user?.role}
+            />
+          )}
+
+          {/* Module: Staff Messages (internal chat) */}
+          {activeModule === 'messages' && (
+            <MessagesView
+              token={token}
+              apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
             />
           )}
 

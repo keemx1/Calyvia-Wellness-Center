@@ -933,7 +933,7 @@ export default function MarketingWorkspace({
               {attentionItems.map((item) => (
                 <li
                   key={item}
-                  className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-foreground"
+                  className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive"
                 >
                   {item}
                 </li>
@@ -1140,7 +1140,7 @@ export default function MarketingWorkspace({
                   Consent confirmed
                 </span>
               ) : (
-                <span key="consent" className="text-amber-700 dark:text-amber-300">
+                <span key="consent" className="text-destructive">
                   Not confirmed
                 </span>
               ),

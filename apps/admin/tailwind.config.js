@@ -62,6 +62,13 @@ module.exports = {
           foreground: 'var(--danger-foreground)',
           soft: 'var(--danger-soft)',
         },
+        // Alias used across components (text-destructive, bg-destructive-soft,
+        // border-destructive/20) — maps to the same red as `danger`.
+        destructive: {
+          DEFAULT: 'var(--danger)',
+          foreground: 'var(--danger-foreground)',
+          soft: 'var(--danger-soft)',
+        },
         info: {
           DEFAULT: 'var(--info)',
           soft: 'var(--info-soft)',

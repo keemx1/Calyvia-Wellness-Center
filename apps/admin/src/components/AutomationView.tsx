@@ -161,10 +161,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({ token, apiUrl })
               <div className="p-5 rounded-2xl bg-surface-subtle border border-border space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2 font-bold text-foreground">
-                    <Zap className="w-4 h-4 text-warning" />
+                    <Zap className="w-4 h-4 text-destructive" />
                     <span>Detox Vitals Overdue Alert Job</span>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning-soft text-warning">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-destructive-soft text-destructive">
                     NOT SCHEDULED
                   </span>
                 </div>

@@ -15,6 +15,7 @@ export type SmsTemplateCategory =
   | 'ADMISSION'
   | 'APPOINTMENT'
   | 'BILLING'
+  | 'CLINICAL'
   | 'DISCHARGE'
   | 'FOLLOW_UP'
   | 'FAMILY'
@@ -39,6 +40,8 @@ export const SMS_VARIABLE_LABELS: Record<string, string> = {
   date: 'Today’s date',
   time: 'Time',
   staff_name: 'Staff member’s name',
+  sender_name: 'Name of the colleague who sent the message',
+  preview: 'First line of the message',
   appointment_date: 'Appointment date and time',
   invoice_number: 'Invoice number',
   amount_due: 'Amount due (KES)',
@@ -98,6 +101,15 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
     description: 'Sent to a visitor when they are registered at the gate.',
     body: 'Welcome to {{facility}}, {{visitor_name}}. Your visit to see {{host_name}} is registered at {{time}}. Please report to reception on arrival. For assistance call {{phone}}.',
     variables: ['visitor_name', 'host_name', 'time', 'facility', 'phone'],
+    enabled: true,
+  },
+  {
+    key: 'STAFF_MESSAGE',
+    label: 'Staff message',
+    category: 'GENERAL',
+    description: 'Tells a staff member they have a new internal message.',
+    body: 'Hello {{staff_name}}, you have a new message from {{sender_name}} at {{facility}}: "{{preview}}". Sign in to reply.',
+    variables: ['staff_name', 'sender_name', 'facility', 'preview'],
     enabled: true,
   },
   {
@@ -170,6 +182,24 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
     description: 'Sent before an upcoming appointment.',
     body: 'Reminder: {{patient_name}}, you have an appointment at {{facility}} on {{appointment_date}}. Please confirm by replying or call {{phone}}.',
     variables: ['patient_name', 'facility', 'appointment_date', 'phone'],
+    enabled: true,
+  },
+  {
+    key: 'PSYCHIATRIC_ASSESSMENT_SUBMITTED',
+    label: 'Psychiatric assessment submitted',
+    category: 'GENERAL',
+    description: 'Tells the Director that a psychiatrist has submitted an assessment.',
+    body: 'A psychiatric assessment for {{patient_name}} was submitted by {{staff_name}} at {{facility}} on {{date}}. It is filed in the patient record.',
+    variables: ['patient_name', 'staff_name', 'facility', 'date'],
+    enabled: true,
+  },
+  {
+    key: 'STAFF_APPOINTMENT',
+    label: 'Appointment assigned to staff',
+    category: 'APPOINTMENT',
+    description: 'Tells a clinician they have been booked to see a patient.',
+    body: 'Hello {{staff_name}}, you are booked to see {{patient_name}} on {{appointment_date}} at {{location}} ({{appointment_type}}). Questions? Call {{phone}}.',
+    variables: ['staff_name', 'patient_name', 'appointment_date', 'location', 'appointment_type', 'phone'],
     enabled: true,
   },
   {

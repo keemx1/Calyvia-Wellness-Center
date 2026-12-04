@@ -383,7 +383,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl, canManage =
         )}
 
         {activeAdmissions.length === 0 && (
-          <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/10 text-xs text-amber-600">
+          <div className="p-3 rounded-xl border border-destructive/20 bg-destructive-soft text-xs text-destructive">
             No active admissions yet — open any free bed and use <b>Admit & assign</b> to create one.
             A patient must have an active admission before a bed can be allocated.
           </div>
@@ -744,7 +744,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl, canManage =
                 </select>
               </div>
               {activeAdmissions.length === 0 && (
-                <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/10 text-[11px] text-amber-600">
+                <div className="p-3 rounded-xl border border-destructive/20 bg-destructive-soft text-[11px] text-destructive">
                   No active admissions available. Admit the patient first — the bed can only be
                   allocated to an open admission episode.
                 </div>
@@ -798,7 +798,7 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl, canManage =
                   })}
               </select>
               {freeBeds.filter((b) => b.id !== transferTarget.bed.id).length === 0 && (
-                <p className="text-[11px] text-amber-600 mt-1">
+                <p className="text-[11px] text-destructive mt-1">
                   No other free beds — create a room/bed first.
                 </p>
               )}

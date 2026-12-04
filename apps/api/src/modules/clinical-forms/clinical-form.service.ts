@@ -1,7 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import { KenyaUtils } from '@calyvia/shared';
 
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
 import { CLINICAL_FORM_NAMES, CLINICAL_FORM_TYPES, ClinicalFormType } from './clinical-form-type';
 import { ClinicalFormPdfService } from './clinical-form-pdf.service';
 import { CreateClinicalFormDto } from './dto/clinical-form.dto';
@@ -9,6 +11,7 @@ import { CreateClinicalFormDto } from './dto/clinical-form.dto';
 const FORMS_BUCKET = 'patient-documents';
 const SIGNED_URL_SECONDS = 3600;
 const MAX_PLAN_WEEKS = 12;
+const FACILITY_NAME = 'Calyvia Wellness Center';
 
 const CONSENT_ONCE =
   'A Counselling Consent Form has already been saved for this patient — counselling consent is signed only once.';
@@ -20,6 +23,7 @@ export class ClinicalFormService {
   constructor(
     private prisma: PrismaService,
     private pdf: ClinicalFormPdfService,
+    @Optional() private communication?: CommunicationService,
   ) {}
 
   private repository() {
@@ -406,6 +410,11 @@ export class ClinicalFormService {
     }
 
     const createdAt = row?.createdAt || row?.created_at || new Date().toISOString();
+
+    if (dto.formType === ClinicalFormType.PSYCHIATRIC_ASSESSMENT) {
+      await this.notifyDirectorOfAssessment(patient, formData);
+    }
+
     return {
       id: row?.id,
       patientId: dto.patientId,
@@ -417,6 +426,47 @@ export class ClinicalFormService {
       formData,
       url: await this.signedUrl(client, storagePath),
     };
+  }
+
+  /**
+   * Tells the Director a psychiatric assessment has been filed. Fire-and-forget:
+   * the assessment is already saved and its PDF generated, so a gateway problem
+   * is reported rather than raised.
+   */
+  private async notifyDirectorOfAssessment(patient: any, formData?: Record<string, any>) {
+    if (!this.communication?.notifyQuietly || !this.prisma?.user?.findMany) return;
+
+    const patientName = this.patientName(patient) || 'a client';
+    const staffName =
+      this.str(formData?.signature) || this.str(formData?.counsellorName) || 'the psychiatrist';
+    const date = new Date().toLocaleDateString('en-GB', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const directors = (await this.prisma.user.findMany({ where: { role: 'SUPER_ADMIN', isActive: true } })) ?? [];
+    for (const user of directors) {
+      const raw = String(user?.phone ?? '').trim();
+      if (!raw) continue;
+      let phone = raw;
+      try {
+        phone = KenyaUtils.normalizePhoneNumber(raw);
+      } catch {
+        /* notifyQuietly validates and reports the number */
+      }
+      await this.communication.notifyQuietly({
+        recipient: phone,
+        templateKey: 'PSYCHIATRIC_ASSESSMENT_SUBMITTED',
+        recipientType: 'STAFF',
+        variables: {
+          patient_name: patientName,
+          staff_name: staffName,
+          facility: FACILITY_NAME,
+          date,
+        },
+      });
+    }
   }
 
   async listForPatient(patientId: string) {
