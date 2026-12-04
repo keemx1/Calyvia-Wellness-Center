@@ -528,6 +528,8 @@ export const MANAGER_ONLY_STATUSES: ReadonlySet<string> = new Set([
   'PSYCHIATRIST:TREATMENT_PLAN:Reviewed',
   'PSYCHIATRIC_NURSE:NURSING_KARDEX:Reviewed',
   'PSYCHIATRIC_NURSE:CLINICAL_ALERT:Resolved',
+  // Closing a janitor job card is management sign-off that the work was done.
+  'JANITOR:JOB_CARD:Closed',
 ]);
 
 export const ALLOWED_ACTIONS = [

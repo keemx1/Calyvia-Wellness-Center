@@ -282,6 +282,43 @@ describe('WorkforceService', () => {
         expect.any(String),
       );
     });
+
+    it('verifies submitted work and closes the job card', async () => {
+      const result = await service.performAction(actor('director-1', UserRole.SUPER_ADMIN), card.id, {
+        action: 'verify',
+        note: 'All duties completed to standard.',
+      } as any);
+
+      expect(result.status).toBe('Closed');
+      expect(result.data).toMatchObject({ verified: true, verifiedBy: 'director-1' });
+      expect(prisma.staffOperation.update).toHaveBeenCalledWith({
+        where: { id: 'card-1' },
+        data: expect.objectContaining({ status: 'Closed' }),
+      });
+    });
+
+    it('refuses to let a janitor verify and close their own job card', async () => {
+      await expect(
+        service.performAction(actor('janitor-1', UserRole.JANITOR), card.id, {
+          action: 'verify',
+        } as any),
+      ).rejects.toThrow(/Director or Facility Manager/);
+      expect(prisma.staffOperation.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to verify a janitor record that is not a job card', async () => {
+      prisma.staffOperation.findUnique.mockResolvedValueOnce({
+        ...card,
+        id: 'issue-1',
+        recordType: 'ISSUE',
+      });
+
+      await expect(
+        service.performAction(actor('director-1', UserRole.SUPER_ADMIN), 'issue-1', {
+          action: 'verify',
+        } as any),
+      ).rejects.toThrow(/janitor job cards/);
+    });
   });
 
   describe('reports and alerts', () => {

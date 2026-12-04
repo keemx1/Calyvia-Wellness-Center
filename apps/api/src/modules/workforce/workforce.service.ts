@@ -508,7 +508,11 @@ export class WorkforceService {
       case 'complete':
         return this.janitorComplete(actor, record, dto);
       case 'verify':
-        return this.securityVerify(actor, record, dto);
+        // Security reports and janitor job cards are both "verified", but they
+        // close differently: a job card is done once its work is verified.
+        return record.domain === WorkforceDomainEnum.JANITOR
+          ? this.janitorVerify(actor, record, dto)
+          : this.securityVerify(actor, record, dto);
       case 'check-out':
         return this.securityCheckOut(actor, record, dto);
       case 'resolve':
@@ -612,6 +616,37 @@ export class WorkforceService {
     await this.notifyManagers(
       `Janitor work report submitted for job card ${record.id ?? ''}. Status: Submitted for Review.`,
     );
+    return updated;
+  }
+
+  /**
+   * Verifies submitted janitor work and closes the job card. Only the Director
+   * or Facility Manager may verify, and never work they recorded themselves.
+   */
+  private async janitorVerify(
+    actor: WorkforceActor,
+    record: WorkforceRecordLike,
+    dto: WorkRecordActionDto,
+  ): Promise<any> {
+    this.assertManager(actor);
+    if (record.recordType !== 'JOB_CARD') {
+      throw new BadRequestException('Verification is only available on janitor job cards.');
+    }
+    const updated = await this.prisma.staffOperation.update({
+      where: { id: record.id },
+      data: {
+        status: 'Closed',
+        data: {
+          ...(record.data ?? {}),
+          ...(dto.data ?? {}),
+          verified: true,
+          verifiedBy: String(actor.id ?? ''),
+          verifiedAt: new Date().toISOString(),
+          ...(dto.note ? { verificationNote: dto.note } : {}),
+        },
+      },
+    });
+    await this.notifyDirector(`Janitor job card ${record.id ?? ''} was verified and closed.`);
     return updated;
   }
 
