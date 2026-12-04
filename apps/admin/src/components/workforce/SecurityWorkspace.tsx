@@ -152,8 +152,18 @@ const metricValue = (overview: WorkforceOverview | null, ...keys: string[]): num
 
 const csvCell = (value: unknown): string => `"${asText(value).replace(/"/g, '""')}"`;
 
-const initialInspection = () => ({
-  room: SECURITY.rooms[0],
+// Room options come from the live rooms database (roomNumber / roomName + roomType).
+const roomOptionLabel = (room: Record<string, any>): string => {
+  const name = asText(
+    room?.roomNumber ?? room?.room_number ?? room?.roomName ?? room?.name,
+  ).trim();
+  const type = asText(room?.roomType ?? room?.room_type ?? room?.type).trim();
+  if (!name) return '';
+  return type && !name.toLowerCase().includes(type.toLowerCase()) ? `${name} (${type})` : name;
+};
+
+const initialInspection = (room: string = SECURITY.rooms[0]) => ({
+  room,
   overall: SECURITY.inspectionResults[0],
   checklist: SECURITY.inspectionItems.reduce<Record<string, string>>(
     (acc, item) => ({ ...acc, [item]: SECURITY.inspectionResults[0] }),
@@ -228,15 +238,17 @@ export default function SecurityWorkspace({
   const [visitor, setVisitor] = useState({
     fullName: '',
     phone: '',
+    idNumber: '',
     visiting: '',
     purpose: SECURITY.visitorPurposes[0],
     authorisation: SECURITY.authorisations[2],
     authorisedBy: '',
     arrival: nowLocal(),
-    departure: '',
     remarks: '',
   });
+  const [departurePrompt, setDeparturePrompt] = useState<{ id: string; value: string } | null>(null);
   const [inspection, setInspection] = useState(initialInspection);
+  const [roomOptions, setRoomOptions] = useState<string[]>(SECURITY.rooms);
   const [patrol, setPatrol] = useState({
     officer: '',
     location: SECURITY.patrolLocations[0],
@@ -301,6 +313,39 @@ export default function SecurityWorkspace({
     void reload();
   }, [reload]);
 
+  // Room inspection uses the real rooms from the database; SECURITY.rooms is the
+  // fallback so the form is never unusable when the fetch fails or returns nothing.
+  useEffect(() => {
+    let cancelled = false;
+    const loadRooms = async () => {
+      if (!token) return;
+      try {
+        const res = await fetch(`${apiUrl.replace(/\/$/, '')}/rooms`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        const body = await res.json();
+        const list: Record<string, any>[] = Array.isArray(body)
+          ? body
+          : Array.isArray(body?.rooms)
+            ? body.rooms
+            : Array.isArray(body?.data)
+              ? body.data
+              : [];
+        const options = Array.from(new Set(list.map(roomOptionLabel).filter(Boolean)));
+        if (cancelled || options.length === 0) return;
+        setRoomOptions(options);
+        setInspection((prev) => (options.includes(prev.room) ? prev : { ...prev, room: options[0] }));
+      } catch {
+        // Keep the SECURITY.rooms fallback in place.
+      }
+    };
+    void loadRooms();
+    return () => {
+      cancelled = true;
+    };
+  }, [apiUrl, token]);
+
   const clearFeedback = (key: string) => {
     setErrors((prev) => {
       const next = { ...prev };
@@ -344,6 +389,23 @@ export default function SecurityWorkspace({
         setRecords((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
       },
       success,
+    );
+
+  // Departure is recorded after the visit and then locked: isCheckedOut() guards
+  // against any further departure editing.
+  const recordDeparture = (record: WorkforceRecord, value: string): Promise<void> =>
+    withBusy(
+      `departure-${record.id}`,
+      async () => {
+        if (!value.trim()) throw new Error('Departure time is required.');
+        if (isCheckedOut(record)) throw new Error('Departure is already recorded for this visitor.');
+        const updated = await workforceApi.updateRecord(apiUrl, token, record.id, {
+          data: { ...(record.data || {}), departure: toIso(value) },
+        });
+        setRecords((prev) => prev.map((item) => (item.id === record.id ? updated : item)));
+        setDeparturePrompt(null);
+      },
+      'Departure recorded and locked.',
     );
 
   const sortedRecords = useMemo(
@@ -506,6 +568,7 @@ export default function SecurityWorkspace({
       'visitor',
       async () => {
         if (!visitor.fullName.trim()) throw new Error('Visitor full name is required.');
+        if (!visitor.idNumber.trim()) throw new Error('ID / Passport number is required.');
         if (!visitor.arrival) throw new Error('Arrival is required.');
         await workforceApi.createRecord(apiUrl, token, {
           domain: 'SECURITY',
@@ -516,30 +579,30 @@ export default function SecurityWorkspace({
           data: {
             ...visitor,
             fullName: visitor.fullName.trim(),
-            departure: visitor.departure ? toIso(visitor.departure) : '',
+            idNumber: visitor.idNumber.trim(),
           },
         });
         setVisitor({
           fullName: '',
           phone: '',
+          idNumber: '',
           visiting: '',
           purpose: SECURITY.visitorPurposes[0],
           authorisation: SECURITY.authorisations[2],
           authorisedBy: '',
           arrival: nowLocal(),
-          departure: '',
           remarks: '',
         });
         await reload();
       },
-      'Visitor added to the register.',
+      'Visitor registered. A welcome SMS has been sent to them.',
     );
 
   const submitInspection = () =>
     withBusy(
       'inspection',
       async () => {
-        if (!SECURITY.rooms.includes(inspection.room)) throw new Error('Select a room.');
+        if (!roomOptions.includes(inspection.room)) throw new Error('Select a room.');
         await workforceApi.createRecord(apiUrl, token, {
           domain: 'SECURITY',
           recordType: RECORD_TYPE.ROOM_INSPECTION,
@@ -562,7 +625,7 @@ export default function SecurityWorkspace({
             photoEvidenceNote: inspection.photoNote.trim(),
           },
         });
-        setInspection(initialInspection());
+        setInspection(initialInspection(roomOptions[0] || SECURITY.rooms[0]));
         await reload();
       },
       'Room inspection saved.',
@@ -974,7 +1037,7 @@ export default function SecurityWorkspace({
 
       {active === 'Visitor Register' && (
         <div className="space-y-5">
-          <Panel title="Visitor register" subtitle="Record every visitor on arrival; check them out on departure.">
+          <Panel title="Visitor register" subtitle="Record every visitor on arrival; record their departure when they leave.">
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -996,6 +1059,14 @@ export default function SecurityWorkspace({
                     className={inputClass}
                     value={visitor.phone}
                     onChange={(event) => setVisitor((prev) => ({ ...prev, phone: event.target.value }))}
+                  />
+                </Field>
+                <Field label="ID / Passport number" required>
+                  <input
+                    className={inputClass}
+                    value={visitor.idNumber}
+                    required
+                    onChange={(event) => setVisitor((prev) => ({ ...prev, idNumber: event.target.value }))}
                   />
                 </Field>
                 <Field label="Person being visited">
@@ -1047,14 +1118,6 @@ export default function SecurityWorkspace({
                     onChange={(event) => setVisitor((prev) => ({ ...prev, arrival: event.target.value }))}
                   />
                 </Field>
-                <Field label="Departure">
-                  <input
-                    type="datetime-local"
-                    className={inputClass}
-                    value={visitor.departure}
-                    onChange={(event) => setVisitor((prev) => ({ ...prev, departure: event.target.value }))}
-                  />
-                </Field>
                 <Field label="Items brought in / remarks" full>
                   <textarea
                     className={inputClass}
@@ -1073,10 +1136,11 @@ export default function SecurityWorkspace({
             </form>
           </Panel>
 
-          <Panel title="Visitor history" subtitle="Approved visitors without a departure time can be checked out.">
+          <Panel title="Visitor history" subtitle="Record a visitor's departure here; once a departure is recorded it is locked.">
             <RecordsTable
               headers={[
                 'Visitor',
+                'ID / Passport number',
                 'Phone',
                 'Visiting',
                 'Purpose',
@@ -1089,43 +1153,92 @@ export default function SecurityWorkspace({
                 'Action',
               ]}
               empty="No visitors have been registered."
-              rows={visitorHistory.map((record) => [
-                asText(record.data?.fullName) || record.title || '—',
-                asText(record.data?.phone) || '—',
-                asText(record.data?.visiting) || '—',
-                asText(record.data?.purpose) || '—',
-                <StatusPill key="auth" status={asText(record.data?.authorisation) || '—'} />,
-                asText(record.data?.authorisedBy) || '—',
-                formatDate(record.data?.arrival || record.occurredAt),
-                record.data?.departure ? formatDate(record.data.departure) : '—',
-                asText(record.data?.remarks) || '—',
-                <StatusPill key="status" status={record.status || '—'} />,
-                canCheckOut(record) ? (
-                  <button
-                    key="checkout"
-                    type="button"
-                    className={secondaryButton}
-                    disabled={Boolean(busy[`visitor-${record.id}`])}
-                    onClick={() =>
-                      void runAction(
-                        record,
-                        'check-out',
-                        `visitor-${record.id}`,
-                        'Visitor checked out.',
-                      )
-                    }
-                  >
-                    {busy[`visitor-${record.id}`] ? 'Checking out…' : 'Check out'}
-                  </button>
-                ) : (
-                  '—'
-                ),
-              ])}
+              rows={visitorHistory.map((record) => {
+                const departureKey = `departure-${record.id}`;
+                const prompt =
+                  departurePrompt && departurePrompt.id === record.id ? departurePrompt : null;
+                return [
+                  asText(record.data?.fullName) || record.title || '—',
+                  asText(record.data?.idNumber) || '—',
+                  asText(record.data?.phone) || '—',
+                  asText(record.data?.visiting) || '—',
+                  asText(record.data?.purpose) || '—',
+                  <StatusPill key="auth" status={asText(record.data?.authorisation) || '—'} />,
+                  asText(record.data?.authorisedBy) || '—',
+                  formatDate(record.data?.arrival || record.occurredAt),
+                  record.data?.departure ? formatDate(record.data.departure) : '—',
+                  asText(record.data?.remarks) || '—',
+                  <StatusPill key="status" status={record.status || '—'} />,
+                  isCheckedOut(record) ? (
+                    <span key="departed" className="text-xs font-medium text-muted-foreground">
+                      Departure recorded
+                    </span>
+                  ) : prompt ? (
+                    <form
+                      key="departure-form"
+                      className="space-y-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void recordDeparture(record, prompt.value);
+                      }}
+                    >
+                      <input
+                        type="datetime-local"
+                        aria-label="Departure time"
+                        className={inputClass}
+                        value={prompt.value}
+                        required
+                        onChange={(event) =>
+                          setDeparturePrompt({ id: record.id, value: event.target.value })
+                        }
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="submit"
+                          className={primaryButton}
+                          disabled={Boolean(busy[departureKey])}
+                        >
+                          {busy[departureKey] ? 'Saving…' : 'Save departure'}
+                        </button>
+                        <button
+                          type="button"
+                          className={secondaryButton}
+                          onClick={() => setDeparturePrompt(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button
+                      key="departure"
+                      type="button"
+                      className={secondaryButton}
+                      disabled={Boolean(busy[departureKey])}
+                      onClick={() => setDeparturePrompt({ id: record.id, value: nowLocal() })}
+                    >
+                      {busy[departureKey] ? 'Saving…' : 'Record departure'}
+                    </button>
+                  ),
+                ];
+              })}
             />
             {visitorHistory.some((record) => busy[`visitor-${record.id}`] && errors[`visitor-${record.id}`]) && (
               <Feedback
                 error={visitorHistory
                   .map((record) => errors[`visitor-${record.id}`])
+                  .find((message) => Boolean(message))}
+              />
+            )}
+            {visitorHistory.some(
+              (record) => errors[`departure-${record.id}`] || notices[`departure-${record.id}`],
+            ) && (
+              <Feedback
+                error={visitorHistory
+                  .map((record) => errors[`departure-${record.id}`])
+                  .find((message) => Boolean(message))}
+                notice={visitorHistory
+                  .map((record) => notices[`departure-${record.id}`])
                   .find((message) => Boolean(message))}
               />
             )}
@@ -1137,7 +1250,7 @@ export default function SecurityWorkspace({
         <div className="space-y-5">
           <Panel
             title="Room inspection"
-            subtitle="Inspect Room 1 to Room 6 against the full checklist."
+            subtitle="Inspect each room against the full checklist."
           >
             <form
               onSubmit={(event) => {
@@ -1152,7 +1265,7 @@ export default function SecurityWorkspace({
                     value={inspection.room}
                     onChange={(event) => setInspection((prev) => ({ ...prev, room: event.target.value }))}
                   >
-                    {SECURITY.rooms.map((option) => (
+                    {roomOptions.map((option) => (
                       <option key={option}>{option}</option>
                     ))}
                   </select>

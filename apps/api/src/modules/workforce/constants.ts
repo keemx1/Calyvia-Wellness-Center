@@ -403,7 +403,7 @@ export const MEAL_PLAN_NOTES = [
 /** Exactly the prototype record types allowed in each domain. */
 export const RECORD_TYPES_BY_DOMAIN: Record<WorkforceDomainEnum, readonly string[]> = {
   [WorkforceDomainEnum.MARKETING]: ['TASK', 'CONTENT', 'ACTIVITY', 'EXPENSE'],
-  [WorkforceDomainEnum.JANITOR]: ['JOB_CARD', 'VISIT', 'ISSUE'],
+  [WorkforceDomainEnum.JANITOR]: ['JOB_CARD', 'VISIT', 'ISSUE', 'HANDOVER'],
   [WorkforceDomainEnum.SECURITY]: [
     'SHIFT',
     'VISITOR',
@@ -465,6 +465,7 @@ export const STATUSES_BY_TYPE: Record<string, readonly string[]> = {
   'JANITOR:JOB_CARD': JANITOR.jobCardStatuses,
   'JANITOR:VISIT': JANITOR.visitStatuses,
   'JANITOR:ISSUE': JANITOR.issueStatuses,
+  'JANITOR:HANDOVER': ['Submitted', 'Acknowledged', 'Closed'],
   'SECURITY:SHIFT': [
     ...SECURITY.securityStatuses,
     ...SECURITY.authorisations,

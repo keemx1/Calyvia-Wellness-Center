@@ -4,9 +4,14 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { KenyaUtils, UserRole } from '@calyvia/shared';
 import { PrismaService } from '../../database/prisma.service';
+import { CommunicationService } from '../communication/communication.service';
+
+const CALYVIA_FACILITY = 'Calyvia Wellness Center';
+const CALYVIA_PHONE = '+254700534306';
 import {
   CHEF,
   DIRECTOR_ROLES,
@@ -66,6 +71,7 @@ export class WorkforceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: WorkforceNotificationService,
+    @Optional() private readonly communication?: CommunicationService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -202,6 +208,42 @@ export class WorkforceService {
     return rows.filter(
       (row: any) => isManagerRole(actor?.role, 'read') || String(row.submittedBy ?? '') === String(actor?.id ?? ''),
     );
+  }
+
+  /** Kenyan numbers in E.164 for outbound messages; empty when unusable. */
+  private normalizePhone(value: unknown): string {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    try {
+      return KenyaUtils.normalizePhoneNumber(raw);
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Welcomes a visitor registered at the gate. Fire-and-forget: the visitor
+   * record is already saved, so a gateway problem is logged rather than raised.
+   */
+  private async welcomeVisitor(data: Record<string, any>): Promise<void> {
+    const recipient = this.normalizePhone(data.phone ?? data.mobile ?? data.visitorPhone);
+    if (!recipient || !this.communication?.notifyQuietly) return;
+
+    const name = String(data.fullName ?? data.visitorName ?? '').trim() || 'Visitor';
+    const host = String(data.visiting ?? data.hostName ?? '').trim() || 'the team';
+    const arrival = String(data.arrival ?? data.occurredAt ?? '').trim();
+    await this.communication.notifyQuietly({
+      recipient,
+      templateKey: 'VISITOR_WELCOME',
+      recipientType: 'VISITOR',
+      variables: {
+        visitor_name: name,
+        host_name: host,
+        time: arrival || 'today',
+        facility: CALYVIA_FACILITY,
+        phone: CALYVIA_PHONE,
+      },
+    });
   }
 
   private assertManager(actor: WorkforceActor): void {
@@ -385,6 +427,9 @@ export class WorkforceService {
     });
 
     const id = created?.id ?? '';
+    if (domain === WorkforceDomainEnum.SECURITY && dto.recordType === 'VISITOR') {
+      await this.welcomeVisitor(data);
+    }
     if (
       domain === WorkforceDomainEnum.SECURITY &&
       dto.recordType === 'INCIDENT' &&

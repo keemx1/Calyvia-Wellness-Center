@@ -25,6 +25,7 @@ const TAB_CREATE = 'Create Job Card';
 const TAB_ASSIGNED = 'My Assigned Job Cards';
 const TAB_SUBMIT = 'Submit Work Report';
 const TAB_HISTORY = 'Work History';
+const TAB_HANDOVER = 'Shift Handover';
 const TAB_ISSUES = 'Supplies / Issues';
 const TAB_REPORTS = 'Management Reports';
 
@@ -34,6 +35,7 @@ type Duty = { title: string; status: string };
 const emptyJobCardForm = {
   janitorName: '',
   scheduledVisitDate: today(),
+  location: '',
   expectedArrivalTime: '',
   assignedBy: '',
   janitorMobileNumber: '',
@@ -63,6 +65,16 @@ const emptyIssueForm = {
   description: '',
 };
 
+const emptyHandoverForm = {
+  handoverDate: today(),
+  shift: JANITOR.shifts[0],
+  outgoingJanitor: '',
+  incomingJanitor: '',
+  areasCovered: '',
+  outstandingTasks: '',
+  issuesFlagged: '',
+};
+
 const messageOf = (error: unknown): string =>
   error instanceof Error && error.message ? error.message : 'Something went wrong. Please try again.';
 
@@ -86,6 +98,21 @@ const asDuties = (value: unknown): Duty[] => {
 
 const dutiesOf = (record: WorkforceRecord): Duty[] =>
   asDuties(record.data?.duties ?? record.data?.assignedDuties ?? record.data?.workDuties);
+
+/** Plain-language summary of the work on a record, e.g. "Mop floors, Wipe windows". */
+const dutiesSummaryOf = (record: WorkforceRecord): string => {
+  const stored = String(record.data?.dutiesSummary ?? '').trim();
+  if (stored) return stored;
+  const titles = dutiesOf(record)
+    .map((duty) => duty.title.trim())
+    .filter(Boolean);
+  if (titles.length > 0) return titles.join(', ');
+  return String(record.data?.workDuties ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(', ');
+};
 
 const completedCount = (duties: Duty[]) => duties.filter((duty) => duty.status === 'Completed').length;
 const incompleteCount = (duties: Duty[]) => duties.filter((duty) => duty.status === 'Not completed').length;
@@ -140,8 +167,8 @@ export default function JanitorWorkspace({
   const tabs = useMemo(
     () =>
       isManagement
-        ? [TAB_OVERVIEW, TAB_CREATE, TAB_HISTORY, TAB_REPORTS]
-        : [TAB_ASSIGNED, TAB_SUBMIT, TAB_ISSUES],
+        ? [TAB_OVERVIEW, TAB_CREATE, TAB_HISTORY, TAB_HANDOVER, TAB_REPORTS]
+        : [TAB_ASSIGNED, TAB_SUBMIT, TAB_HANDOVER, TAB_ISSUES],
     [isManagement],
   );
   const [activeTab, setActiveTab] = useState(isManagement ? TAB_OVERVIEW : TAB_ASSIGNED);
@@ -167,6 +194,9 @@ export default function JanitorWorkspace({
 
   const [issueForm, setIssueForm] = useState(emptyIssueForm);
   const [issueError, setIssueError] = useState<string | null>(null);
+
+  const [handoverForm, setHandoverForm] = useState(emptyHandoverForm);
+  const [handoverError, setHandoverError] = useState<string | null>(null);
 
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
@@ -220,6 +250,10 @@ export default function JanitorWorkspace({
   );
   const issues = useMemo(
     () => records.filter((record) => record.recordType === 'ISSUE').sort(byDateDesc),
+    [records],
+  );
+  const handovers = useMemo(
+    () => records.filter((record) => record.recordType === 'HANDOVER').sort(byDateDesc),
     [records],
   );
   const selectedCard = jobCards.find((card) => card.id === selectedCardId) ?? null;
@@ -314,6 +348,10 @@ export default function JanitorWorkspace({
     (key: keyof typeof emptyIssueForm) =>
     (event: InputEvent) =>
       setIssueForm((previous) => ({ ...previous, [key]: event.target.value }));
+  const setHandoverField =
+    (key: keyof typeof emptyHandoverForm) =>
+    (event: InputEvent) =>
+      setHandoverForm((previous) => ({ ...previous, [key]: event.target.value }));
 
   const submitJobCard = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -325,12 +363,15 @@ export default function JanitorWorkspace({
     if (
       !cardForm.janitorName.trim() ||
       !cardForm.scheduledVisitDate ||
+      !cardForm.location.trim() ||
       !cardForm.janitorMobileNumber.trim() ||
       !cardForm.facilityManagerMobileNumber.trim() ||
       !cardForm.directorMobileNumber.trim() ||
       duties.length === 0
     ) {
-      setCardError('Complete all required fields and enter at least one duty for the visit.');
+      setCardError(
+        'Complete all required fields, including the location / area, and enter at least one duty for the visit.',
+      );
       return;
     }
     if (!token) {
@@ -350,6 +391,7 @@ export default function JanitorWorkspace({
           janitorName: cardForm.janitorName.trim(),
           scheduledVisitDate: cardForm.scheduledVisitDate,
           visitDate: cardForm.scheduledVisitDate,
+          location: cardForm.location.trim(),
           expectedArrivalTime: cardForm.expectedArrivalTime,
           arrivalTime: cardForm.expectedArrivalTime,
           assignedBy: cardForm.assignedBy,
@@ -361,6 +403,7 @@ export default function JanitorWorkspace({
           directorMobile: cardForm.directorMobileNumber.trim(),
           workDuties: cardForm.workDuties,
           duties: duties.map((duty) => ({ title: duty, status: 'To be completed' })),
+          dutiesSummary: duties.join(', '),
           specialInstructions: cardForm.specialInstructions,
           smsNotifications: { janitor: 'Sent', facilityManager: 'Sent', director: 'Sent' },
           notificationStatus: 'Sent',
@@ -375,6 +418,25 @@ export default function JanitorWorkspace({
       await refresh();
     } catch (error) {
       setCardError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const requestCardClarification = async (card: WorkforceRecord, note: string) => {
+    if (!token) throw new Error('Your session has expired. Please sign in again.');
+    setBusy(`request_clarification:${card.id}`);
+    try {
+      // The API has no "request_clarification" action (ALLOWED_ACTIONS rejects it),
+      // so record the request on the card without changing its status.
+      await workforceApi.updateRecord(apiUrl, token, card.id, {
+        data: {
+          clarificationRequested: true,
+          clarificationNote: note,
+          clarificationAt: new Date().toISOString(),
+        },
+      });
+      await refresh();
     } finally {
       setBusy(null);
     }
@@ -398,10 +460,14 @@ export default function JanitorWorkspace({
           ? 'Janitor requested clarification of the job card.'
           : 'Janitor approved the job card and confirmed understanding.');
     try {
-      await runAction(selectedCard, action, note, {
-        confirmed: action === 'accept',
-        clarificationRequested: action === 'request_clarification',
-      });
+      if (action === 'request_clarification') {
+        await requestCardClarification(selectedCard, note);
+      } else {
+        await runAction(selectedCard, action, note, {
+          confirmed: action === 'accept',
+          clarificationRequested: false,
+        });
+      }
       setNotice({
         tone: 'success',
         text:
@@ -522,6 +588,156 @@ export default function JanitorWorkspace({
       await refresh();
     } catch (error) {
       setIssueError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // The action endpoint cannot verify or close janitor work: its "verify" action is
+  // hard-bound to security records and rejects every JANITOR record. Closing is
+  // expressed through the record update endpoint, which accepts "Closed" for
+  // JANITOR:JOB_CARD and is available to the Director / Facility Manager.
+  const verifyCard = async (card: WorkforceRecord) => {
+    if (!token) {
+      setNotice({ tone: 'error', text: 'Your session has expired. Please sign in again.' });
+      return;
+    }
+    setBusy(`verify:${card.id}`);
+    try {
+      await workforceApi.updateRecord(apiUrl, token, card.id, {
+        data: {
+          verified: true,
+          verificationNote: 'Management verified the submitted work report.',
+          verifiedAt: new Date().toISOString(),
+        },
+      });
+      setNotice({
+        tone: 'success',
+        text: 'Submitted work verified. Close the job card once follow-ups are complete.',
+      });
+      await refresh();
+    } catch (error) {
+      setNotice({ tone: 'error', text: messageOf(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const closeCard = async (card: WorkforceRecord) => {
+    if (!token) {
+      setNotice({ tone: 'error', text: 'Your session has expired. Please sign in again.' });
+      return;
+    }
+    setBusy(`close:${card.id}`);
+    try {
+      await workforceApi.updateRecord(apiUrl, token, card.id, {
+        status: 'Closed',
+        data: {
+          verified: true,
+          verificationNote: String(
+            card.data?.verificationNote ?? 'Management verified and closed the job card.',
+          ),
+          verifiedAt: String(card.data?.verifiedAt ?? new Date().toISOString()),
+          closedAt: new Date().toISOString(),
+        },
+      });
+      setNotice({
+        tone: 'success',
+        text: card.data?.verified
+          ? 'Job card closed.'
+          : 'Job card verified and closed.',
+      });
+      await refresh();
+    } catch (error) {
+      setNotice({ tone: 'error', text: messageOf(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resolveIssue = async (issue: WorkforceRecord) => {
+    if (!token) {
+      setNotice({ tone: 'error', text: 'Your session has expired. Please sign in again.' });
+      return;
+    }
+    setBusy(`resolve:${issue.id}`);
+    try {
+      // The action endpoint's "resolve" only accepts security incidents, so janitor
+      // supply / maintenance issues are resolved by updating their status directly.
+      await workforceApi.updateRecord(apiUrl, token, issue.id, {
+        status: 'Resolved',
+        data: {
+          resolvedNote: 'Issue resolved by management.',
+          resolvedAt: new Date().toISOString(),
+        },
+      });
+      setNotice({ tone: 'success', text: 'Issue marked as resolved.' });
+      await refresh();
+    } catch (error) {
+      setNotice({ tone: 'error', text: messageOf(error) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submitHandover = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setHandoverError(null);
+    if (
+      !handoverForm.handoverDate ||
+      !handoverForm.outgoingJanitor.trim() ||
+      !handoverForm.incomingJanitor.trim() ||
+      !handoverForm.areasCovered.trim()
+    ) {
+      setHandoverError(
+        'Enter the handover date, both janitor names and the areas covered this shift.',
+      );
+      return;
+    }
+    if (!token) {
+      setHandoverError('Your session has expired. Please sign in again.');
+      return;
+    }
+    setBusy('create-handover');
+    try {
+      await workforceApi.createRecord(apiUrl, token, {
+        domain: 'JANITOR',
+        recordType: 'HANDOVER',
+        title: `Shift handover — ${handoverForm.outgoingJanitor.trim()} to ${handoverForm.incomingJanitor.trim()} — ${handoverForm.handoverDate}`,
+        status: 'Submitted',
+        occurredAt: handoverForm.handoverDate,
+        data: {
+          handoverDate: handoverForm.handoverDate,
+          shift: handoverForm.shift,
+          outgoingJanitor: handoverForm.outgoingJanitor.trim(),
+          incomingJanitor: handoverForm.incomingJanitor.trim(),
+          areasCovered: handoverForm.areasCovered.trim(),
+          outstandingTasks: handoverForm.outstandingTasks.trim(),
+          issuesFlagged: handoverForm.issuesFlagged.trim(),
+        },
+      });
+      setHandoverForm(emptyHandoverForm);
+      setNotice({ tone: 'success', text: 'Shift handover submitted.' });
+      await refresh();
+    } catch (error) {
+      setHandoverError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const acknowledgeHandover = async (record: WorkforceRecord) => {
+    if (!token) {
+      setNotice({ tone: 'error', text: 'Your session has expired. Please sign in again.' });
+      return;
+    }
+    setBusy(`acknowledge:${record.id}`);
+    try {
+      await workforceApi.updateRecord(apiUrl, token, record.id, { status: 'Acknowledged' });
+      setNotice({ tone: 'success', text: 'Shift handover acknowledged.' });
+      await refresh();
+    } catch (error) {
+      setNotice({ tone: 'error', text: messageOf(error) });
     } finally {
       setBusy(null);
     }
@@ -685,10 +901,11 @@ export default function JanitorWorkspace({
         subtitle="SMS delivery status for janitor, Facility Manager and Director notifications."
       >
         <RecordsTable
-          headers={['Janitor', 'Visit date', 'Notification', 'Status']}
+          headers={['Janitor', 'Visit date', 'Duties', 'Notification', 'Status']}
           rows={jobCards.slice(0, 8).map((card) => [
             String(card.data?.janitorName ?? '—'),
             formatDate(card.occurredAt),
+            dutiesSummaryOf(card) || '—',
             <StatusPill key={`${card.id}-n`} status={notificationOf(card)} />,
             <StatusPill key={`${card.id}-s`} status={card.status} />,
           ])}
@@ -719,6 +936,14 @@ export default function JanitorWorkspace({
             </Field>
             <Field label="Scheduled visit date" required>
               <input type="date" className={inputClass} value={cardForm.scheduledVisitDate} onChange={setCardField('scheduledVisitDate')} />
+            </Field>
+            <Field label="Location / area" required>
+              <input
+                className={inputClass}
+                placeholder="e.g. Main building — wards 1 to 3"
+                value={cardForm.location}
+                onChange={setCardField('location')}
+              />
             </Field>
             <Field label="Expected arrival time">
               <input type="time" className={inputClass} value={cardForm.expectedArrivalTime} onChange={setCardField('expectedArrivalTime')} />
@@ -766,12 +991,12 @@ export default function JanitorWorkspace({
 
       <Panel title="Upcoming / pending assignments" subtitle="Job cards awaiting janitor confirmation or visit completion.">
         <RecordsTable
-          headers={['Janitor', 'Visit date', 'Arrival time', 'Duties', 'Status', 'Notification']}
+          headers={['Janitor', 'Visit date', 'Location / area', 'Duties', 'Status', 'Notification']}
           rows={pendingCards.map((card) => [
             String(card.data?.janitorName ?? '—'),
             formatDate(card.occurredAt),
-            String(card.data?.expectedArrivalTime ?? '—'),
-            String(dutiesOf(card).length),
+            String(card.data?.location ?? '—'),
+            dutiesSummaryOf(card) || '—',
             <StatusPill key={`${card.id}-status`} status={card.status} />,
             <StatusPill key={`${card.id}-notification`} status={notificationOf(card)} />,
           ])}
@@ -894,10 +1119,11 @@ export default function JanitorWorkspace({
 
       <Panel title="Job card list" subtitle="Select a card above to review and respond.">
         <RecordsTable
-          headers={['Janitor', 'Visit date', 'Status', 'Notification', 'Review']}
+          headers={['Janitor', 'Visit date', 'Duties', 'Status', 'Notification', 'Review']}
           rows={jobCards.map((card) => [
             String(card.data?.janitorName ?? '—'),
             formatDate(card.occurredAt),
+            dutiesSummaryOf(card) || '—',
             <StatusPill key={`${card.id}-st`} status={card.status} />,
             <StatusPill key={`${card.id}-nt`} status={notificationOf(card)} />,
             <button
@@ -1072,23 +1298,36 @@ export default function JanitorWorkspace({
               <p className="text-xs text-muted-foreground">
                 {String(visit.data?.observations ?? '') || 'No review notes recorded.'}
               </p>
-              <button
-                type="button"
-                disabled={!card || card.status === 'Closed' || busy !== null}
-                onClick={() => {
-                  if (!card) return;
-                  void runAction(card, 'verify', 'Management verified and closed the job card.')
-                    .then(() =>
-                      setNotice({ tone: 'success', text: 'Job card verified and closed.' }),
-                    )
-                    .catch((error) =>
-                      setNotice({ tone: 'error', text: messageOf(error) }),
-                    );
-                }}
-                className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle disabled:opacity-50"
-              >
-                Verify &amp; Close Job Card
-              </button>
+              {card && (
+                <p className="text-[11px] text-muted-foreground">
+                  Job card — {String(card.data?.janitorName ?? 'Janitor')}
+                  {dutiesSummaryOf(card) ? `: ${dutiesSummaryOf(card)}` : ''}
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={!card || Boolean(card.data?.verified) || busy !== null}
+                  onClick={() => {
+                    if (!card) return;
+                    void verifyCard(card);
+                  }}
+                  className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle disabled:opacity-50"
+                >
+                  {card?.data?.verified ? 'Verified' : 'Verify Work'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!card || card.status === 'Closed' || card.status === 'Declined' || busy !== null}
+                  onClick={() => {
+                    if (!card) return;
+                    void closeCard(card);
+                  }}
+                  className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle disabled:opacity-50"
+                >
+                  {card?.status === 'Closed' ? 'Closed' : 'Verify & Close Job Card'}
+                </button>
+              </div>
             </div>,
           ];
         })}
@@ -1154,9 +1393,7 @@ export default function JanitorWorkspace({
               type="button"
               disabled={issue.status === 'Resolved' || busy !== null}
               onClick={() => {
-                void runAction(issue, 'resolve', 'Issue resolved by management.')
-                  .then(() => setNotice({ tone: 'success', text: 'Issue marked as resolved.' }))
-                  .catch((error) => setNotice({ tone: 'error', text: messageOf(error) }));
+                void resolveIssue(issue);
               }}
               className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle disabled:opacity-50"
             >
@@ -1164,6 +1401,136 @@ export default function JanitorWorkspace({
             </button>,
           ])}
           empty="No supplies or maintenance issues reported."
+        />
+      </Panel>
+    </div>
+  );
+
+  const renderHandover = () => (
+    <div className="space-y-5">
+      <Panel
+        title="Shift handover"
+        subtitle="Record what the next janitor needs to know at the end of the shift."
+      >
+        <form onSubmit={submitHandover} className="space-y-4">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Handover date" required>
+              <input
+                type="date"
+                className={inputClass}
+                value={handoverForm.handoverDate}
+                onChange={setHandoverField('handoverDate')}
+              />
+            </Field>
+            <Field label="Shift" required>
+              <select className={inputClass} value={handoverForm.shift} onChange={setHandoverField('shift')}>
+                {JANITOR.shifts.map((shift) => (
+                  <option key={shift} value={shift}>
+                    {shift}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Outgoing janitor name" required>
+              <input
+                className={inputClass}
+                value={handoverForm.outgoingJanitor}
+                onChange={setHandoverField('outgoingJanitor')}
+              />
+            </Field>
+            <Field label="Incoming janitor name" required>
+              <input
+                className={inputClass}
+                value={handoverForm.incomingJanitor}
+                onChange={setHandoverField('incomingJanitor')}
+              />
+            </Field>
+            <Field label="Areas covered this shift" required full>
+              <textarea
+                className={inputClass}
+                rows={3}
+                placeholder="Enter one area per line"
+                value={handoverForm.areasCovered}
+                onChange={setHandoverField('areasCovered')}
+              />
+            </Field>
+            <Field label="Outstanding tasks / follow-ups" full>
+              <textarea
+                className={inputClass}
+                rows={3}
+                placeholder="Enter one task per line"
+                value={handoverForm.outstandingTasks}
+                onChange={setHandoverField('outstandingTasks')}
+              />
+            </Field>
+            <Field label="Issues flagged to the Facility Manager" full>
+              <textarea
+                className={inputClass}
+                rows={3}
+                value={handoverForm.issuesFlagged}
+                onChange={setHandoverField('issuesFlagged')}
+              />
+            </Field>
+          </div>
+          {handoverError && <p className="text-xs text-destructive">{handoverError}</p>}
+          <button
+            type="submit"
+            disabled={busy === 'create-handover'}
+            className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-60"
+          >
+            {busy === 'create-handover' ? 'Submitting handover…' : 'Submit shift handover'}
+          </button>
+        </form>
+      </Panel>
+
+      <Panel title="Handover history" subtitle="Past shift handovers and their acknowledgement status.">
+        <RecordsTable
+          headers={[
+            'Handover date',
+            'Shift',
+            'Outgoing janitor',
+            'Incoming janitor',
+            'Areas covered',
+            'Outstanding tasks / follow-ups',
+            'Issues flagged to the Facility Manager',
+            'Status',
+            ...(isManagement ? ['Action'] : []),
+          ]}
+          rows={handovers.map((record) => {
+            const row: React.ReactNode[] = [
+              formatDate(record.data?.handoverDate || record.occurredAt),
+              String(record.data?.shift ?? '—'),
+              String(record.data?.outgoingJanitor ?? '—'),
+              String(record.data?.incomingJanitor ?? '—'),
+              String(record.data?.areasCovered ?? '—'),
+              String(record.data?.outstandingTasks ?? '—'),
+              String(record.data?.issuesFlagged ?? '—'),
+              <StatusPill key={`${record.id}-status`} status={record.status} />,
+            ];
+            if (isManagement) {
+              row.push(
+                record.status === 'Submitted' ? (
+                  <button
+                    key={`${record.id}-acknowledge`}
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      void acknowledgeHandover(record);
+                    }}
+                    className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle disabled:opacity-50"
+                  >
+                    Mark Acknowledged
+                  </button>
+                ) : (
+                  <span key={`${record.id}-action`} className="text-[11px] text-muted-foreground">
+                    —
+                  </span>
+                ),
+              );
+            }
+            return row;
+          })}
+          empty="No shift handovers have been recorded."
         />
       </Panel>
     </div>
@@ -1326,6 +1693,7 @@ export default function JanitorWorkspace({
       {activeTab === TAB_ASSIGNED && renderAssignedCards()}
       {activeTab === TAB_SUBMIT && renderSubmitReport()}
       {activeTab === TAB_HISTORY && isManagement && renderHistory()}
+      {activeTab === TAB_HANDOVER && renderHandover()}
       {activeTab === TAB_ISSUES && !isManagement && renderIssues()}
       {activeTab === TAB_REPORTS && isManagement && renderReports()}
     </div>

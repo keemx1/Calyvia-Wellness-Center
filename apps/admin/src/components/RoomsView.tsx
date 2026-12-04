@@ -15,6 +15,8 @@ import {
 interface RoomsViewProps {
   token: string | null;
   apiUrl: string;
+  /** Rooms and beds are visible to clinical staff; only managers may add them. */
+  canManage?: boolean;
 }
 
 interface Allocation {
@@ -99,7 +101,7 @@ const BTN_PRIMARY =
 const BTN_SECONDARY =
   'inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-surface hover:bg-surface-elevated border border-border text-foreground text-xs font-semibold rounded-xl transition-all disabled:opacity-50';
 
-export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl }) => {
+export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl, canManage = true }) => {
   const authHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
 
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -349,10 +351,12 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl }) => {
               <RefreshCw className={`w-3.5 h-3.5 text-primary ${loading ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button onClick={() => setRoomModalOpen(true)} className={BTN_PRIMARY}>
-              <Plus className="w-3.5 h-3.5" />
-              Add Room
-            </button>
+            {canManage && (
+              <button onClick={() => setRoomModalOpen(true)} className={BTN_PRIMARY}>
+                <Plus className="w-3.5 h-3.5" />
+                Add Room
+              </button>
+            )}
           </div>
         </div>
 
@@ -395,10 +399,17 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl }) => {
             Create your first room (e.g. Detox Ward), add beds to it, then admit patients into beds.
             The dashboard census fills in from here.
           </p>
-          <button onClick={() => setRoomModalOpen(true)} className={`${BTN_PRIMARY} mx-auto`}>
-            <Plus className="w-3.5 h-3.5" />
-            Create the first room
-          </button>
+          {canManage && (
+            <button onClick={() => setRoomModalOpen(true)} className={`${BTN_PRIMARY} mx-auto`}>
+              <Plus className="w-3.5 h-3.5" />
+              Create the first room
+            </button>
+          )}
+          {!canManage && (
+            <p className="text-[11px] text-muted-foreground">
+              Ask the Facility Manager or Director to add rooms.
+            </p>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -422,17 +433,19 @@ export const RoomsView: React.FC<RoomsViewProps> = ({ token, apiUrl }) => {
                     <span className={`text-xs font-semibold ${occupied > 0 ? 'text-primary' : 'text-muted-foreground'}`}>
                       {occupied}/{room.beds.length}
                     </span>
-                    <button
-                      onClick={() => {
-                        setBedForm({ bedNumber: '', dailyRate: '' });
-                        setAddBedRoom(room);
-                      }}
-                      className={BTN_SECONDARY}
-                      title="Add bed to this room"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Bed
-                    </button>
+                    {canManage && (
+                      <button
+                        onClick={() => {
+                          setBedForm({ bedNumber: '', dailyRate: '' });
+                          setAddBedRoom(room);
+                        }}
+                        className={BTN_SECONDARY}
+                        title="Add bed to this room"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Bed
+                      </button>
+                    )}
                   </div>
                 </div>
 

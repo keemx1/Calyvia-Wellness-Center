@@ -1853,6 +1853,7 @@ export default function AdminDashboardPage() {
             <RoomsView
               token={token}
               apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
+              canManage={user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN'}
             />
           )}
 

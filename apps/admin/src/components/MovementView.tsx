@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import PatientPicker from './PatientPicker';
 import {
   Building2,
   Plus,
@@ -43,6 +44,7 @@ export const MovementView: React.FC<MovementViewProps> = ({ token, apiUrl }) => 
     visitorName: '',
     nationalId: '',
     phoneNumber: '',
+    patientId: '',
     patientName: '',
     relationship: 'Family Member',
     officerName: 'Security Desk',
@@ -170,6 +172,7 @@ export const MovementView: React.FC<MovementViewProps> = ({ token, apiUrl }) => 
                   visitorName: '',
                   nationalId: '',
                   phoneNumber: '',
+                  patientId: '',
                   patientName: '',
                   relationship: 'Family Member',
                   officerName: 'Security Gate',
@@ -429,13 +432,27 @@ export const MovementView: React.FC<MovementViewProps> = ({ token, apiUrl }) => 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-foreground font-semibold mb-1">Patient Visited</label>
-                  <input
-                    type="text"
-                    required
-                    value={visitorForm.patientName}
-                    onChange={(e) => setVisitorForm({ ...visitorForm, patientName: e.target.value })}
-                    className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
+                  <PatientPicker
+                    token={token}
+                    apiUrl={apiUrl}
+                    value={visitorForm.patientId || ''}
+                    placeholder="Search the patient being visited…"
+                    emptyLabel="Select the patient"
+                    onChange={(patientId, patient) =>
+                      setVisitorForm((current) => ({
+                        ...current,
+                        patientId,
+                        patientName: patient
+                          ? `${patient.firstName || ''} ${patient.lastName || ''}`.trim()
+                          : '',
+                      }))
+                    }
                   />
+                  {!visitorForm.patientId && (
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      Pick the patient this visitor has come to see.
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-foreground font-semibold mb-1">Relationship</label>

@@ -36,6 +36,8 @@ type MenuRow = {
   fruit: string;
 };
 
+type MenuFieldKey = Exclude<keyof MenuRow, 'day'>;
+
 type MealPlan = {
   days: Array<Record<string, string>>;
   mealTimes: string[];
@@ -66,6 +68,15 @@ const MENU_KEYS: Array<'breakfast' | 'snack10' | 'lunch' | 'snack16' | 'supper'>
   'supper',
 ];
 
+const MENU_COLUMNS: Array<{ key: MenuFieldKey; label: string }> = [
+  { key: 'breakfast', label: '7:00 AM – Breakfast' },
+  { key: 'snack10', label: '10:00 AM Snack' },
+  { key: 'lunch', label: '1:00 PM – Lunch' },
+  { key: 'snack16', label: '4:00 PM Snack' },
+  { key: 'supper', label: '7:00 PM – Supper' },
+  { key: 'fruit', label: 'Daily Fruit' },
+];
+
 const DAY_NAMES = [
   'Sunday',
   'Monday',
@@ -83,6 +94,9 @@ const DAILY_ROUTINE_NOTE =
 
 const MENU_CONTROL_TEXT =
   'The weekly menu above is the approved standard and is reference only. Do not edit it here. Any variation must be approved in advance and recorded in Meal Record with Service status “Approved change”.';
+
+const MANAGEMENT_MENU_CONTROL_TEXT =
+  'Management: use Edit menu to update the weekly standard and Save menu to record the change. Each saved update is recorded as an approved weekly menu change.';
 
 const REQUISITION_NOTE_TEXT =
   'Plan each requisition from this approved menu and the current stock levels. Submit a complete item list for manager review; the manager approves or declines before purchasing.';
@@ -156,6 +170,11 @@ function serviceStatusOf(record: WorkforceRecord): string {
 
 function portionsOf(record: WorkforceRecord): string {
   const value = firstText(record.data, ['portionsServed', 'portions_served', 'portions']);
+  return value || '—';
+}
+
+function timeServedOf(record: WorkforceRecord): string {
+  const value = firstText(record.data, ['timeServed', 'time_served', 'servedAt', 'time']);
   return value || '—';
 }
 
@@ -302,12 +321,18 @@ export default function ChefWorkspace({
   const [overviewError, setOverviewError] = useState('');
   const [recordsError, setRecordsError] = useState('');
   const [planError, setPlanError] = useState('');
+  const [editingMenu, setEditingMenu] = useState(false);
+  const [menuDraft, setMenuDraft] = useState<MenuRow[]>([]);
+  const [savingMenu, setSavingMenu] = useState(false);
+  const [menuError, setMenuError] = useState('');
+  const [menuNotice, setMenuNotice] = useState('');
   const [reportsError, setReportsError] = useState('');
 
   const [mealDate, setMealDate] = useState(today());
   const [mealService, setMealService] = useState(CHEF.mealServices[0] || '');
   const [serviceStatus, setServiceStatus] = useState(CHEF.mealStatuses[0] || '');
   const [portionsServed, setPortionsServed] = useState('');
+  const [timeServed, setTimeServed] = useState('');
   const [mealNote, setMealNote] = useState('');
   const [savingMeal, setSavingMeal] = useState(false);
   const [mealError, setMealError] = useState('');
@@ -350,6 +375,10 @@ export default function ChefWorkspace({
   const [savingReview, setSavingReview] = useState(false);
   const [reviewError, setReviewError] = useState('');
   const [reviewNotice, setReviewNotice] = useState('');
+
+  const [sendingReminder, setSendingReminder] = useState(false);
+  const [reminderError, setReminderError] = useState('');
+  const [reminderNotice, setReminderNotice] = useState('');
 
   const tabs = useMemo(
     () => (isManagement ? [...BASE_TABS, 'Management'] : BASE_TABS),
@@ -531,11 +560,13 @@ export default function ChefWorkspace({
           mealService,
           serviceStatus,
           portionsServed: portionsServed === '' ? 0 : Number(portionsServed),
+          timeServed: timeServed.trim(),
           note: mealNote.trim(),
         },
       });
       setMealNotice('Meal record saved.');
       setPortionsServed('');
+      setTimeServed('');
       setMealNote('');
       setServiceStatus(CHEF.mealStatuses[0] || '');
       await refresh();
@@ -770,6 +801,113 @@ export default function ChefWorkspace({
     }
   };
 
+  const startEditingMenu = () => {
+    setMenuError('');
+    setMenuNotice('');
+    setMenuDraft(menuRows.map((row) => ({ ...row })));
+    setEditingMenu(true);
+  };
+
+  const cancelEditingMenu = () => {
+    setEditingMenu(false);
+    setMenuDraft([]);
+    setMenuError('');
+    setMenuNotice('');
+  };
+
+  const updateMenuDraft = (index: number, key: MenuFieldKey, value: string) => {
+    setMenuDraft((current) =>
+      current.map((row, rowIndex) => (rowIndex === index ? { ...row, [key]: value } : row)),
+    );
+  };
+
+  const saveMenu = async () => {
+    setMenuError('');
+    setMenuNotice('');
+    if (!token) {
+      setMenuError('Your session has expired. Please sign in again.');
+      return;
+    }
+
+    const days = menuDraft.map((row) => ({ ...row }));
+    const mealTimes =
+      plan && Array.isArray(plan.mealTimes) && plan.mealTimes.length > 0
+        ? plan.mealTimes
+        : MEAL_TIMES;
+    const notes = plan && Array.isArray(plan.notes) ? plan.notes : [];
+
+    setSavingMenu(true);
+    try {
+      try {
+        await workforceApi.createRecord(apiUrl, token, {
+          domain: 'CHEF',
+          recordType: 'MEAL_PLAN_UPDATE',
+          title: 'Weekly menu updated',
+          status: 'Approved',
+          data: { days, mealTimes, notes },
+        });
+      } catch (primaryError) {
+        try {
+          await workforceApi.createRecord(apiUrl, token, {
+            domain: 'CHEF',
+            recordType: 'MEAL',
+            title: 'Weekly menu updated',
+            status: 'Approved change',
+            data: { menu: days, mealTimes, notes },
+          });
+        } catch (fallbackError) {
+          const primaryMessage = errorMessage(primaryError, 'Could not save the weekly menu.');
+          const fallbackMessage = errorMessage(fallbackError, 'Could not save the weekly menu.');
+          setMenuError(
+            fallbackMessage === primaryMessage
+              ? fallbackMessage
+              : `${primaryMessage} ${fallbackMessage}`,
+          );
+          return;
+        }
+      }
+      setMenuNotice('Weekly menu updated.');
+      setEditingMenu(false);
+      setMenuDraft([]);
+      await refresh();
+      setPlan({ days, mealTimes, notes });
+    } finally {
+      setSavingMenu(false);
+    }
+  };
+
+  const sendRequisitionReminder = async () => {
+    setReminderError('');
+    setReminderNotice('');
+    if (!token) {
+      setReminderError('Your session has expired. Please sign in again.');
+      return;
+    }
+
+    setSendingReminder(true);
+    try {
+      const response = await fetch(
+        `${apiUrl.replace(/\/$/, '')}/workforce/reminders/procurement/trigger`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        },
+      );
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body?.message || `Request failed (${response.status})`);
+      }
+      setReminderNotice('Weekly requisition reminder sent to the chef.');
+    } catch (error) {
+      setReminderError(errorMessage(error, 'Could not send the requisition reminder.'));
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
   const exportRecordsCsv = () => {
     const header = ['Date', 'Record type', 'Title', 'Status', 'Details'];
     const rows = records.map((record) => [
@@ -789,6 +927,26 @@ export default function ChefWorkspace({
     link.remove();
     URL.revokeObjectURL(url);
   };
+
+  const renderRequisitionReminder = () => (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={primaryButton}
+          onClick={() => void sendRequisitionReminder()}
+          disabled={sendingReminder}
+        >
+          {sendingReminder ? 'Sending…' : 'Send requisition reminder'}
+        </button>
+        <span className="text-[11px] text-muted-foreground">
+          Next requisition: {requiredByLabel(nextRequisitionDate())}
+        </span>
+      </div>
+      {reminderError && <InlineNotice>{reminderError}</InlineNotice>}
+      {reminderNotice && <InlineNotice kind="success">{reminderNotice}</InlineNotice>}
+    </div>
+  );
 
   const renderOverview = () => (
     <div className="space-y-5">
@@ -858,38 +1016,81 @@ export default function ChefWorkspace({
 
   const renderMealPlan = () => (
     <div className="space-y-5">
-      <Panel title="Approved Standard Weekly Menu" subtitle="Reference only — do not edit.">
+      <Panel
+        title="Approved Standard Weekly Menu"
+        subtitle={
+          isManagement
+            ? 'Management — use Edit menu to update the approved weekly standard.'
+            : 'Reference only — do not edit.'
+        }
+        actions={
+          isManagement ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {editingMenu ? (
+                <>
+                  <button
+                    type="button"
+                    className={secondaryButton}
+                    onClick={cancelEditingMenu}
+                    disabled={savingMenu}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className={primaryButton}
+                    onClick={() => void saveMenu()}
+                    disabled={savingMenu}
+                  >
+                    {savingMenu ? 'Saving…' : 'Save menu'}
+                  </button>
+                </>
+              ) : (
+                <button type="button" className={secondaryButton} onClick={startEditingMenu}>
+                  Edit menu
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
         {planError && (
           <div className="mb-3">
             <InlineNotice>{planError}</InlineNotice>
           </div>
         )}
         <RecordsTable
-          headers={[
-            'Day',
-            '7:00 AM – Breakfast',
-            '10:00 AM Snack',
-            '1:00 PM – Lunch',
-            '4:00 PM Snack',
-            '7:00 PM – Supper',
-            'Daily Fruit',
-          ]}
-          rows={menuRows.map((row) => [
+          headers={['Day', ...MENU_COLUMNS.map((column) => column.label)]}
+          rows={(editingMenu ? menuDraft : menuRows).map((row, rowIndex) => [
             <span key={row.day} className="font-semibold text-foreground">
               {row.day}
             </span>,
-            row.breakfast,
-            row.snack10,
-            row.lunch,
-            row.snack16,
-            row.supper,
-            row.fruit,
+            ...MENU_COLUMNS.map((column) =>
+              editingMenu ? (
+                <input
+                  key={column.key}
+                  className={inputClass}
+                  value={row[column.key]}
+                  aria-label={`${row.day} · ${column.label}`}
+                  onChange={(event) => updateMenuDraft(rowIndex, column.key, event.target.value)}
+                />
+              ) : (
+                row[column.key]
+              ),
+            ),
           ])}
           empty="No approved weekly menu is available."
         />
+        {(menuError || menuNotice) && (
+          <div className="mt-3 space-y-2">
+            {menuError && <InlineNotice>{menuError}</InlineNotice>}
+            {menuNotice && <InlineNotice kind="success">{menuNotice}</InlineNotice>}
+          </div>
+        )}
         <div className="mt-4 space-y-2">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            <span className="font-semibold text-foreground">Menu control:</span> {MENU_CONTROL_TEXT}
+            <span className="font-semibold text-foreground">Menu control:</span>{' '}
+            {isManagement ? MANAGEMENT_MENU_CONTROL_TEXT : MENU_CONTROL_TEXT}
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <span className="font-semibold text-foreground">Requisition notes:</span>{' '}
@@ -898,6 +1099,7 @@ export default function ChefWorkspace({
           <p className="text-xs leading-relaxed text-muted-foreground">
             Requisition schedule: {REQUISITION_SCHEDULE}
           </p>
+          {isManagement && <div className="pt-1">{renderRequisitionReminder()}</div>}
           {(plan?.notes || []).map((note, index) => (
             <p key={`${note}-${index}`} className="text-xs leading-relaxed text-muted-foreground">
               {note}
@@ -946,13 +1148,21 @@ export default function ChefWorkspace({
               ))}
             </select>
           </Field>
-          <Field label="Portions served" full>
+          <Field label="Portions served">
             <input
               type="number"
               min="0"
               className={inputClass}
               value={portionsServed}
               onChange={(event) => setPortionsServed(event.target.value)}
+            />
+          </Field>
+          <Field label="Time served">
+            <input
+              type="time"
+              className={inputClass}
+              value={timeServed}
+              onChange={(event) => setTimeServed(event.target.value)}
             />
           </Field>
           <Field label="Note" full>
@@ -988,7 +1198,7 @@ export default function ChefWorkspace({
           </div>
         )}
         <RecordsTable
-          headers={['Date', 'Meal service', 'Service status', 'Portions served', 'Note']}
+          headers={['Date', 'Meal service', 'Service status', 'Portions served', 'Time served', 'Note']}
           rows={mealRecords
             .slice()
             .sort((a, b) => String(b.occurredAt || '').localeCompare(String(a.occurredAt || '')))
@@ -997,6 +1207,7 @@ export default function ChefWorkspace({
               mealServiceOf(record),
               <StatusPill key={record.id} status={serviceStatusOf(record)} />,
               portionsOf(record),
+              timeServedOf(record),
               <span key={record.id} className="text-muted-foreground">
                 Note: {noteOf(record) || '—'}
               </span>,
@@ -1214,6 +1425,7 @@ export default function ChefWorkspace({
         title="Requisition draft builder"
         subtitle={`Submission schedule: ${REQUISITION_SCHEDULE}`}
       >
+        {isManagement && <div className="mb-4">{renderRequisitionReminder()}</div>}
         <form onSubmit={addDraftItem} className="grid gap-3 md:grid-cols-3">
           <Field label="Item" required>
             <input

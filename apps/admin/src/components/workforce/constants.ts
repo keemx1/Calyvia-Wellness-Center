@@ -86,6 +86,8 @@ export const JANITOR = {
     'Maintenance issue noticed',
     'Other issue',
   ],
+  shifts: ['Day', 'Night'],
+  handoverStatuses: ['Submitted', 'Acknowledged', 'Closed'],
 };
 
 export const SECURITY = {

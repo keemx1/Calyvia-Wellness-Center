@@ -322,7 +322,7 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
   ],
   [UserRole.COUNSELLOR]: [
     'dashboard', 'patients', 'counselling', 'appointments',
-    'discharge', 'aftercare', 'feedback', 'tasks', 'counsellor_ops'
+    'discharge', 'aftercare', 'feedback', 'rooms', 'counsellor_ops'
   ],
   [UserRole.PHARMACIST]: [
     'dashboard', 'pharmacy', 'inventory', 'patients', 'tasks'
@@ -344,10 +344,10 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
     'workforce_reports'
   ],
-  [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'tasks'],
-  [UserRole.JANITOR]: ['janitor', 'tasks'],
-  [UserRole.SECURITY_OFFICER]: ['security_operations', 'incidents', 'tasks'],
-  [UserRole.CHEF]: ['chef_operations', 'tasks'],
+  [UserRole.DIGITAL_MARKETER]: ['digital_marketing'],
+  [UserRole.JANITOR]: ['janitor'],
+  [UserRole.SECURITY_OFFICER]: ['security_operations', 'incidents'],
+  [UserRole.CHEF]: ['chef_operations'],
 };
 
 export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {

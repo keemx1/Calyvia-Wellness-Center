@@ -20,6 +20,7 @@ import {
   Wand2,
   X,
 } from 'lucide-react';
+import PatientPicker from './PatientPicker';
 
 interface BillingViewProps {
   token: string | null;
@@ -856,17 +857,18 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                 className="w-full bg-surface border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
               />
             </label>
-            <label className="block text-xs">
-              <span className="block font-semibold text-foreground mb-1.5">
-                Patient ID <span className="font-normal text-muted-foreground">(optional)</span>
-              </span>
-              <input
+            <div className="block text-xs">
+              <PatientPicker
+                token={token}
+                apiUrl={apiUrl}
+                label="Patient (optional)"
                 value={form.patientId}
-                onChange={(e) => setForm({ ...form, patientId: e.target.value })}
-                placeholder="UUID of registered patient"
-                className="w-full bg-surface border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                allowEmpty
+                emptyLabel="No patient linked"
+                onChange={(patientId) => setForm({ ...form, patientId })}
+                className="[&>span]:block"
               />
-            </label>
+            </div>
             <label className="block text-xs">
               <span className="block font-semibold text-foreground mb-1.5">
                 Admission ID <span className="font-normal text-muted-foreground">(optional)</span>
