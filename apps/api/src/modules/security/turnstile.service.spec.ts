@@ -40,13 +40,15 @@ describe('TurnstileService', () => {
     expect(service.getSiteKey()).toBeNull();
   });
 
-  it('fails closed when the secret key is missing', async () => {
+  it('does not block sign-in when Turnstile is not configured', async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
 
-    await expect(service.verify('token', '203.0.113.10')).rejects.toThrow(
-      ServiceUnavailableException,
-    );
+    // Without a secret there is nothing to verify and no widget is rendered, so
+    // login must proceed. An unconfigured deployment must never lock staff out
+    // of the EMR.
+    await expect(service.verify('token', '203.0.113.10')).resolves.toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(service.isConfigured()).toBe(false);
   });
 
   it('rejects an empty token before calling Siteverify', async () => {

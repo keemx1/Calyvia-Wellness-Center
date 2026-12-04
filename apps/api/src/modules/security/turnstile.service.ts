@@ -28,12 +28,22 @@ export class TurnstileService {
     return siteKey || null;
   }
 
+  /**
+   * Turnstile is only in play when both keys are configured. An unconfigured
+   * deployment must never lock staff out of the EMR: without a site key there
+   * is no widget, so there is nothing to verify.
+   */
+  isConfigured(): boolean {
+    return Boolean(this.getSiteKey() && process.env.TURNSTILE_SECRET_KEY?.trim());
+  }
+
   async verify(token: string | undefined, remoteIp?: string): Promise<void> {
     const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
-    if (!secret) {
-      throw new ServiceUnavailableException(
-        'Login security verification is not configured. Please contact IT.',
+    if (!secret || !this.getSiteKey()) {
+      this.logger.warn(
+        'Turnstile is not configured (TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY); login verification skipped.',
       );
+      return;
     }
 
     if (!token?.trim()) {

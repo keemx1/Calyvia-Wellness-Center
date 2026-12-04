@@ -58,6 +58,11 @@ export const SignInPage: React.FC = () => {
   const [scriptStatus, setScriptStatus] = useState<SiteKeyStatus>('loading');
   const [turnstileReady, setTurnstileReady] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  /**
+   * True when the deployment has no Turnstile keys. There is no widget to
+   * complete and nothing to verify, so sign-in must never be blocked on it.
+   */
+  const [verificationDisabled, setVerificationDisabled] = useState(false);
   const widgetHostRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
 
@@ -65,8 +70,9 @@ export const SignInPage: React.FC = () => {
   const [showForgotModal, setShowForgotModal] = useState(false);
 
   // The widget is ready only when both the public site key and the script are.
-  const verificationStatus: SiteKeyStatus =
-    siteKeyStatus === 'unavailable' || scriptStatus === 'unavailable'
+  const verificationStatus: SiteKeyStatus = verificationDisabled
+    ? 'ready'
+    : siteKeyStatus === 'unavailable' || scriptStatus === 'unavailable'
       ? 'unavailable'
       : siteKeyStatus === 'ready' && scriptStatus === 'ready'
         ? 'ready'
@@ -88,22 +94,26 @@ export const SignInPage: React.FC = () => {
     fetch(`${apiUrl}/auth/turnstile/site-key`, { cache: 'no-store' })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Site key request failed (${res.status})`);
-        return res.json() as Promise<{ siteKey?: string | null }>;
+        return res.json() as Promise<{ siteKey?: string | null; configured?: boolean }>;
       })
       .then((data) => {
         if (cancelled) return;
-        if (data.siteKey) {
+        if (data.siteKey && data.configured !== false) {
           setSiteKey(data.siteKey);
           setSiteKeyStatus('ready');
         } else {
-          setSiteKeyStatus('unavailable');
-          setErrorMessage('Security verification is not configured. Please contact IT.');
+          // Turnstile is not configured on this deployment. Sign-in proceeds
+          // without it rather than locking staff out of the EMR.
+          setVerificationDisabled(true);
+          setSiteKeyStatus('ready');
         }
       })
       .catch(() => {
         if (cancelled) return;
-        setSiteKeyStatus('unavailable');
-        setErrorMessage('Security verification is unavailable. Please contact IT.');
+        // The site-key endpoint could not be reached. Let the operator sign in
+        // rather than bricking the portal on a transient API problem.
+        setVerificationDisabled(true);
+        setSiteKeyStatus('ready');
       });
 
     return () => {
@@ -168,18 +178,20 @@ export const SignInPage: React.FC = () => {
       setErrorMessage('Please provide both your institutional email and password.');
       return;
     }
-    if (verificationStatus !== 'ready' || !siteKey) {
-      setErrorMessage('Security verification is unavailable. Please contact IT.');
-      return;
-    }
-    if (!turnstileToken) {
-      setErrorMessage('Please complete the security verification checkbox.');
-      return;
+    if (!verificationDisabled) {
+      if (verificationStatus !== 'ready' || !siteKey) {
+        setErrorMessage('Security verification is unavailable. Please contact IT.');
+        return;
+      }
+      if (!turnstileToken) {
+        setErrorMessage('Please complete the security verification checkbox.');
+        return;
+      }
     }
 
     setIsSubmitting(true);
     try {
-      const res = await login(email, password, turnstileToken, rememberMe);
+      const res = await login(email, password, turnstileToken || '', rememberMe);
       if (!res.success) {
         setErrorMessage(res.error || 'Invalid credentials or account is not authorized.');
         // Failed attempts burn the token; force a fresh challenge before retrying.
@@ -348,29 +360,41 @@ export const SignInPage: React.FC = () => {
 
               {/* Cloudflare Turnstile */}
               <div className="space-y-1.5 pt-1 text-center">
-                <label className="block text-xs font-semibold text-foreground">
-                  Security Verification
-                </label>
-                <div ref={widgetHostRef} className="flex min-h-[65px] justify-center" />
-                {verificationStatus === 'loading' && (
-                  <p className="text-[11px] text-muted-foreground">Loading security verification…</p>
-                )}
+                {verificationDisabled ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Login security verification is not configured on this deployment. Contact IT to
+                    enable Cloudflare Turnstile.
+                  </p>
+                ) : (
+                  <>
+                    <label className="block text-xs font-semibold text-foreground">
+                      Security Verification
+                    </label>
+                    <div ref={widgetHostRef} className="flex min-h-[65px] justify-center" />
+                    {verificationStatus === 'loading' && (
+                      <p className="text-[11px] text-muted-foreground">Loading security verification…</p>
+                    )}
                 {verificationStatus === 'unavailable' && (
                   <p className="text-[11px] text-danger">
                     Security verification is unavailable. Please contact IT.
                   </p>
                 )}
-                {verificationStatus === 'ready' && !turnstileToken && (
+                {verificationStatus === 'ready' && !verificationDisabled && !turnstileToken && (
                   <p className="text-[11px] text-muted-foreground">
                     Please complete the verification checkbox above.
                   </p>
+                )}
+                  </>
                 )}
               </div>
 
               {/* Sign In Button */}
               <button
                 type="submit"
-                disabled={isSubmitting || verificationStatus !== 'ready' || !turnstileToken}
+                disabled={
+                  isSubmitting ||
+                  (!verificationDisabled && (verificationStatus !== 'ready' || !turnstileToken))
+                }
                 className="w-full mt-2 py-3 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-hover active:scale-[0.99] shadow-xs transition-all flex items-center justify-center space-x-2 disabled:opacity-60 disabled:cursor-not-allowed"
               >
                 {isSubmitting ? (

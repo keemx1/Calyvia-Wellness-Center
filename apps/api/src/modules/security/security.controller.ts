@@ -44,7 +44,10 @@ export class SecurityController {
   @ApiOperation({ summary: 'Public Turnstile site key for the admin login widget' })
   @ApiResponse({ status: 200, description: 'Returns the public site key (never the secret)' })
   getTurnstileSiteKey() {
-    return { siteKey: this.turnstileService.getSiteKey() };
+    return {
+      siteKey: this.turnstileService.getSiteKey(),
+      configured: this.turnstileService.isConfigured(),
+    };
   }
 
   @Post('login')
