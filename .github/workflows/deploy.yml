@@ -1,0 +1,78 @@
+name: Deploy
+
+# Deploys to Coolify once the CI pipeline passes on main.
+#
+# Two ways to run it:
+#   * Automatic - every push to main, after "Calyvia CI Pipeline" succeeds.
+#   * Manual - the Run workflow button above, which is the deploy button.
+#
+# One-time setup: add repository secrets holding the Coolify deploy webhook for
+# each resource (Coolify -> resource -> Webhooks -> "Webhook (deploy)"):
+#     DEPLOY_WEBHOOK_URL_API    the API resource
+#     DEPLOY_WEBHOOK_URL_ADMIN  the admin portal resource
+#   ...or a single COOLIFY_WEBHOOK_URL if one resource covers the whole stack.
+# Without a secret the workflow reports that it is not configured and succeeds,
+# so an unconfigured repository never shows a red build.
+
+on:
+  workflow_run:
+    workflows: ['Calyvia CI Pipeline']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force a rebuild even if the commit is unchanged'
+        required: false
+        default: 'false'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Never deploy a red build. A manual run has no upstream pipeline, so it
+    # always proceeds - that is what makes it the deploy button.
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    steps:
+      - name: Work out which deploy hooks are configured
+        id: hooks
+        env:
+          COOLIFY_WEBHOOK_URL: ${{ secrets.COOLIFY_WEBHOOK_URL }}
+          DEPLOY_WEBHOOK_URL_API: ${{ secrets.DEPLOY_WEBHOOK_URL_API }}
+          DEPLOY_WEBHOOK_URL_ADMIN: ${{ secrets.DEPLOY_WEBHOOK_URL_ADMIN }}
+        run: |
+          api="${DEPLOY_WEBHOOK_URL_API:-$COOLIFY_WEBHOOK_URL}"
+          admin="${DEPLOY_WEBHOOK_URL_ADMIN:-$COOLIFY_WEBHOOK_URL}"
+          echo "api=${api}" >> "$GITHUB_OUTPUT"
+          echo "admin=${admin}" >> "$GITHUB_OUTPUT"
+          if [ -n "$api" ] || [ -n "$admin" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Auto-deploy is not configured. Add the COOLIFY_WEBHOOK_URL secret (Coolify -> resource -> Webhooks -> deploy webhook) and push again."
+          fi
+
+      - name: Deploy the API
+        if: steps.hooks.outputs.configured == 'true' && steps.hooks.outputs.api != ''
+        env:
+          URL: ${{ steps.hooks.outputs.api }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          suffix=""
+          [ "$FORCE" = "true" ] && suffix="?force=true"
+          echo "Triggering the API deploy..."
+          curl --fail --silent --show-error --max-time 30 -X POST "${URL}${suffix}" \
+            || { echo "::error::Coolify rejected the API deploy hook. Check DEPLOY_WEBHOOK_URL_API."; exit 1; }
+          echo "API deploy triggered."
+
+      - name: Deploy the admin portal
+        if: steps.hooks.outputs.configured == 'true' && steps.hooks.outputs.admin != ''
+        env:
+          URL: ${{ steps.hooks.outputs.admin }}
+          FORCE: ${{ github.event.inputs.force }}
+        run: |
+          suffix=""
+          [ "$FORCE" = "true" ] && suffix="?force=true"
+          echo "Triggering the admin portal deploy..."
+          curl --fail --silent --show-error --max-time 30 -X POST "${URL}${suffix}" \
+            || { echo "::error::Coolify rejected the admin deploy hook. Check DEPLOY_WEBHOOK_URL_ADMIN."; exit 1; }
+          echo "Admin portal deploy triggered."
