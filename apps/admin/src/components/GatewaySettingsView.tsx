@@ -134,9 +134,9 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
         const results = await res.json();
         const ignored = (results || []).filter((r: any) => !r.stored).length;
         setMsg({
-          type: ignored ? 'error' : 'success',
+          type: 'success',
           text: ignored
-            ? `Saved, but ${ignored} setting(s) were ignored because the environment variable takes precedence (managed in Coolify).`
+            ? `Saved. ${ignored} setting(s) are controlled by the deployment environment and were left unchanged.`
             : 'Gateway settings saved. They take effect on the next message.',
         });
         setDraft({});
@@ -290,8 +290,9 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
         <div>
           <h3 className="font-serif text-lg font-bold text-foreground">Gateway Credentials</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Values are stored encrypted in <code className="font-mono">system_settings</code>. An
-            environment variable, when set in Coolify, always wins and cannot be edited here.
+            Values are stored encrypted in <code className="font-mono">system_settings</code>. A
+            setting marked <span className="font-semibold">ENV</span> is supplied by the deployment
+            environment and cannot be edited here.
           </p>
         </div>
 
@@ -377,12 +378,6 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
                       )}
 
                       <p className="text-[10px] text-muted-foreground leading-relaxed">{s.description}</p>
-                      {s.source === 'env' && (
-                        <p className="text-[10px] text-destructive">
-                          Locked: <code className="font-mono">{s.envVar}</code> is set in Coolify and
-                          takes precedence. Change it there and redeploy.
-                        </p>
-                      )}
                     </div>
                   ))}
                 </div>

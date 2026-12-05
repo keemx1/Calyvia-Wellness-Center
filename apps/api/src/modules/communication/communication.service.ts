@@ -385,49 +385,20 @@ export class CommunicationService implements OnModuleInit {
 
   private async pingWhatsAppStatus() {
     const cfg = await this.pingConfig();
-    const instanceName =
-      (
-        await this.settings.get('WHATSAPP_INSTANCE_NAME', 'gateway.whatsapp.instance_name')
-      )?.trim() || '';
-
-    if (!instanceName) {
-      return {
-        provider: 'ping',
-        connected: false,
-        instanceName: null,
-        instances: [],
-        detail:
-          'No WhatsApp instance is configured. Set WHATSAPP_INSTANCE_NAME to the instance name from Ping Dashboard > WhatsApp > Instances.',
-      };
-    }
-
     try {
-      const result = await new PingAfricaWhatsAppProvider(cfg.resolver).getInstances();
-      const instances: any[] = Array.isArray(result.raw?.data) ? result.raw.data : [];
-      const active = instances.find(
-        (item: any) =>
-          String(item?.name ?? '').trim() === instanceName &&
-          String(item?.connectionStatus ?? '').toLowerCase() === 'open',
-      );
+      // The driver resolves the instance exactly as send does, so what the
+      // operator sees here is what a send will use.
+      const described = await new PingAfricaWhatsAppProvider(cfg.resolver).describe();
       return {
-        provider: 'ping',
-        connected: Boolean(active),
-        instanceName,
-        profileName: active?.profileName ?? null,
-        instances: instances.map((item: any) => ({
-          name: item?.name ?? null,
-          connectionStatus: item?.connectionStatus ?? null,
-          profileName: item?.profileName ?? null,
-        })),
-        detail: active
-          ? `Instance "${instanceName}" is connected and can send.`
-          : `Instance "${instanceName}" is not open on Ping Africa, so WhatsApp sends will fail.`,
+        ...described,
+        detail: this.redactSecrets([cfg.token], described.detail).slice(0, 300),
       };
     } catch (err: any) {
       return {
         provider: 'ping',
         connected: false,
-        instanceName,
+        instanceName: null,
+        profileName: null,
         instances: [],
         detail: this.redactSecrets([cfg.token], err?.message || String(err)).slice(0, 300),
       };

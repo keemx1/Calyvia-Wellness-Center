@@ -78,10 +78,10 @@ export class CommunicationController {
   @Get('whatsapp/status')
   @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN)
   @ApiOperation({
-    summary: 'WhatsApp (Baileys) session status, QR and pairing code',
+    summary: 'WhatsApp instance status on Ping Africa',
     description:
-      'Returns the live connection state of the unofficial WhatsApp session. When status is ' +
-      '"awaiting_qr", scan `qr` from WhatsApp > Linked devices, or use the pairing endpoint.',
+      'The instance sends will actually use, and whether it is connected. Ping hosts the ' +
+      'number, so there is no QR code and nothing to pair.',
   })
   getWhatsAppStatus() {
     return this.communicationService.getWhatsAppStatus();
@@ -90,10 +90,10 @@ export class CommunicationController {
   @Get('whatsapp/diagnostics')
   @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN)
   @ApiOperation({
-    summary: 'Probe DNS, HTTPS and WebSocket access to WhatsApp from the API container',
+    summary: 'WhatsApp connection diagnostics',
     description:
-      'Use when the session closes with 428 before a QR appears. No credentials are returned ' +
-      'and no WhatsApp session is created.',
+      'Lists the WhatsApp instances on this Ping Africa account and which one sends. ' +
+      'No credentials are returned.',
   })
   getWhatsAppDiagnostics() {
     return this.communicationService.getWhatsAppDiagnostics();
@@ -103,8 +103,10 @@ export class CommunicationController {
   @Roles(UserRole.SUPER_ADMIN)
   @AuditLog({ action: 'RESET_WHATSAPP_SESSION', resource: 'SYSTEM_SETTING' })
   @ApiOperation({
-    summary: 'Clear a stale Baileys session and request a fresh QR/pairing handshake',
-    description: 'SUPER_ADMIN only. Deletes the contents of BAILEYS_AUTH_DIR.',
+    summary: 'Refresh the WhatsApp instance status',
+    description:
+      'Retained from the previous gateway. There is no local WhatsApp session to reset; ' +
+      'Ping Africa owns the connection, so this only reports the current instance state.',
   })
   async resetWhatsApp() {
     return this.communicationService.resetWhatsAppSession();
@@ -139,7 +141,10 @@ export class CommunicationController {
   @Post('whatsapp/pair')
   @Roles(UserRole.SUPER_ADMIN)
   @ApiOperation({
-    summary: 'Request a WhatsApp pairing code for a phone number (no QR scan needed)',
+    summary: 'Not applicable: Ping Africa provisions the WhatsApp number',
+    description:
+      'Retained from the previous gateway. Ping Africa hosts the WhatsApp connection, so ' +
+      'there is no pairing step and this reports how to manage the instance instead.',
   })
   @ApiQuery({ name: 'phone', required: false, description: 'Phone to pair, e.g. 0712345678' })
   async pairWhatsApp(@Query('phone') phone?: string, @Body() body?: { phone?: string }) {

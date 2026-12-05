@@ -105,6 +105,75 @@ export class PingAfricaWhatsAppProvider implements WhatsAppProvider {
     return { status: 'OK', raw: { success: true, data: await this.fetchInstances(token) } };
   }
 
+  /**
+   * What the gateway screen reports: the instance sends will actually use and
+   * whether it is connected. Uses the same resolution as `send`, so the screen
+   * can never disagree with what happens at dispatch.
+   */
+  async describe(): Promise<{
+    provider: string;
+    connected: boolean;
+    instanceName: string | null;
+    profileName: string | null;
+    detail: string;
+    instances: Array<{ name: string | null; connectionStatus: string | null; profileName: string | null }>;
+  }> {
+    const empty = {
+      provider: this.name,
+      connected: false,
+      instanceName: null as string | null,
+      profileName: null as string | null,
+      detail: '',
+      instances: [] as Array<{ name: string | null; connectionStatus: string | null; profileName: string | null }>,
+    };
+
+    const token = await this.loadToken();
+    const configured = (
+      (await this.config.get('WHATSAPP_INSTANCE_NAME', 'gateway.whatsapp.instance_name')) || ''
+    ).trim();
+
+    let all: any[];
+    try {
+      all = await this.fetchInstances(token);
+    } catch (err: any) {
+      return { ...empty, detail: String(err?.message || err).slice(0, 300) };
+    }
+
+    const instances = all.map((item: any) => ({
+      name: item?.name ?? null,
+      connectionStatus: item?.connectionStatus ?? null,
+      profileName: item?.profileName ?? null,
+    }));
+
+    const open = all.filter(
+      (item: any) => String(item?.connectionStatus ?? '').toLowerCase() === 'open',
+    );
+    const chosen = configured
+      ? all.find((item: any) => String(item?.name ?? '').trim() === configured) ?? null
+      : (open[0] ?? all[0] ?? null);
+
+    if (!chosen?.name) {
+      return {
+        ...empty,
+        instances,
+        detail:
+          'This Ping Africa account has no WhatsApp instance yet. Connect one from Ping Dashboard > WhatsApp > Instances.',
+      };
+    }
+
+    const connected = String(chosen.connectionStatus ?? '').toLowerCase() === 'open';
+    return {
+      provider: this.name,
+      connected,
+      instanceName: String(chosen.name),
+      profileName: chosen.profileName ?? null,
+      detail: connected
+        ? `Instance "${chosen.name}" is connected and can send.`
+        : `Instance "${chosen.name}" is not open on Ping Africa, so WhatsApp sends will fail until it is reconnected.`,
+      instances,
+    };
+  }
+
   async send(input: WhatsAppSendInput): Promise<WhatsAppSendResult> {
     const token = await this.loadToken();
     const number = PingAfricaWhatsAppProvider.toPingNumber(input.to);

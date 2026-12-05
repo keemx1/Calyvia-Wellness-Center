@@ -64,16 +64,17 @@ export const GATEWAY_SETTINGS: GatewaySettingDef[] = [
     label: 'WhatsApp provider',
     group: 'WHATSAPP',
     description:
-      'baileys is an unofficial client — see docs/runbooks/whatsapp-ban-risk.md before enabling.',
-    options: ['baileys'],
+      'Ping is the production WhatsApp gateway, on the same account and token as SMS. The mock driver is restricted to local development.',
+    options: ['ping'],
   },
   {
-    key: 'gateway.whatsapp.baileys.auth_dir',
-    envVar: 'BAILEYS_AUTH_DIR',
-    label: 'Baileys session directory',
+    key: 'gateway.whatsapp.instance_name',
+    envVar: 'WHATSAPP_INSTANCE_NAME',
+    label: 'WhatsApp instance',
     group: 'WHATSAPP',
-    description: 'Where the WhatsApp login session is persisted. Must survive deploys.',
-    placeholder: '.baileys-auth',
+    description:
+      'The instance name from Ping Dashboard > WhatsApp > Instances. Leave blank to use the connected instance automatically when the account has one.',
+    placeholder: 'Calyvia Wellness Center',
   },
 ];
 
