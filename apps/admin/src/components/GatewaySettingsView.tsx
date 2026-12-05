@@ -1,19 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import QRCode from 'qrcode';
 import {
-  QrCode,
   RefreshCw,
   Loader2,
   CheckCircle2,
   AlertTriangle,
   Smartphone,
-  KeyRound,
-  ShieldAlert,
-  Copy,
-  RotateCcw,
-  Activity,
   Wallet,
   ExternalLink,
 } from 'lucide-react';
@@ -37,37 +30,22 @@ interface GatewaySetting {
   hasValue: boolean;
 }
 
+/** Shape returned by GET /communication/whatsapp/status for the Ping Africa driver. */
 interface WhatsAppStatus {
-  status: string;
+  provider?: string;
   connected: boolean;
-  qr: string | null;
-  pairingCode: string | null;
-  authDir: string;
-  lastDisconnect?: { statusCode: number | null; message: string | null; at: string } | null;
-  baileysVersion?: string | null;
-  versionSource?: 'latest' | 'bundled' | 'override';
+  instanceName?: string | null;
+  profileName?: string | null;
+  detail?: string;
+  instances?: Array<{ name?: string | null; connectionStatus?: string | null; profileName?: string | null }>;
 }
-
-const STATUS_STYLES: Record<string, { label: string; className: string }> = {
-  open: { label: 'Connected', className: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' },
-  awaiting_qr: { label: 'Awaiting pairing', className: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
-  connecting: { label: 'Connecting…', className: 'bg-amber-500/10 text-amber-600 border-amber-500/20' },
-  disconnected: { label: 'Disconnected', className: 'bg-surface-subtle text-muted-foreground border-border' },
-  closed: { label: 'Logged out', className: 'bg-danger-soft text-danger border-danger/20' },
-};
 
 export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token, apiUrl }) => {
   const [waStatus, setWaStatus] = useState<WhatsAppStatus | null>(null);
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [settings, setSettings] = useState<GatewaySetting[]>([]);
   const [draft, setDraft] = useState<Record<string, string>>({});
-  const [pairPhone, setPairPhone] = useState('');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [pairing, setPairing] = useState(false);
-  const [diagnosing, setDiagnosing] = useState(false);
-  const [resetting, setResetting] = useState(false);
-  const [diagnostics, setDiagnostics] = useState<any | null>(null);
   const [testPhone, setTestPhone] = useState('');
   const [testingSms, setTestingSms] = useState(false);
   const [testResult, setTestResult] = useState<any | null>(null);
@@ -84,15 +62,6 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
       if (res.ok) {
         const data: WhatsAppStatus = await res.json();
         setWaStatus(data);
-        if (data.qr) {
-          try {
-            setQrDataUrl(await QRCode.toDataURL(data.qr, { width: 280, margin: 2, errorCorrectionLevel: 'M' }));
-          } catch {
-            setQrDataUrl(null);
-          }
-        } else {
-          setQrDataUrl(null);
-        }
       }
     } catch (err) {
       console.warn('WhatsApp status fetch error:', err);
@@ -146,9 +115,6 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
     fetchWhatsAppStatus();
     fetchSettings();
     fetchBalance();
-    // Poll the WhatsApp session so the QR appears without a manual refresh.
-    const t = setInterval(fetchWhatsAppStatus, 5000);
-    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetchWhatsAppStatus, fetchSettings, fetchBalance]);
 
@@ -186,77 +152,12 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
     }
   };
 
-  const handlePair = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !pairPhone.trim()) return;
-    setPairing(true);
-    setMsg(null);
-    try {
-      const res = await fetch(
-        `${apiUrl}/communication/whatsapp/pair?phone=${encodeURIComponent(pairPhone.trim())}`,
-        { method: 'POST', headers: authHeaders },
-      );
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.pairingCode) {
-        setWaStatus((prev) => (prev ? { ...prev, pairingCode: data.pairingCode } : prev));
-        setMsg({ type: 'success', text: 'Pairing code generated. Enter it on the phone under Linked devices → Link with phone number.' });
-      } else {
-        setMsg({ type: 'error', text: data.message || data.error || 'Failed to generate a pairing code.' });
-      }
-    } catch {
-      setMsg({ type: 'error', text: 'Network error requesting pairing code.' });
-    } finally {
-      setPairing(false);
-    }
-  };
-
-  const handleDiagnostics = async () => {
-    if (!token) return;
-    setDiagnosing(true);
-    setMsg(null);
-    try {
-      const res = await fetch(`${apiUrl}/communication/whatsapp/diagnostics`, { headers: authHeaders });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Diagnostics request failed.');
-      setDiagnostics(data);
-    } catch (err: any) {
-      setMsg({ type: 'error', text: err?.message || 'Network error running diagnostics.' });
-    } finally {
-      setDiagnosing(false);
-    }
-  };
-
-  const handleReset = async () => {
-    if (!token || !window.confirm('Clear the saved WhatsApp session and generate a new QR?')) return;
-    setResetting(true);
-    setMsg(null);
-    try {
-      const res = await fetch(`${apiUrl}/communication/whatsapp/reset`, {
-        method: 'POST',
-        headers: authHeaders,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || 'Failed to reset the WhatsApp session.');
-      setMsg({
-        type: 'success',
-        text: 'Session cleared. A fresh connection is starting — refresh shortly for the new QR.',
-      });
-      setDiagnostics(null);
-      await fetchWhatsAppStatus();
-    } catch (err: any) {
-      setMsg({ type: 'error', text: err?.message || 'Network error resetting the session.' });
-    } finally {
-      setResetting(false);
-    }
-  };
-
   // Called from a plain button (not a nested <form>): this panel lives inside the
   // gateway-settings form, so a nested form would submit the outer form and reload.
   const handleTestSms = async () => {
     if (!token || !testPhone.trim()) return;
     setTestingSms(true);
     setTestResult(null);
-    setMsg(null);
     try {
       const res = await fetch(`${apiUrl}/communication/sms-gateway/test`, {
         method: 'POST',
@@ -281,7 +182,11 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
     }
   };
 
-  const statusStyle = waStatus ? STATUS_STYLES[waStatus.status] ?? STATUS_STYLES.disconnected : null;
+  const statusStyle = waStatus
+    ? waStatus.connected
+      ? { label: 'Connected', className: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20' }
+      : { label: 'Not connected', className: 'bg-destructive/10 text-destructive border-destructive/30' }
+    : null;
   const grouped = {
     SMS: settings.filter((s) => s.group === 'SMS'),
     WHATSAPP: settings.filter((s) => s.group === 'WHATSAPP'),
@@ -289,29 +194,17 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
 
   return (
     <div className="space-y-6 pt-3">
-      {/* ToS / ban risk warning */}
-      <div className="p-4 rounded-xl border border-destructive/20 bg-destructive-soft flex items-start space-x-3">
-        <ShieldAlert className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
-        <div className="text-xs text-destructive space-y-1">
-          <p className="font-semibold">WhatsApp runs on an unofficial client (Baileys).</p>
-          <p>
-            This violates WhatsApp&rsquo;s Terms of Service for automated messaging and the linked
-            number <strong>can be banned</strong>. Keep SMS as the channel of record for anything
-            clinically critical. See <code className="font-mono">docs/runbooks/whatsapp-ban-risk.md</code>.
-          </p>
-        </div>
-      </div>
-
-      {/* ---------------- WhatsApp pairing ---------------- */}
+      {/* ---------------- WhatsApp ---------------- */}
       <div className="bg-card p-6 rounded-2xl border border-border shadow-card space-y-4">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-serif text-lg font-bold text-foreground flex items-center space-x-2">
               <Smartphone className="w-5 h-5 text-primary" />
-              <span>WhatsApp Session</span>
+              <span>WhatsApp</span>
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Scan the QR code with WhatsApp → Linked devices to connect the clinic number.
+              Delivered through Ping Africa&rsquo;s official WhatsApp API. The number is provisioned
+              and held by Ping, so there is no QR code to scan and no session to pair or reset.
             </p>
           </div>
           <div className="flex items-center space-x-2">
@@ -321,172 +214,76 @@ export const GatewaySettingsView: React.FC<GatewaySettingsViewProps> = ({ token,
               </span>
             )}
             <button
-              onClick={handleDiagnostics}
-              disabled={diagnosing}
-              className="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-border text-foreground hover:bg-surface-subtle transition disabled:opacity-50"
-            >
-              {diagnosing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
-              <span>Diagnostics</span>
-            </button>
-            <button
-              onClick={handleReset}
-              disabled={resetting}
-              title="SUPER_ADMIN only — clears the saved session"
-              className="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-destructive/30 text-destructive hover:bg-destructive-soft transition disabled:opacity-50"
-            >
-              {resetting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-              <span>Reset session</span>
-            </button>
-            <button
               onClick={fetchWhatsAppStatus}
               className="inline-flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-border text-foreground hover:bg-surface-subtle transition"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Refresh</span>
+              <span>Check status</span>
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* QR */}
-          <div className="rounded-xl border border-border bg-surface-subtle p-6 flex flex-col items-center justify-center min-h-[320px]">
-            {qrDataUrl ? (
-              <>
-                <img src={qrDataUrl} alt="WhatsApp pairing QR code" className="rounded-lg bg-white p-2" />
-                <p className="text-[11px] text-muted-foreground mt-3 text-center">
-                  Open WhatsApp on the phone → <strong>Linked devices</strong> → <strong>Link a device</strong>
-                </p>
-              </>
-            ) : waStatus?.status === 'open' ? (
-              <div className="text-center">
-                <CheckCircle2 className="w-12 h-12 mx-auto text-emerald-500 mb-3" />
-                <p className="text-sm font-semibold text-foreground">WhatsApp is connected</p>
-                <p className="text-[11px] text-muted-foreground mt-1">
-                  No pairing needed. Session stored in{' '}
-                  <code className="font-mono">{waStatus.authDir}</code>
-                </p>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-2">
+            <h4 className="text-xs font-semibold text-foreground">Instance</h4>
+            <dl className="space-y-1.5 text-[11px]">
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Name</dt>
+                <dd className="font-mono text-foreground text-right">
+                  {waStatus?.instanceName || 'Not configured'}
+                </dd>
               </div>
-            ) : (
-              <div className="text-center space-y-2">
-                <QrCode className="w-12 h-12 mx-auto text-muted-foreground/40 mb-1" />
-                <p className="text-sm font-semibold text-foreground">No QR code yet</p>
-                {waStatus?.lastDisconnect ? (
-                  <div className="space-y-1">
-                    <p className="text-[11px] text-danger">Last connection attempt failed:</p>
-                    <p className="font-mono text-[10px] text-foreground break-words">
-                      {waStatus.lastDisconnect.statusCode
-                        ? `code ${waStatus.lastDisconnect.statusCode}: `
-                        : ''}
-                      {waStatus.lastDisconnect.message || 'no error message returned'}
-                    </p>
-                    <p className="text-[10px] text-muted-foreground">
-                      Check API runtime logs and outbound HTTPS/WebSocket access to WhatsApp (port 443).
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">
-                    Socket is still connecting — the QR appears once WhatsApp completes the handshake.
-                  </p>
-                )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-muted-foreground">Connection</dt>
+                <dd className="text-foreground">
+                  {waStatus?.connected ? 'Connected' : 'Not connected'}
+                </dd>
               </div>
-            )}
+              {waStatus?.profileName ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">Profile</dt>
+                  <dd className="text-foreground">{waStatus.profileName}</dd>
+                </div>
+              ) : null}
+            </dl>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {waStatus?.detail ||
+                'Loading the WhatsApp instance from Ping Africa.'}
+            </p>
           </div>
 
-          {/* Pairing code */}
-          <div className="space-y-4">
-            <div className="rounded-xl border border-border p-4 space-y-2">
-              <h4 className="text-xs font-semibold text-foreground flex items-center space-x-1.5">
-                <KeyRound className="w-4 h-4 text-primary" />
-                <span>Headless pairing (no QR scan)</span>
-              </h4>
-              <p className="text-[11px] text-muted-foreground">
-                For a server without a screen. Enter the number to link, then type the code into the
-                phone under Linked devices → Link with phone number.
-              </p>
-              <form onSubmit={handlePair} className="flex items-center space-x-2">
-                <input
-                  type="tel"
-                  value={pairPhone}
-                  onChange={(e) => setPairPhone(e.target.value)}
-                  placeholder="0712345678"
-                  className="flex-1 px-3 py-2 rounded-xl border border-border bg-surface-subtle text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-                <button
-                  type="submit"
-                  disabled={pairing || !pairPhone.trim()}
-                  className="inline-flex items-center space-x-1.5 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition"
-                >
-                  {pairing ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                  <span>{pairing ? 'Generating…' : 'Get code'}</span>
-                </button>
-              </form>
-
-              {waStatus?.pairingCode && (
-                <div className="flex items-center justify-between p-3 rounded-xl bg-surface-subtle border border-border">
-                  <span className="font-mono text-lg font-bold tracking-widest text-foreground">
-                    {waStatus.pairingCode}
-                  </span>
-                  <button
-                    onClick={() => navigator.clipboard?.writeText(waStatus.pairingCode || '')}
-                    className="p-2 rounded-lg hover:bg-border transition"
-                    title="Copy code"
-                  >
-                    <Copy className="w-4 h-4 text-muted-foreground" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-xl border border-border p-4 space-y-1">
-              <h4 className="text-xs font-semibold text-foreground">Session persistence</h4>
-              <p className="text-[11px] text-muted-foreground">
-                The login session is saved to{' '}
-                <code className="font-mono">{waStatus?.authDir || '.baileys-auth'}</code>. This
-                directory <strong>is a credential</strong> — it must survive deploys and must never be
-                committed to git.
-              </p>
-              {waStatus?.versionSource && (
-                <p className="text-[11px] text-muted-foreground">
-                  Protocol:{' '}
-                  <code className="font-mono">
-                    {waStatus.baileysVersion ?? 'bundled default'}
-                  </code>{' '}
-                  ({waStatus.versionSource})
-                </p>
-              )}
-            </div>
+          <div className="rounded-xl border border-border p-4 space-y-1">
+            <h4 className="text-xs font-semibold text-foreground">How it is managed</h4>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              WhatsApp runs on the same Ping Africa account and API token as SMS, so no separate
+              login is needed here. Connect, replace or test the instance from{' '}
+              <strong>Ping Dashboard &rsaquo; WhatsApp &rsaquo; Instances</strong>.
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              If sends fail, the instance is not open on Ping&rsquo;s side. Nothing on this server
+              needs re-pairing.
+            </p>
           </div>
         </div>
 
-        {diagnostics && (
-          <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-2">
-            <div className="flex items-center justify-between">
-              <h4 className="text-xs font-semibold text-foreground flex items-center space-x-1.5">
-                <Activity className="w-4 h-4 text-primary" />
-                <span>Connection diagnostics</span>
-              </h4>
-              <code className="text-[10px] text-muted-foreground">{diagnostics.target}</code>
-            </div>
-            <pre className="text-[10px] leading-relaxed text-foreground overflow-x-auto whitespace-pre-wrap">
-              {JSON.stringify(
-                {
-                  dns: diagnostics.dns,
-                  https: diagnostics.https,
-                  websocket: diagnostics.websocket,
-                  authFiles: diagnostics.authFiles,
-                  proxyEnv: diagnostics.proxyEnv,
-                },
-                null,
-                2,
-              )}
-            </pre>
-            <p className="text-[10px] text-muted-foreground">
-              dns/https/websocket are probed from the API container. A failed websocket with fine
-              DNS/HTTPS means port 443 or the WebSocket upgrade is blocked.
-            </p>
+        {Array.isArray(waStatus?.instances) && waStatus!.instances.length > 1 && (
+          <div className="rounded-xl border border-border bg-surface-subtle p-4">
+            <h4 className="text-xs font-semibold text-foreground mb-2">All instances on this account</h4>
+            <ul className="space-y-1 text-[11px]">
+              {waStatus!.instances.map((instance) => (
+                <li key={String(instance.name)} className="flex items-center justify-between gap-3">
+                  <span className="font-mono text-foreground">{instance.name}</span>
+                  <span className="text-muted-foreground">
+                    {instance.profileName ? `${instance.profileName} · ` : ''}
+                    {instance.connectionStatus || 'unknown'}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
+
 
       {/* ---------------- Gateway settings ---------------- */}
       <form onSubmit={handleSave} className="bg-card p-6 rounded-2xl border border-border shadow-card space-y-5">
