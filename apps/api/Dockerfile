@@ -25,9 +25,9 @@ ENV NODE_ENV=production
 
 COPY --from=builder /app/package*.json ./
 COPY --from=builder /app/node_modules ./node_modules
-# Workspace deps that npm nests under apps/api (e.g. @whiskeysockets/baileys and
-# its exclusive transitive deps) are NOT hoisted to /app/node_modules. Without
-# this line the runner crashes on dynamic import at first WhatsApp use.
+# Workspace deps that npm nests under apps/api are NOT hoisted to /app/node_modules
+# (npm hoists differently across versions). Without this line the runner can crash
+# on a dynamic import at first use of a workspace-only dependency.
 COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/shared/package.json ./packages/shared/package.json

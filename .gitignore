@@ -12,7 +12,8 @@ coverage/
 Thumbs.db
 *.tsbuildinfo
 
-# WhatsApp (Baileys) login session - this IS a credential for the linked account.
-# Anyone with these files can impersonate the clinic's WhatsApp number. Never commit.
+# Legacy WhatsApp session directories from the removed Baileys driver. Nothing
+# writes these any more, but a directory left on disk IS a credential for the
+# clinic's WhatsApp number, so it must never be committed.
 .baileys-auth/
 auth_info_baileys/
