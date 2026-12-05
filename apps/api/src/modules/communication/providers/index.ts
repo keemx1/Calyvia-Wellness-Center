@@ -5,7 +5,7 @@ import { ConfigResolver, resolveSmsProviderName, resolveWhatsAppProviderName } f
 import { MockSmsProvider } from './mock-sms.provider';
 import { MockWhatsAppProvider } from './mock-whatsapp.provider';
 import { PingAfricaSmsProvider } from './ping-africa-sms.provider';
-import { BaileysWhatsAppProvider, getBaileysGateway } from './baileys-whatsapp.provider';
+import { PingAfricaWhatsAppProvider } from './ping-africa-whatsapp.provider';
 
 export * from './sms-provider';
 export * from './whatsapp-provider';
@@ -13,7 +13,7 @@ export * from './config-resolver';
 export * from './mock-sms.provider';
 export * from './mock-whatsapp.provider';
 export * from './ping-africa-sms.provider';
-export * from './baileys-whatsapp.provider';
+export * from './ping-africa-whatsapp.provider';
 
 const logger = new Logger('CommunicationProviders');
 
@@ -43,7 +43,7 @@ class UnavailableWhatsAppProvider implements WhatsAppProvider {
  * sandbox -> production without code changes:
  *
  *   SMS_PROVIDER       ping (production) | mock (local dev/test only)
- *   WHATSAPP_PROVIDER  mock | baileys
+ *   WHATSAPP_PROVIDER  ping (production) | mock (local dev/test only)
  *
  * The provider name resolves through `ConfigResolver` (deployment env wins,
  * `system_settings` is the fallback) so an admin can switch gateways from the UI.
@@ -78,16 +78,16 @@ export async function createWhatsAppProvider(config: ConfigResolver): Promise<Wh
   const configured = await config.get('WHATSAPP_PROVIDER', 'gateway.whatsapp.provider');
   const provider =
     resolveWhatsAppProviderName(configured) ||
-    (process.env.NODE_ENV === 'production' ? 'baileys' : 'mock');
+    (process.env.NODE_ENV === 'production' ? 'ping' : 'mock');
 
   try {
     switch (provider) {
-      case 'baileys':
-        return new BaileysWhatsAppProvider();
+      case 'ping':
+        return new PingAfricaWhatsAppProvider(config);
       case 'mock':
         return new MockWhatsAppProvider();
       default:
-        logger.warn(`Unknown WHATSAPP_PROVIDER "${provider}" — WhatsApp dispatch is disabled.`);
+        logger.warn(`Unknown WHATSAPP_PROVIDER "${provider}" - WhatsApp dispatch is disabled.`);
         return new UnavailableWhatsAppProvider(`Unknown WhatsApp provider "${provider}"`);
     }
   } catch (err: any) {
@@ -98,17 +98,11 @@ export async function createWhatsAppProvider(config: ConfigResolver): Promise<Wh
   }
 }
 
-/** Called at bootstrap to bring the WhatsApp socket up when Baileys is selected. */
-export async function bootstrapWhatsApp(config: ConfigResolver): Promise<void> {
-  const configured = await config.get('WHATSAPP_PROVIDER', 'gateway.whatsapp.provider');
-  const provider = resolveWhatsAppProviderName(configured);
-  if (provider !== 'baileys') return;
-
-  try {
-    await getBaileysGateway().start();
-    logger.log('WhatsApp (Baileys) gateway bootstrapped.');
-  } catch (err: any) {
-    logger.error(`WhatsApp gateway failed to start: ${err?.message || err}`);
-    logger.error('Sending WhatsApp will report FAILED until the session is paired.');
-  }
+/**
+ * Called at bootstrap. Ping Africa's WhatsApp is an HTTP API, so there is no
+ * socket to open and nothing to pair: this is a no-op kept for call-site
+ * compatibility.
+ */
+export async function bootstrapWhatsApp(_config: ConfigResolver): Promise<void> {
+  return;
 }

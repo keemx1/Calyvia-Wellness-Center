@@ -31,7 +31,7 @@ export class MockWhatsAppProvider implements WhatsAppProvider {
   async sendDocument(input: WhatsAppDocumentInput): Promise<WhatsAppSendResult> {
     const jid = toWhatsAppJid(input.to);
     this.logger.log(
-      `[MOCK WHATSAPP] document=${input.fileName} bytes=${input.buffer.byteLength} jid=${jid}`,
+      `[MOCK WHATSAPP] document=${input.fileName} bytes=${input.buffer?.byteLength ?? 0} url=${input.url ? 'yes' : 'no'} jid=${jid}`,
     );
     return {
       provider: this.name,

@@ -30,11 +30,12 @@ export function resolveSmsProviderName(value: string | undefined | null): string
 
 /**
  * WhatsApp has no mock driver in production. A stale `WHATSAPP_PROVIDER=mock`
- * must resolve to Baileys there so the system can never log a synthetic send.
+ * must resolve to Ping Africa there so the system can never log a synthetic
+ * send.
  */
 export function resolveWhatsAppProviderName(value: string | undefined | null): string {
   const raw = (value || '').trim().toLowerCase();
-  if (process.env.NODE_ENV === 'production' && raw !== 'baileys') return 'baileys';
+  if (process.env.NODE_ENV === 'production') return 'ping';
   return raw;
 }
 

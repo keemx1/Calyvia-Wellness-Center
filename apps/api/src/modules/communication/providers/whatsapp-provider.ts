@@ -2,16 +2,15 @@
  * WhatsApp provider abstraction.
  *
  * Two implementations are provided:
- *  - `mock`   - no-op driver for local dev/tests.
- *  - `baileys` - unofficial WhatsApp Web client (see baileys-whatsapp.provider.ts).
+ *  - `mock` - no-op driver for local dev/tests.
+ *  - `ping` - Ping Africa's official WhatsApp API (see ping-africa-whatsapp.provider.ts).
  *
- * NOTE: Baileys/whatsapp-web.js are unofficial clients and violate WhatsApp's
- * Terms of Service for automated messaging. The account number can be banned.
- * See docs/runbooks/whatsapp-ban-risk.md before enabling in production.
+ * Ping is the official route: the number is provisioned by the provider, so
+ * there is no unlinked WhatsApp Web session and no account-ban exposure.
  */
 
 export interface WhatsAppSendInput {
-  /** Recipient in E.164, e.g. +254712345678. Drivers convert to their own JID format. */
+  /** Recipient in E.164, e.g. +254712345678. Drivers convert to their own format. */
   to: string;
   body: string;
 }
@@ -19,8 +18,14 @@ export interface WhatsAppSendInput {
 export interface WhatsAppDocumentInput {
   /** Recipient in E.164, e.g. +254712345678. */
   to: string;
-  /** PDF bytes (or another document buffer) to deliver as a real attachment. */
-  buffer: Buffer | Uint8Array;
+  /** PDF bytes (or another document buffer) for drivers that accept raw data. */
+  buffer?: Buffer | Uint8Array;
+  /**
+   * A publicly reachable URL for the same document. Ping's API delivers a
+   * media message from a URL rather than from bytes, so callers that hold a
+   * buffer should upload it and pass the link here.
+   */
+  url?: string;
   fileName: string;
   caption?: string;
 }

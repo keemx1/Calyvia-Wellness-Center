@@ -1,5 +1,10 @@
 # Runbook — WhatsApp (Baileys) Ban Risk & Go-Live
 
+> **SUPERSEDED — 2026-12-05.** WhatsApp is now delivered through **Ping Africa's official API**
+> (`ping-africa-whatsapp.provider.ts`), which provisions and hosts the number itself. The Baileys
+> driver has been removed, so the ban risk described below no longer applies. This runbook is kept
+> only as historical context. See `docs/runbooks/sms-gateway-ping-africa.md` for the current gateway.
+>
 > **Status:** Operational risk accepted by the business.
 > **Scope:** `WHATSAPP_PROVIDER=baileys` in `apps/api/src/modules/communication/`.
 > **Last reviewed:** 2026-11-19

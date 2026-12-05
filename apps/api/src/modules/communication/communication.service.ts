@@ -13,8 +13,8 @@ import {
   createSmsProvider,
   createWhatsAppProvider,
   bootstrapWhatsApp,
-  getBaileysGateway,
   PingAfricaSmsProvider,
+  PingAfricaWhatsAppProvider,
   PING_AFRICA_BASE,
   PING_AFRICA_DEFAULT_SENDER,
   PING_AFRICA_TOP_UP_URL,
@@ -208,9 +208,13 @@ export class CommunicationService implements OnModuleInit {
       if (!driver.sendDocument) {
         throw new Error(`The ${driver.name} WhatsApp driver cannot send attachments.`);
       }
+      // Ping delivers a document from a URL rather than from bytes, so the file
+      // is published to private storage and handed over as a signed link.
+      const url = await this.publishOutboundDocument(input.buffer, input.fileName);
       const res = await driver.sendDocument({
         to: recipient,
         buffer: input.buffer,
+        url: url ?? undefined,
         fileName: input.fileName,
         caption: input.caption,
       });
@@ -278,6 +282,40 @@ export class CommunicationService implements OnModuleInit {
     }
   }
 
+  /**
+   * Puts an outbound attachment into private storage and returns a short-lived
+   * signed link, which is the only form Ping Africa will deliver from. Nothing
+   * stays public: the link expires and the object is never listed.
+   */
+  private async publishOutboundDocument(
+    buffer: Buffer | Uint8Array,
+    fileName: string,
+  ): Promise<string | null> {
+    const client = (this.prisma as any)?.client;
+    if (!client) return null;
+
+    const safeName = String(fileName || 'document.pdf')
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(-60);
+    const objectPath = `outbound/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+
+    const { error } = await client.storage
+      .from('patient-documents')
+      .upload(objectPath, Buffer.from(buffer as Uint8Array), {
+        contentType: 'application/pdf',
+        upsert: false,
+      });
+    if (error) {
+      this.logger.warn(`Could not publish outbound document: ${error.message}`);
+      return null;
+    }
+
+    const { data } = await client.storage
+      .from('patient-documents')
+      .createSignedUrl(objectPath, 3600);
+    return data?.signedUrl ?? null;
+  }
+
   async getRecentLogs(): Promise<CommunicationLogView[]> {
     try {
       const rows = await this.prisma.communicationLog.findMany({
@@ -324,20 +362,76 @@ export class CommunicationService implements OnModuleInit {
     return this.getSmsTemplates();
   }
 
-  /** Live status of the WhatsApp (Baileys) session, including pairing material. */
-  getWhatsAppStatus() {
-    return getBaileysGateway().getStatus();
+  /**
+   * WhatsApp is delivered through Ping Africa's HTTP API, so there is no local
+   * session to pair or keep alive. Status is the state of the connected
+   * instance on Ping's side.
+   */
+  async getWhatsAppStatus() {
+    return this.pingWhatsAppStatus();
   }
 
-  /** Network handshake probe for diagnosing a persistent 428 close loop. */
-  getWhatsAppDiagnostics() {
-    return getBaileysGateway().diagnose();
+  async getWhatsAppDiagnostics() {
+    return this.pingWhatsAppStatus();
   }
 
-  /** Clear a stale session and open a fresh pairing handshake. */
+  /**
+   * There is no local session to reset: Ping Africa owns the WhatsApp
+   * connection. Kept so the admin action still answers sensibly.
+   */
   async resetWhatsAppSession() {
-    await getBaileysGateway().resetSession();
-    return getBaileysGateway().getStatus();
+    return this.pingWhatsAppStatus();
+  }
+
+  private async pingWhatsAppStatus() {
+    const cfg = await this.pingConfig();
+    const instanceName =
+      (
+        await this.settings.get('WHATSAPP_INSTANCE_NAME', 'gateway.whatsapp.instance_name')
+      )?.trim() || '';
+
+    if (!instanceName) {
+      return {
+        provider: 'ping',
+        connected: false,
+        instanceName: null,
+        instances: [],
+        detail:
+          'No WhatsApp instance is configured. Set WHATSAPP_INSTANCE_NAME to the instance name from Ping Dashboard > WhatsApp > Instances.',
+      };
+    }
+
+    try {
+      const result = await new PingAfricaWhatsAppProvider(cfg.resolver).getInstances();
+      const instances: any[] = Array.isArray(result.raw?.data) ? result.raw.data : [];
+      const active = instances.find(
+        (item: any) =>
+          String(item?.name ?? '').trim() === instanceName &&
+          String(item?.connectionStatus ?? '').toLowerCase() === 'open',
+      );
+      return {
+        provider: 'ping',
+        connected: Boolean(active),
+        instanceName,
+        profileName: active?.profileName ?? null,
+        instances: instances.map((item: any) => ({
+          name: item?.name ?? null,
+          connectionStatus: item?.connectionStatus ?? null,
+          profileName: item?.profileName ?? null,
+        })),
+        detail: active
+          ? `Instance "${instanceName}" is connected and can send.`
+          : `Instance "${instanceName}" is not open on Ping Africa, so WhatsApp sends will fail.`,
+      };
+    } catch (err: any) {
+      return {
+        provider: 'ping',
+        connected: false,
+        instanceName,
+        instances: [],
+        detail: this.redactSecrets([cfg.token], err?.message || String(err)).slice(0, 300),
+      };
+    }
   }
 
   /**
@@ -465,18 +559,15 @@ export class CommunicationService implements OnModuleInit {
     return { token, senderId, resolver: this.settings };
   }
 
-  /** Request a WhatsApp pairing code for a phone number (headless linking). */
-  async requestWhatsAppPairing(phone: string) {
-    const normalized = KenyaUtils.normalizePhoneNumber(phone);
-    try {
-      const code = await getBaileysGateway().requestPairingCode(normalized);
-      return { phone: normalized, pairingCode: code };
-    } catch (err: any) {
-      // A 500 with a bare "Connection Closed" told the operator nothing.
-      throw new ServiceUnavailableException(
-        err?.message || 'Could not request a WhatsApp pairing code.',
-      );
-    }
+  /**
+   * Headless WhatsApp pairing belonged to the Baileys driver. Ping Africa
+   * provisions and connects the number, so there is nothing to pair here.
+   */
+  async requestWhatsAppPairing(_phone: string) {
+    throw new ServiceUnavailableException(
+      'WhatsApp is now delivered through Ping Africa, which manages the number itself. ' +
+        'Connect or replace the instance from Ping Dashboard > WhatsApp > Instances.',
+    );
   }
 
   /** Translate a DB row (snake or camel) into the shape the admin UI expects. */
