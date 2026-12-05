@@ -146,6 +146,82 @@ const inRange = (value: string | null | undefined, from: string, to: string): bo
 
 const monthStart = () => `${today().slice(0, 7)}-01`;
 
+/** A magic link letting a casual labourer open their job card without a login. */
+type JobCardLink = {
+  id: string;
+  status: string;
+  casualName: string | null;
+  expiresAt: string | null;
+  acknowledgedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  url: string;
+};
+
+type MintedJobCardLink = {
+  id: string;
+  url: string;
+  expiresAt: string | null;
+  casualName: string | null;
+  status: string;
+};
+
+/** Link management lives outside the workforce API surface. */
+async function linkRequest<T>(
+  apiUrl: string,
+  token: string | null,
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
+  const res = await fetch(`${apiUrl.replace(/\/$/, '')}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(init.headers || {}),
+    },
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    const message = Array.isArray(body?.message) ? body.message.join(' ') : body?.message;
+    throw new Error(typeof message === 'string' && message.trim() ? message : `Request failed (${res.status})`);
+  }
+  return res.json() as Promise<T>;
+}
+
+const jobCardLinksApi = {
+  list: (apiUrl: string, token: string | null, jobCardId: string) =>
+    linkRequest<JobCardLink[]>(apiUrl, token, `/job-cards/${jobCardId}/links`),
+  create: (apiUrl: string, token: string | null, jobCardId: string) =>
+    linkRequest<MintedJobCardLink>(apiUrl, token, `/job-cards/${jobCardId}/links`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  revoke: (apiUrl: string, token: string | null, linkId: string) =>
+    linkRequest<{ success: boolean; id: string; status: string }>(
+      apiUrl,
+      token,
+      `/job-cards/links/${linkId}/revoke`,
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
+};
+
+// A withdrawn link is a warning (red) and a closed one is genuine success
+// (green); open links simply use the brand colour.
+const linkStatusTone = (status: string): string => {
+  const value = status.toLowerCase();
+  if (value === 'revoked') return 'bg-destructive/10 text-destructive';
+  if (value === 'completed') return 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+  return 'bg-primary/10 text-primary';
+};
+
+const LinkStatusPill = ({ status }: { status: string }) => (
+  <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${linkStatusTone(status)}`}>
+    {status}
+  </span>
+);
+
 const HOW_IT_WORKS = [
   'Facility Manager — Creates a work assignment for the particular date the Janitor is expected to attend.',
   'Janitor — Reviews and approves the Job Card before starting. Approval confirms the assigned duties are understood.',
@@ -187,6 +263,13 @@ export default function JanitorWorkspace({
   const [cardNote, setCardNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [cardActionError, setCardActionError] = useState<string | null>(null);
+
+  // Magic links that let a casual labourer open their job card without a login.
+  const [cardLinks, setCardLinks] = useState<Record<string, JobCardLink[]>>({});
+  const [openLinkCardId, setOpenLinkCardId] = useState<string | null>(null);
+  const [mintedLink, setMintedLink] = useState<{ jobCardId: string; link: MintedJobCardLink } | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const [visitForm, setVisitForm] = useState(emptyVisitForm);
   const [dutySelections, setDutySelections] = useState<Record<string, string>>({});
@@ -655,6 +738,78 @@ export default function JanitorWorkspace({
     }
   };
 
+  const loadCardLinks = async (card: WorkforceRecord) => {
+    setLinkError(null);
+    setBusy(`links:${card.id}`);
+    try {
+      const links = await jobCardLinksApi.list(apiUrl, token, card.id);
+      setCardLinks((previous) => ({ ...previous, [card.id]: Array.isArray(links) ? links : [] }));
+    } catch (error) {
+      setLinkError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggleCardLinks = (card: WorkforceRecord) => {
+    if (openLinkCardId === card.id) {
+      setOpenLinkCardId(null);
+      return;
+    }
+    setOpenLinkCardId(card.id);
+    void loadCardLinks(card);
+  };
+
+  const sendJobCardLink = async (card: WorkforceRecord) => {
+    setLinkError(null);
+    setBusy(`send-link:${card.id}`);
+    try {
+      const link = await jobCardLinksApi.create(apiUrl, token, card.id);
+      setMintedLink({ jobCardId: card.id, link });
+      setOpenLinkCardId(card.id);
+      await loadCardLinks(card);
+      setNotice({
+        tone: 'success',
+        text: `Job-card link created for ${link.casualName ?? String(card.data?.janitorName ?? 'the janitor')}. Copy the link below to send it by SMS.`,
+      });
+    } catch (error) {
+      // The API rejects non-casual workers with an explanatory message —
+      // show it as-is rather than as a crash.
+      setLinkError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const revokeJobCardLink = async (card: WorkforceRecord, link: JobCardLink) => {
+    const confirmed = window.confirm(
+      'Withdraw this job-card link? The worker will no longer be able to open their job card with it.',
+    );
+    if (!confirmed) return;
+    setLinkError(null);
+    setBusy(`revoke:${link.id}`);
+    try {
+      await jobCardLinksApi.revoke(apiUrl, token, link.id);
+      if (mintedLink?.link.id === link.id) setMintedLink(null);
+      await loadCardLinks(card);
+      setNotice({ tone: 'success', text: 'Job-card link withdrawn. It no longer opens the job card.' });
+    } catch (error) {
+      setLinkError(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(url);
+      window.setTimeout(() => setCopiedUrl((current) => (current === url ? null : current)), 2000);
+    } catch {
+      setLinkError('Copying failed — select the link text and copy it manually.');
+    }
+  };
+
   const resolveIssue = async (issue: WorkforceRecord) => {
     if (!token) {
       setNotice({ tone: 'error', text: 'Your session has expired. Please sign in again.' });
@@ -923,6 +1078,132 @@ export default function JanitorWorkspace({
     </div>
   );
 
+  const renderJobCardLinks = () => (
+    <Panel
+      title="Casual labourer job-card links"
+      subtitle="Send a casual labourer a link to their job card by SMS. They open it, tick their duties and mark the work done — no login needed."
+    >
+      {linkError && (
+        <div className="mb-3 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          {linkError}
+        </div>
+      )}
+      {mintedLink && (
+        <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-3">
+          <p className="text-xs font-semibold text-primary">
+            Link ready for {mintedLink.link.casualName ?? 'the casual labourer'} — copy it and send it by SMS or any messaging app.
+          </p>
+          <p className="mt-1.5 break-all font-mono text-[11px] text-foreground">{mintedLink.link.url}</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copyLink(mintedLink.link.url)}
+              className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle"
+            >
+              {copiedUrl === mintedLink.link.url ? 'Copied' : 'Copy link'}
+            </button>
+            <span className="text-[11px] text-muted-foreground">
+              Expires {formatDate(mintedLink.link.expiresAt)}
+            </span>
+          </div>
+        </div>
+      )}
+      {jobCards.length === 0 ? (
+        <EmptyState>Create a job card first, then send the worker their link.</EmptyState>
+      ) : (
+        <div className="space-y-3">
+          {jobCards.map((card) => {
+            const links = cardLinks[card.id] ?? null;
+            const open = openLinkCardId === card.id;
+            return (
+              <div key={card.id} className="rounded-xl border border-border bg-surface-subtle p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground">
+                      {String(card.data?.janitorName ?? 'Janitor')} — {formatDate(card.occurredAt)}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {String(card.data?.location ?? '—')} · {dutiesSummaryOf(card) || 'No duties recorded'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => void sendJobCardLink(card)}
+                      className="rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50"
+                    >
+                      {busy === `send-link:${card.id}` ? 'Sending…' : 'Send job card link'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => toggleCardLinks(card)}
+                      className="rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-semibold text-foreground hover:bg-surface disabled:opacity-50"
+                    >
+                      {open ? 'Hide links' : links ? `Links (${links.length})` : 'Show links'}
+                    </button>
+                  </div>
+                </div>
+
+                {open && (
+                  <div className="mt-3">
+                    {busy === `links:${card.id}` && !links ? (
+                      <p className="text-[11px] text-muted-foreground">Loading links…</p>
+                    ) : !links || links.length === 0 ? (
+                      <EmptyState>No link has been sent for this job card yet.</EmptyState>
+                    ) : (
+                      <ul className="space-y-2">
+                        {links.map((link) => (
+                          <li key={link.id} className="rounded-xl border border-border bg-card p-3">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <LinkStatusPill status={link.status} />
+                              <span className="text-xs font-medium text-foreground">
+                                {link.casualName ?? 'Name not recorded'}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-muted-foreground">
+                              Sent {formatDate(link.createdAt)}
+                              {link.expiresAt ? ` · Expires ${formatDate(link.expiresAt)}` : ''}
+                              {link.acknowledgedAt ? ` · Acknowledged ${formatDate(link.acknowledgedAt)}` : ''}
+                              {link.completedAt ? ` · Marked done ${formatDate(link.completedAt)}` : ''}
+                            </p>
+                            <p className="mt-1.5 break-all font-mono text-[10px] text-muted-foreground">
+                              {link.url}
+                            </p>
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => void copyLink(link.url)}
+                                className="rounded-lg border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-subtle"
+                              >
+                                {copiedUrl === link.url ? 'Copied' : 'Copy link'}
+                              </button>
+                              {(link.status === 'ACTIVE' || link.status === 'ACKNOWLEDGED') && (
+                                <button
+                                  type="button"
+                                  disabled={busy !== null}
+                                  onClick={() => void revokeJobCardLink(card, link)}
+                                  className="rounded-lg border border-destructive/30 bg-destructive-soft px-2.5 py-1 text-[11px] font-semibold text-destructive hover:opacity-90 disabled:opacity-50"
+                                >
+                                  {busy === `revoke:${link.id}` ? 'Revoking…' : 'Revoke'}
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Panel>
+  );
+
   const renderCreateJobCard = () => (
     <div className="space-y-5">
       <Panel
@@ -1003,6 +1284,8 @@ export default function JanitorWorkspace({
           empty="No upcoming or pending assignments."
         />
       </Panel>
+
+      {isManagement && renderJobCardLinks()}
     </div>
   );
 

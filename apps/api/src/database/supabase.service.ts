@@ -52,6 +52,7 @@ const MODEL_TABLE_MAP: Record<string, string> = {
   systemSetting: 'system_settings',
   staffOperation: 'staff_operations',
   staffReport: 'staff_reports',
+  jobCardLink: 'job_card_links',
   calendarEvent: 'staff_calendar_events',
   staffMessage: 'staff_messages',
 };
@@ -578,6 +579,7 @@ export class SupabaseService implements OnModuleInit, OnModuleDestroy {
   public systemSetting!: ModelRepository;
   public staffOperation!: ModelRepository;
   public staffReport!: ModelRepository;
+  public jobCardLink!: ModelRepository;
   public calendarEvent!: ModelRepository;
   public staffMessage!: ModelRepository;
 

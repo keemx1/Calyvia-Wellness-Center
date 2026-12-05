@@ -37,6 +37,7 @@ import { StaffModule } from './modules/staff/staff.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { MovementModule } from './modules/movement/movement.module';
 import { IncidentsModule } from './modules/incidents/incidents.module';
+import { JobCardsModule } from './modules/job-cards/job-cards.module';
 import { WorkforceModule } from './modules/workforce/workforce.module';
 import { CalendarModule } from './modules/calendar/calendar.module';
 
@@ -101,6 +102,7 @@ import * as path from 'path';
     TasksModule,
     MovementModule,
     IncidentsModule,
+  JobCardsModule,
     WorkforceModule,
     CalendarModule,
 
