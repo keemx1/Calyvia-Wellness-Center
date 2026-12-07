@@ -457,7 +457,7 @@ export default function AdminDashboardPage() {
         const data = await res.json();
         if (Array.isArray(data)) {
           setAppointments(data.map((a: any) => ({
-            id: a.appointmentNumber || a.id,
+            id: a.id,
             time: a.startTime ? new Date(a.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '10:00 AM',
             title: a.title || 'Clinical Review',
             patient: a.patient ? `${a.patient.firstName} ${a.patient.lastName}` : (a.patientId || 'Outpatient Client'),
@@ -717,6 +717,29 @@ export default function AdminDashboardPage() {
       fetchDashboardMetrics();
     } catch (err: any) {
       alert(`Could not schedule appointment: ${err?.message || 'Network error'}`);
+    }
+  };
+
+  /**
+   * Records the outcome of a session. Marking an appointment done is what makes
+   * it count as delivered, so it is written to the appointment's own status and
+   * audit-logged rather than kept as a note.
+   */
+  const handleAppointmentStatus = async (appointmentId: string, status: string) => {
+    try {
+      const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+      const res = await fetch(`${apiUrl}/appointments/${appointmentId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || `Could not update appointment (${res.status}).`);
+      }
+      fetchAppointments();
+    } catch (err: any) {
+      alert(`Could not update appointment: ${err?.message || 'Network error'}`);
     }
   };
 
@@ -1709,12 +1732,13 @@ export default function AdminDashboardPage() {
                         <th className="px-4 py-3">Clinician in Charge</th>
                         <th className="px-4 py-3">Type</th>
                         <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
                       {appointments.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-12 text-center text-xs text-muted-foreground">
+                          <td colSpan={7} className="py-12 text-center text-xs text-muted-foreground">
                             <CalendarIcon className="w-6 h-6 mx-auto text-muted-foreground/40 mb-2" />
                             <p className="font-semibold text-foreground">No appointments scheduled</p>
                             <p className="text-[11px] text-muted-foreground mt-0.5">Use &quot;Schedule Appointment&quot; above to book therapy, reviews, or consultations.</p>
@@ -1732,9 +1756,44 @@ export default function AdminDashboardPage() {
                             <td className="px-4 py-3 text-foreground font-medium">{a.doctor}</td>
                             <td className="px-4 py-3 text-muted-foreground">{a.type}</td>
                             <td className="px-4 py-3">
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success-soft text-success border border-success/20">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                                  a.status === 'DONE'
+                                    ? 'bg-success-soft text-success border-success/20'
+                                    : a.status === 'CANCELLED'
+                                      ? 'bg-destructive-soft text-destructive border-destructive/20'
+                                      : 'bg-surface-subtle text-muted-foreground border-border'
+                                }`}
+                              >
                                 {a.status}
                               </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                {a.status !== 'DONE' && (
+                                  <button
+                                    onClick={() => void handleAppointmentStatus(a.id, 'DONE')}
+                                    className="px-2.5 py-1 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-[10px] font-semibold"
+                                  >
+                                    Mark done
+                                  </button>
+                                )}
+                                {a.status === 'SCHEDULED' ? (
+                                  <button
+                                    onClick={() => void handleAppointmentStatus(a.id, 'CANCELLED')}
+                                    className="px-2.5 py-1 rounded-lg border border-border text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+                                  >
+                                    Cancel
+                                  </button>
+                                ) : (
+                                  <button
+                                    onClick={() => void handleAppointmentStatus(a.id, 'SCHEDULED')}
+                                    className="px-2.5 py-1 rounded-lg border border-border text-[10px] font-semibold text-muted-foreground hover:text-foreground"
+                                  >
+                                    Reopen
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))

@@ -1,6 +1,10 @@
-import { Controller, Get, Post, Body, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
-import { AppointmentsService, CreateAppointmentDto } from './appointments.service';
+import {
+  AppointmentsService,
+  CreateAppointmentDto,
+  UpdateAppointmentStatusDto,
+} from './appointments.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
@@ -44,6 +48,22 @@ export class AppointmentsController {
   @ApiOperation({ summary: 'List all clinical sessions and appointments' })
   async getAll() {
     return this.appointmentsService.getUpcomingAppointments();
+  }
+
+  @Patch(':id/status')
+  @Roles(
+    UserRole.SUPER_ADMIN,
+    UserRole.FACILITY_ADMIN,
+    UserRole.MEDICAL_DIRECTOR,
+    UserRole.DOCTOR_PSYCHIATRIST,
+    UserRole.NURSE,
+    UserRole.COUNSELLOR,
+    UserRole.ADMISSIONS_FRONT_DESK,
+  )
+  @AuditLog({ action: 'APPOINTMENT_STATUS_CHANGED', resource: 'APPOINTMENT' })
+  @ApiOperation({ summary: 'Mark an appointment done, cancelled, or back to scheduled' })
+  async updateStatus(@Param('id') id: string, @Body() dto: UpdateAppointmentStatusDto) {
+    return this.appointmentsService.updateStatus(id, dto.status);
   }
 
   @Get('upcoming')

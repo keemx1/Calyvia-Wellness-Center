@@ -1,4 +1,6 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsIn } from 'class-validator';
 import { PrismaService } from '../../database/prisma.service';
 import { CommunicationService } from '../communication/communication.service';
 
@@ -13,6 +15,25 @@ export interface CreateAppointmentDto {
   startTime: string;
   endTime: string;
   location: string;
+}
+
+/**
+ * An appointment is booked as SCHEDULED. Marking it DONE is what records that
+ * the session actually took place; CANCELLED is kept so a booking can be
+ * withdrawn without deleting the record.
+ */
+export const APPOINTMENT_STATUSES = ['SCHEDULED', 'DONE', 'CANCELLED'] as const;
+export type AppointmentStatus = (typeof APPOINTMENT_STATUSES)[number];
+
+/**
+ * The status is the only thing a client may change on an appointment, so it is
+ * the only field declared here: the global validation pipe rejects anything
+ * else rather than silently writing it.
+ */
+export class UpdateAppointmentStatusDto {
+  @ApiProperty({ enum: [...APPOINTMENT_STATUSES], example: 'DONE' })
+  @IsIn([...APPOINTMENT_STATUSES])
+  status!: AppointmentStatus;
 }
 
 @Injectable()
@@ -143,5 +164,22 @@ export class AppointmentsService {
       console.warn('Appointments fetch error:', err);
     }
     return [];
+  }
+
+  /**
+   * Records that a session happened, was cancelled, or is back to being booked.
+   * This is what makes "done" a fact on the record rather than a note, so the
+   * status is the appointment's own column and the change is audit-logged.
+   */
+  async updateStatus(id: string, status: AppointmentStatus) {
+    if (!this.prisma?.appointment) throw new Error('Database connection unavailable');
+
+    const existing = await this.prisma.appointment.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException(`Appointment ${id} was not found.`);
+
+    return this.prisma.appointment.update({
+      where: { id },
+      data: { status, updatedAt: new Date() },
+    });
   }
 }

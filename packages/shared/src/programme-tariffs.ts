@@ -18,6 +18,13 @@ export type ProgrammeId =
   | 'recovery-aftercare';
 /** Which fee schedule applies: cash-paying clients or insurance clients. */
 export type PaymentChannel = 'CASH' | 'INSURANCE';
+/**
+ * Counselling & Psychotherapy is booked by session type. The charge sheet
+ * prices these three differently, so the choice drives the charge.
+ */
+export type TherapyType = 'INDIVIDUAL' | 'GROUP' | 'FAMILY';
+/** The General Counselling table prices sessions delivered in person and online separately. */
+export type SessionDelivery = 'IN_PERSON' | 'ONLINE';
 
 export interface ProgrammeLineItem {
   description: string;
@@ -35,10 +42,15 @@ export interface ProgrammePackage {
   programmeId: ProgrammeId;
   name: string;
   detail: string;
-  mode: ProgrammeMode;
+  /** INPATIENT and OUTPATIENT schedules are separate; ANY applies to both. */
+  mode: ProgrammeMode | 'ANY';
   /** CASH and INSURANCE schedules are separate; ANY applies to every payer. */
   channel: PaymentChannel | 'ANY';
   kind: 'PACKAGE' | 'ADDITIONAL';
+  /** Set on counselling packages: which session type this prices. */
+  therapyType?: TherapyType;
+  /** Set on counselling packages: in person or online. */
+  delivery?: SessionDelivery;
   periods: ProgrammePeriod[];
   includes?: string[];
   note?: string;
@@ -83,7 +95,7 @@ export const PROGRAMME_SERVICES: ProgrammeService[] = [
     name: 'Counselling & Psychotherapy',
     description: 'Individual, group and family counselling and psychotherapy for inpatients and outpatients.',
     modes: ['INPATIENT', 'OUTPATIENT'],
-    note: 'Charge sheet pending. No invoice can be raised for this service until its charges are published.',
+    note: 'Charged per session by session type - individual, group or family - and separately for sessions attended in person and online. Group counselling is per person. Inpatient counselling days, the initial assessment and couples counselling are billed separately.',
   },
   {
     id: 'recovery-aftercare',
@@ -106,6 +118,139 @@ const line = (description: string, unitPriceKES: number): ProgrammeLineItem => (
   quantity: 1,
   unitPriceKES,
 });
+
+/**
+ * General Counselling Services, taken from the master charge sheets. The sheet
+ * prices each session type at its own rate and separates attendance in person
+ * from attendance online, so every combination becomes its own entry and the
+ * payment agreement quotes exactly the one chosen at registration.
+ */
+interface CounsellingItem {
+  key: string;
+  kind: 'PACKAGE' | 'ADDITIONAL';
+  label: string;
+  duration: string;
+  /** Packages only: which of the three session types this prices. */
+  therapyType?: TherapyType;
+  perPerson?: boolean;
+  /** Inpatient days are billed per day and not by session type or delivery. */
+  perDay?: boolean;
+  cash: { inPerson: number; online: number };
+  insurance: { inPerson: number; online: number };
+}
+
+const COUNSELLING_ITEMS: CounsellingItem[] = [
+  {
+    key: 'individual',
+    kind: 'PACKAGE',
+    label: 'Individual Counselling / Follow-up',
+    duration: '60 min',
+    therapyType: 'INDIVIDUAL',
+    cash: { inPerson: 3000, online: 2500 },
+    insurance: { inPerson: 8000, online: 7500 },
+  },
+  {
+    key: 'group',
+    kind: 'PACKAGE',
+    label: 'Group Counselling',
+    duration: '60-90 min',
+    therapyType: 'GROUP',
+    perPerson: true,
+    cash: { inPerson: 1000, online: 800 },
+    insurance: { inPerson: 3000, online: 2500 },
+  },
+  {
+    key: 'family',
+    kind: 'PACKAGE',
+    label: 'Family Counselling',
+    duration: '90 min',
+    therapyType: 'FAMILY',
+    cash: { inPerson: 4500, online: 4000 },
+    insurance: { inPerson: 12000, online: 10000 },
+  },
+  {
+    key: 'initial-assessment',
+    kind: 'ADDITIONAL',
+    label: 'Initial Counselling Assessment',
+    duration: '60-75 min',
+    cash: { inPerson: 3000, online: 2500 },
+    insurance: { inPerson: 8500, online: 8000 },
+  },
+  {
+    key: 'couples',
+    kind: 'ADDITIONAL',
+    label: 'Couples / Marriage Counselling',
+    duration: '90 min',
+    cash: { inPerson: 4500, online: 4000 },
+    insurance: { inPerson: 12000, online: 10000 },
+  },
+  {
+    key: 'inpatient-day',
+    kind: 'ADDITIONAL',
+    label: 'Inpatient Counselling',
+    duration: 'per day',
+    perDay: true,
+    cash: { inPerson: 3000, online: 3000 },
+    insurance: { inPerson: 6000, online: 6000 },
+  },
+  {
+    key: 'overstay-day',
+    kind: 'ADDITIONAL',
+    label: 'Additional Inpatient Stay / Overstay',
+    duration: 'per day',
+    perDay: true,
+    cash: { inPerson: 3000, online: 3000 },
+    insurance: { inPerson: 6000, online: 6000 },
+  },
+];
+
+const counsellingSource = 'MASTER CHARGE SHEET.pdf - General Counselling Services';
+const counsellingInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - General Counselling Services';
+
+/** Every counselling entry, expanded across payer and delivery. */
+const counsellingPackages = (): ProgrammePackage[] =>
+  COUNSELLING_ITEMS.flatMap((item) =>
+    (
+      [
+        ['CASH', item.cash, counsellingSource],
+        ['INSURANCE', item.insurance, counsellingInsuranceSource],
+      ] as const
+    ).flatMap(([channel, rates, source]) => {
+      const deliveries: Array<[SessionDelivery, string, number]> = item.perDay
+        ? [['IN_PERSON', '', rates.inPerson]]
+        : [
+            ['IN_PERSON', 'in person', rates.inPerson],
+            ['ONLINE', 'online', rates.online],
+          ];
+
+      return deliveries.map(([delivery, deliveryLabel, amount]): ProgrammePackage => {
+        const qualifier = item.perDay ? item.duration : `${item.duration}, ${deliveryLabel}`;
+        return {
+          id: `counselling-${channel.toLowerCase()}-${item.key}${item.perDay ? '' : `-${delivery.toLowerCase()}`}`,
+          programmeId: 'counselling-psychotherapy',
+          name: item.perDay ? item.label : `${item.label} - ${deliveryLabel}`,
+          detail: qualifier,
+          mode: item.perDay ? 'INPATIENT' : 'ANY',
+          channel,
+          kind: item.kind,
+          therapyType: item.therapyType,
+          delivery: item.perDay ? undefined : delivery,
+          periods: [
+            {
+              label: `${item.label} (${qualifier})`,
+              lines: [line(`${item.label}${item.perPerson ? ' - per person' : ''}`, amount)],
+            },
+          ],
+          note: item.perPerson
+            ? 'Charged per person attending.'
+            : item.perDay
+              ? 'Must not duplicate days already covered by an existing package.'
+              : undefined,
+          source,
+        };
+      });
+    }),
+  );
 
 export const TARIFF_PACKAGES: ProgrammePackage[] = [
   // ---- Rehabilitation, cash-paying clients (M-Pesa or cash)
@@ -485,23 +630,36 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     note: 'Subject to confirmation at booking.',
     source: aftercareSource,
   },
+
+  // ---- Counselling & Psychotherapy. The session type is chosen at registration
+  // and is what decides which of these the payment agreement quotes.
+  ...counsellingPackages(),
 ];
 
 export const tariffPackageById = (id: string | undefined | null): ProgrammePackage | undefined =>
   TARIFF_PACKAGES.find((item) => item.id === id);
 
-/** Agreement packages for a programme and mode that a payer on this channel can use. */
+/**
+ * Agreement packages for a programme and mode that a payer on this channel can
+ * use. When a session type or delivery is chosen - as it is for Counselling &
+ * Psychotherapy - the list narrows to that one, so the agreement can only quote
+ * the service that was actually selected.
+ */
 export const tariffPackagesFor = (
   programmeId: string,
   mode: ProgrammeMode,
   channel?: PaymentChannel,
+  therapyType?: TherapyType,
+  delivery?: SessionDelivery,
 ): ProgrammePackage[] =>
   TARIFF_PACKAGES.filter(
     (item) =>
       item.programmeId === programmeId &&
-      item.mode === mode &&
+      (item.mode === 'ANY' || item.mode === mode) &&
       item.kind === 'PACKAGE' &&
-      (!channel || item.channel === 'ANY' || item.channel === channel),
+      (!channel || item.channel === 'ANY' || item.channel === channel) &&
+      (!therapyType || !item.therapyType || item.therapyType === therapyType) &&
+      (!delivery || !item.delivery || item.delivery === delivery),
   );
 
 /** Every priced item (packages and additional services) for a programme. */

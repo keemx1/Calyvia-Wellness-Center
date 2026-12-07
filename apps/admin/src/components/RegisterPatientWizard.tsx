@@ -19,6 +19,8 @@ import {
   channelForPaymentMethod,
   paymentAgreementAmounts,
   tariffPackagesFor,
+  type SessionDelivery,
+  type TherapyType,
 } from '@calyvia/shared';
 
 import { programmeServices, type ProgrammeMode } from './ProgrammeCatalogue';
@@ -62,6 +64,22 @@ interface Step {
   label: string;
   formType?: FormType;
 }
+
+/**
+ * The three session types of Counselling & Psychotherapy. The choice is what
+ * the charge sheet prices, so it decides the payment agreement figure.
+ */
+const THERAPY_TYPES: Array<{ id: TherapyType; name: string; description: string }> = [
+  { id: 'INDIVIDUAL', name: 'Individual', description: 'One-to-one counselling or follow-up, 60 minutes.' },
+  { id: 'GROUP', name: 'Group', description: 'Group counselling, 60-90 minutes, charged per person.' },
+  { id: 'FAMILY', name: 'Family', description: 'Family counselling, 90 minutes.' },
+];
+
+/** The charge sheet prices sessions attended in person and online separately. */
+const SESSION_DELIVERIES: Array<{ id: SessionDelivery; name: string; description: string }> = [
+  { id: 'IN_PERSON', name: 'In person', description: 'The client attends the facility.' },
+  { id: 'ONLINE', name: 'Online', description: 'The session is delivered remotely.' },
+];
 
 interface RegisterPatientWizardProps {
   token: string | null;
@@ -121,6 +139,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
   const [stepIndex, setStepIndex] = useState(0);
   const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
   const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
+  // Counselling & Psychotherapy is charged by session type and by how the
+  // client attends, so both are chosen before the agreement is priced.
+  const [therapyType, setTherapyType] = useState<TherapyType>('INDIVIDUAL');
+  const [delivery, setDelivery] = useState<SessionDelivery>('IN_PERSON');
   const [paymentBasis, setPaymentBasis] = useState<PaymentBasis>('CASH');
   const [discountPercent, setDiscountPercent] = useState('');
   const [admissionType, setAdmissionType] = useState<AdmissionType>('VOLUNTARY');
@@ -150,8 +172,15 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
 
   const paymentMethod = values.PAYMENT_AGREEMENT?.paymentMethod || '';
   const packageOptions = useMemo(
-    () => tariffPackagesFor(programme, mode, channelForPaymentMethod(paymentMethod)),
-    [programme, mode, paymentMethod],
+    () =>
+      tariffPackagesFor(
+        programme,
+        mode,
+        channelForPaymentMethod(paymentMethod),
+        therapyType,
+        delivery,
+      ),
+    [programme, mode, paymentMethod, therapyType, delivery],
   );
   const selectedPackageId = values.PAYMENT_AGREEMENT?.tariffPackageId || '';
   const selectedPackage = useMemo(
@@ -184,8 +213,14 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       { id: 'patient', label: 'Patient details' },
       { id: 'programme', label: 'Programme' },
       { id: 'mode', label: 'Care mode' },
-      { id: 'route', label: 'Admission route' },
     ];
+    // Counselling & Psychotherapy is charged by session type, so the type has
+    // to be chosen before the payment agreement can quote a figure. Every other
+    // programme is unchanged.
+    if (programme === 'counselling-psychotherapy') {
+      result.push({ id: 'therapy', label: 'Session type' });
+    }
+    result.push({ id: 'route', label: 'Admission route' });
     const selected =
       admissionType === 'INVOLUNTARY' ? 'INVOLUNTARY_ADMISSION' : 'VOLUNTARY_ADMISSION';
     result.push({
@@ -207,7 +242,7 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       );
     result.push({ id: 'review', label: 'Register & save' });
     return result;
-  }, [admissionType, emergency]);
+  }, [admissionType, emergency, programme]);
 
   const patchPatient = (patch: Partial<PatientDraft>) =>
     setPatient((current) => ({ ...current, ...patch }));
@@ -831,6 +866,70 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
               </button>
             ))}
           </div>
+        </div>
+      );
+    }
+
+    if (step.id === 'therapy') {
+      return (
+        <div className="space-y-5">
+          <div>
+            <h3 className="font-serif text-base font-bold text-foreground">Session type</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Counselling is charged by session type and by how the client attends. This sets the fee
+              on the payment agreement.
+            </p>
+          </div>
+          <div>
+            <p className={labelClass}>Session type</p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {THERAPY_TYPES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTherapyType(item.id)}
+                  className={`text-left rounded-2xl border p-4 transition ${
+                    therapyType === item.id
+                      ? 'border-primary bg-primary/5 shadow-xs'
+                      : 'border-border hover:border-primary/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-serif text-sm font-bold text-foreground">{item.name}</span>
+                    {therapyType === item.id ? <Check className="w-4 h-4 text-primary" /> : null}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1">{item.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <p className={labelClass}>How the client attends</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SESSION_DELIVERIES.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setDelivery(item.id)}
+                  className={`text-left rounded-2xl border p-4 transition ${
+                    delivery === item.id
+                      ? 'border-primary bg-primary/5 shadow-xs'
+                      : 'border-border hover:border-primary/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-serif text-sm font-bold text-foreground">{item.name}</span>
+                    {delivery === item.id ? <Check className="w-4 h-4 text-primary" /> : null}
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-1">{item.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Group counselling is charged per person attending. The initial assessment, couples
+            counselling and inpatient counselling days are billed separately.
+          </p>
         </div>
       );
     }
