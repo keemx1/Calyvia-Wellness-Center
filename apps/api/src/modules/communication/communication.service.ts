@@ -42,6 +42,14 @@ export interface SendMessageDto {
   /** Values for {{placeholders}} in the template. */
   variables?: Record<string, unknown>;
   /**
+   * When the message is about a client, their record. Messages about a client
+   * go to the parent or guardian, so this is what routes the message and names
+   * the person being addressed.
+   */
+  patientId?: string;
+  /** The client's name, used to address the family when no guardian is on file. */
+  patientName?: string;
+  /**
    * Optional redacted text stored in communication_logs instead of `body`.
    * Used for one-time credentials so passwords are never persisted in logs.
    */
@@ -80,24 +88,62 @@ export class CommunicationService implements OnModuleInit {
     await bootstrapWhatsApp(this.settings);
   }
 
+  /**
+   * The parent or guardian on a client's record: the person messages about that
+   * client are addressed to and sent to. A guardian who has not agreed to be
+   * contacted is not used, and the client's own details are used instead.
+   */
+  private async guardianFor(patientId?: string): Promise<{ name: string; phone: string } | null> {
+    if (!patientId || !this.prisma?.emergencyContact?.findMany) return null;
+    try {
+      const rows = await this.prisma.emergencyContact.findMany({
+        where: { patientId, relationship: 'GUARDIAN' },
+      });
+      const guardian = (rows ?? []).find(
+        (row: any) => row?.consentToContact ?? row?.consent_to_contact ?? true,
+      );
+      if (!guardian) return null;
+      const name = String(guardian.fullName ?? guardian.full_name ?? '').trim();
+      const phone = String(
+        guardian.phone ?? guardian.alternativePhone ?? guardian.alternative_phone ?? '',
+      ).trim();
+      if (!name && !phone) return null;
+      return { name, phone };
+    } catch {
+      // A lookup problem must never stop a message that is already committed to.
+      return null;
+    }
+  }
+
   async sendMessage(dto: SendMessageDto) {
     // A template (when selected) is the single source of the outbound text —
     // an explicitly supplied body is ignored so logs always match what went out.
+    // Messages about a client are addressed and sent to the parent or guardian:
+    // the family is who brings them, who pays and who is kept informed. The
+    // client's own number is used only where there is no guardian on file.
+    const guardian = await this.guardianFor(dto.patientId);
+    const variables: Record<string, unknown> = { ...(dto.variables || {}) };
+    const addressee = guardian?.name || dto.patientName || '';
+    // Only fills a gap: a caller that already named the person being addressed
+    // knows better than the lookup here.
+    if (!variables.caregiver_name && addressee) variables.caregiver_name = addressee;
+    const recipientInput = guardian?.phone || dto.recipient;
+
     const body = dto.templateKey
-      ? await resolveSmsTemplateBody(this.settings, dto.templateKey, dto.variables)
+      ? await resolveSmsTemplateBody(this.settings, dto.templateKey, variables)
       : (dto.body || '').trim();
     if (!body) throw new BadRequestException('Message body is required.');
-    if (!dto.recipient?.trim()) throw new BadRequestException('Recipient is required.');
+    if (!recipientInput?.trim()) throw new BadRequestException('Recipient is required.');
 
     const channel = String(dto.channel || '').toUpperCase();
     const isMsisdnChannel = channel === 'SMS' || channel === 'WHATSAPP';
     const recipient = isMsisdnChannel
-      ? KenyaUtils.normalizePhoneNumber(dto.recipient)
-      : dto.recipient.trim();
+      ? KenyaUtils.normalizePhoneNumber(recipientInput)
+      : recipientInput.trim();
 
     if (isMsisdnChannel && !/^\+\d{9,15}$/.test(recipient)) {
       throw new BadRequestException(
-        `Recipient "${dto.recipient}" is not a valid Kenyan phone number (expected e.g. 0712345678).`,
+        `Recipient "${recipientInput}" is not a valid Kenyan phone number (expected e.g. 0712345678).`,
       );
     }
 
@@ -264,6 +310,9 @@ export class CommunicationService implements OnModuleInit {
     variables?: Record<string, unknown>;
     recipientType?: string;
     channel?: CommunicationChannel;
+    /** Set when the message is about a client, so it goes to their guardian. */
+    patientId?: string;
+    patientName?: string;
   }): Promise<boolean> {
     try {
       await this.sendMessage({
@@ -272,6 +321,8 @@ export class CommunicationService implements OnModuleInit {
         templateKey: input.templateKey,
         variables: input.variables,
         recipientType: input.recipientType || 'PATIENT',
+        patientId: input.patientId,
+        patientName: input.patientName,
       });
       return true;
     } catch (err: any) {

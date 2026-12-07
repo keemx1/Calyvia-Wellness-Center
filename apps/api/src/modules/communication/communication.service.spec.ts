@@ -87,6 +87,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       channel: CommunicationChannel.SMS,
       templateKey: 'APPOINTMENT_REMINDER',
       variables: {
+        caregiver_name: 'Mary Wanjiku',
         patient_name: 'Hannah',
         facility: 'Calyvia Wellness Center',
         appointment_date: '27 Nov at 10:00 AM',
@@ -108,7 +109,7 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
         recipient: '0712345678',
         channel: CommunicationChannel.SMS,
         templateKey: 'APPOINTMENT_REMINDER',
-        variables: { patient_name: 'Hannah' },
+        variables: { caregiver_name: 'Mary Wanjiku', patient_name: 'Hannah' },
       }),
     ).rejects.toThrow(BadRequestException);
     expect(mockPrisma.communicationLog.create).not.toHaveBeenCalled();

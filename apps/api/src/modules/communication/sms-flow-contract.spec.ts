@@ -36,6 +36,7 @@ const LIVE_FLOWS: Record<string, Record<string, unknown>> = {
   },
   // mpesa.service.ts -> sendPaymentReceipt
   PAYMENT_RECEIPT: {
+    caregiver_name: 'Mary Wanjiku',
     patient_name: 'Amina Otieno',
     amount_paid: '10,000',
     invoice_number: 'INV-2026-0042',

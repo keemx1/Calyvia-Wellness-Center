@@ -82,13 +82,13 @@ export class JobCardLinkService {
 
     if (!match) {
       throw new BadRequestException(
-        `"${janitorName}" has no personnel file. Register them with employment type "Casual" before sending a job-card link.`,
+        `"${janitorName}" has no personnel file. Open Staff Registration, create their personnel file, and under Employment set Employment type to "Casual". A phone number is needed there too, as that is where the job-card link is sent.`,
       );
     }
     const employmentType = String(match.employmentType ?? match.employment_type ?? '').toLowerCase();
     if (employmentType !== 'casual') {
       throw new BadRequestException(
-        `A job-card link is for casual labourers only. "${janitorName}" is registered as ${employmentType || 'an unrecorded employment type'}; give them a system login instead.`,
+        `A job-card link is for casual labourers only. "${janitorName}" is registered as ${employmentType || 'an unrecorded employment type'}; give them a system login instead. If they are engaged as casual labour, change Employment > Employment type to "Casual" in their Staff Registration file.`,
       );
     }
 

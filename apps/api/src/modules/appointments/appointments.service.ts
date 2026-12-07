@@ -144,6 +144,8 @@ export class AppointmentsService {
       recipient: phone,
       templateKey: 'APPOINTMENT_REMINDER',
       recipientType: 'PATIENT',
+      patientId: dto.patientId,
+      patientName: patient?.firstName || 'your family',
       variables: {
         patient_name: patient?.firstName || 'Client',
         facility: FACILITY_NAME,

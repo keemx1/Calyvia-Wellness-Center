@@ -617,6 +617,8 @@ export class MpesaService {
         channel: CommunicationChannel.SMS,
         templateKey: 'PAYMENT_RECEIPT',
         recipientType: 'PATIENT',
+        patientId: context.patientId || undefined,
+        patientName: this.patientName(patient) || 'the family',
         variables: {
           patient_name: patientName,
           amount_paid: this.formatKes(context.amountKES),

@@ -68,6 +68,8 @@ export class AftercareService {
       channel: 'SMS' as any,
       templateKey: 'AFTERCARE_CHECKIN',
       recipientType: 'PATIENT',
+      patientId: plan.patientId,
+      patientName: patient?.firstName || 'your family',
       variables: {
         patient_name: patient?.firstName || 'Client',
         facility: FACILITY_NAME,

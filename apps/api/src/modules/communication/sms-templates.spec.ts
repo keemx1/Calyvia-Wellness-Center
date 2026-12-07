@@ -133,6 +133,7 @@ describe('SMS templates', () => {
   it('resolves a template key into the exact outbound body', async () => {
     const settings = makeSettings();
     const body = await resolveSmsTemplateBody(settings, 'welcome', {
+      caregiver_name: 'Mary Wanjiku',
       patient_name: 'Hannah',
       facility: 'Calyvia Wellness Center',
       phone: '+254700534306',

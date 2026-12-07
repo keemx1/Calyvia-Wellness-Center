@@ -66,7 +66,7 @@ export class DischargeService {
     }
   }
 
-  /** Confirms the discharge to the patient. Never blocks the discharge record. */
+  /** Confirms the discharge to the family. Never blocks the discharge record. */
   private async sendDischargeSummary(patientId: string) {
     if (!this.communication?.notifyQuietly) return;
     const patient = this.prisma?.patient?.findUnique
@@ -79,6 +79,8 @@ export class DischargeService {
       recipient: phone,
       templateKey: 'DISCHARGE_SUMMARY',
       recipientType: 'PATIENT',
+      patientId,
+      patientName: patient?.firstName || 'your family',
       variables: {
         patient_name: patient?.firstName || 'Client',
         facility: FACILITY_NAME,
