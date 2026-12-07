@@ -191,14 +191,37 @@ describe('BillingService (Invoicing Center)', () => {
     expect(result.skippedAdmissions).toEqual([
       'ADM-2026-0002 (no published tariff for REHAB_30_DAYS)',
     ]);
+    // A payer-less admission falls back to the cash schedule, where inpatient
+    // detoxification is published at KES 30,000.
     expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ totalAmountKES: 35000, subtotal: 35000 }),
+      data: expect.objectContaining({ totalAmountKES: 30000, subtotal: 30000 }),
     });
     expect(mockPrisma.invoiceItem.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         description: expect.stringContaining('Inpatient detoxification package'),
-        lineTotal: 35000,
+        lineTotal: 30000,
       }),
+    });
+  });
+
+  it('bills an insured admission from the insurance schedule', async () => {
+    mockPrisma.admission.findMany.mockResolvedValue([
+      {
+        id: 'adm-1',
+        admissionNumber: 'ADM-2026-0001',
+        patientId: 'patient-1',
+        programType: 'DETOX_ONLY',
+        paymentMethod: 'INSURANCE',
+      },
+    ]);
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+
+    await service.generateAutomaticInvoices();
+
+    // KES 60,000 is the insurance rate for inpatient detoxification, not the
+    // 30,000 a cash payer is charged.
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ totalAmountKES: 60000, subtotal: 60000 }),
     });
   });
 

@@ -107,11 +107,19 @@ export const PROGRAMME_SERVICES: ProgrammeService[] = [
   },
 ];
 
-const rehabCashSource = 'REHABILITATION PROGRAMME.pdf - cash schedule';
-const rehabInsuranceSource = 'REHABILITATION PROGRAMME.pdf - insurance schedule';
-const detoxSource = 'DETOXIFICATION SERVICES.pdf';
-const teenSource = 'PROFESSIONAL SUPPORT FOR TEENAGERS.pdf';
-const aftercareSource = 'RECOVERY AFTERCARE PROGRAMME.pdf';
+// Every figure below is taken from the master charge sheets: the cash schedule
+// for M-Pesa and cash payers, the private-insurance schedule for insurance
+// payers. The source on each package names the table it came from.
+const rehabCashSource = 'MASTER CHARGE SHEET.pdf - Rehabilitation Programme';
+const rehabInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - Rehabilitation Programme';
+const detoxSource = 'MASTER CHARGE SHEET.pdf - Detoxification Programme';
+const detoxInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - Detoxification Programme';
+const teenSource = 'MASTER CHARGE SHEET.pdf - Teen Wellness Programme';
+const teenInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - Teen Wellness Programme';
+const aftercareSource = 'MASTER CHARGE SHEET.pdf - Aftercare Programme';
+const aftercareInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - Aftercare Programme';
+const psychiatricSource = 'MASTER CHARGE SHEET.pdf - Psychiatric Services';
+const psychiatricInsuranceSource = 'INSURANCE MASTER CHARGE SHEET.pdf - Psychiatric Services';
 
 const line = (description: string, unitPriceKES: number): ProgrammeLineItem => ({
   description,
@@ -225,10 +233,12 @@ const counsellingPackages = (): ProgrammePackage[] =>
 
       return deliveries.map(([delivery, deliveryLabel, amount]): ProgrammePackage => {
         const qualifier = item.perDay ? item.duration : `${item.duration}, ${deliveryLabel}`;
+        const baseName = item.perDay ? item.label : `${item.label} - ${deliveryLabel}`;
+        const payer = channel === 'CASH' ? 'cash' : 'insurance';
         return {
           id: `counselling-${channel.toLowerCase()}-${item.key}${item.perDay ? '' : `-${delivery.toLowerCase()}`}`,
           programmeId: 'counselling-psychotherapy',
-          name: item.perDay ? item.label : `${item.label} - ${deliveryLabel}`,
+          name: `${baseName} - ${payer}`,
           detail: qualifier,
           mode: item.perDay ? 'INPATIENT' : 'ANY',
           channel,
@@ -252,6 +262,141 @@ const counsellingPackages = (): ProgrammePackage[] =>
     }),
   );
 
+/**
+ * Teen Wellness, section 4 of the sheets. The cash and insurance schedules
+ * differ, so each package exists once per payer.
+ */
+interface PricedPackage {
+  key: string;
+  programmeId: ProgrammeId;
+  name: string;
+  detail: string;
+  periodLabel: string;
+  mode: ProgrammeMode;
+  includes?: string[];
+  note?: string;
+  cash: number;
+  insurance: number;
+}
+
+const TEEN_PACKAGES: PricedPackage[] = [
+  {
+    key: 'teen-assessment',
+    programmeId: 'teen-wellness',
+    name: '01 - Teen Wellness Assessment',
+    detail: 'One appointment, 60-75 minutes',
+    periodLabel: 'Teen Wellness Assessment',
+    mode: 'OUTPATIENT',
+    includes: ['Psychosocial assessment', 'Initial recommendations', 'Personalised care direction'],
+    cash: 3000,
+    insurance: 6000,
+  },
+  {
+    key: 'teen-essentials',
+    programmeId: 'teen-wellness',
+    name: '02 - Teen Wellness Essentials',
+    detail: '4 individual sessions',
+    periodLabel: 'Teen Wellness Essentials - 4 sessions',
+    mode: 'OUTPATIENT',
+    includes: ['Emotional awareness', 'Coping skills', 'Behavioural feedback', 'Progress review'],
+    cash: 9000,
+    insurance: 16000,
+  },
+  {
+    key: 'teen-transformation',
+    programmeId: 'teen-wellness',
+    name: '03 - Teen Transformation',
+    detail: '8 individual sessions, approximately 8 weeks',
+    periodLabel: 'Teen Transformation - 8 sessions',
+    mode: 'OUTPATIENT',
+    includes: [
+      'Self-esteem and emotional regulation',
+      'Decision-making and peer pressure',
+      'One parent consultation where appropriate',
+      'Progress review',
+    ],
+    cash: 16000,
+    insurance: 35000,
+  },
+  {
+    key: 'teen-behavioural-change',
+    programmeId: 'teen-wellness',
+    name: '04 - Behavioural Change',
+    detail: '8-week programme',
+    periodLabel: 'Behavioural Change - 8-week programme',
+    mode: 'OUTPATIENT',
+    includes: [
+      'Behavioural assessment',
+      'Anger and impulse management',
+      'Accountability and decision-making',
+      'Two parent guidance sessions',
+    ],
+    cash: 20000,
+    insurance: 40000,
+  },
+  {
+    key: 'teen-substance-use-support',
+    programmeId: 'teen-wellness',
+    name: '05 - Substance-Use Support',
+    detail: '8-session outpatient support plan',
+    periodLabel: 'Substance-Use Support - 8 sessions',
+    mode: 'OUTPATIENT',
+    includes: [
+      'Substance-use assessment',
+      'Motivational counselling',
+      'Triggers and risks',
+      'Coping and prevention planning',
+      'Family guidance where appropriate',
+    ],
+    cash: 20000,
+    insurance: 42000,
+  },
+  {
+    key: 'teen-complete-family',
+    programmeId: 'teen-wellness',
+    name: '06 - Complete Teen & Family Support',
+    detail: '8-week comprehensive programme',
+    periodLabel: 'Complete Teen & Family Support - 8-week programme',
+    mode: 'OUTPATIENT',
+    includes: [
+      '8 individual sessions',
+      '2 parent consultations',
+      '1 family therapy session',
+      'Progress review and care recommendations',
+    ],
+    cash: 23000,
+    insurance: 55000,
+  },
+];
+
+/** Each priced package appears once for a cash payer and once for an insurer. */
+const payerPackages = (
+  items: PricedPackage[],
+  cashSource: string,
+  insuranceSource: string,
+  kind: ProgrammePackage['kind'] = 'PACKAGE',
+): ProgrammePackage[] =>
+  items.flatMap((item) =>
+    (
+      [
+        ['CASH', item.cash, cashSource],
+        ['INSURANCE', item.insurance, insuranceSource],
+      ] as const
+    ).map(([channel, amount, source]): ProgrammePackage => ({
+      id: channel === 'CASH' ? item.key : `${item.key}-insurance`,
+      programmeId: item.programmeId,
+      name: `${item.name} - ${channel === 'CASH' ? 'cash' : 'insurance'}`,
+      detail: item.detail,
+      mode: item.mode,
+      channel,
+      kind,
+      includes: item.includes,
+      periods: [{ label: item.periodLabel, lines: [line(item.periodLabel, amount)] }],
+      note: item.note,
+      source,
+    })),
+  );
+
 export const TARIFF_PACKAGES: ProgrammePackage[] = [
   // ---- Rehabilitation, cash-paying clients (M-Pesa or cash)
   {
@@ -271,40 +416,16 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     ],
     periods: [
       {
-        label: 'Month 1 - Initial Assessment & Rehabilitation',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Detoxification management (where clinically indicated)', 20000),
-          line('Individual counselling', 10000),
-          line('Group counselling and therapy', 5000),
-          line('Nursing care and health monitoring', 10000),
-          line('Psychiatric consultation and review', 5000),
-          line('Clinical assessment and treatment planning', 10000),
-        ],
+        label: 'Rehabilitation - Month 1 (30 days)',
+        lines: [line('Rehabilitation - Month 1', 100000)],
       },
       {
-        label: 'Month 2 - Continued Rehabilitation',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Individual counselling', 10000),
-          line('Group counselling and therapy', 8000),
-          line('Nursing care and health monitoring', 7000),
-          line('Psychiatric consultation and review', 5000),
-          line('Relapse prevention and aftercare programme', 10000),
-        ],
+        label: 'Rehabilitation - Month 2 (30 days)',
+        lines: [line('Rehabilitation - Month 2', 80000)],
       },
       {
-        label: 'Month 3 - Recovery Consolidation',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Individual counselling', 8000),
-          line('Group counselling and therapy', 8000),
-          line('Nursing care and health monitoring', 7000),
-          line('Psychiatric consultation and review', 5000),
-          line('Relapse prevention and aftercare programme', 10000),
-          // The published lines add up to 78,000 but the published month total is 80,000.
-          line('Unitemised difference per published schedule (to be confirmed)', 2000),
-        ],
+        label: 'Rehabilitation - Month 3 (30 days)',
+        lines: [line('Rehabilitation - Month 3', 80000)],
       },
     ],
     note: 'Claims and extra services are billed only when required and provided. Medication, laboratory tests, external specialists and hospital care are excluded.',
@@ -315,7 +436,7 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     id: 'rehab-insurance-three-months',
     programmeId: 'rehabilitation',
     name: 'Three-month residential programme - insurance',
-    detail: 'Month 1 KES 130,000 - Month 2 KES 100,000 - Month 3 KES 100,000',
+    detail: 'Month 1 KES 180,000 - Month 2 KES 150,000 - Month 3 KES 150,000',
     mode: 'INPATIENT',
     channel: 'INSURANCE',
     kind: 'PACKAGE',
@@ -328,51 +449,30 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     ],
     periods: [
       {
-        label: 'Month 1 - Initial Assessment & Rehabilitation (insurance)',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Detoxification management (where clinically indicated)', 20000),
-          line('Individual counselling', 15000),
-          line('Group counselling and therapy', 10000),
-          line('Nursing care and health monitoring', 15000),
-          line('Psychiatric consultation and review', 10000),
-          line('Clinical assessment and treatment planning', 20000),
-        ],
+        label: 'Rehabilitation - Month 1 (30 days)',
+        lines: [line('Rehabilitation - Month 1', 180000)],
       },
       {
-        label: 'Month 2 - Continued Rehabilitation (insurance)',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Individual counselling', 15000),
-          line('Group counselling and therapy', 10000),
-          line('Nursing care and health monitoring', 10000),
-          line('Psychiatric consultation and review', 10000),
-          line('Relapse prevention and aftercare programme', 15000),
-        ],
+        label: 'Rehabilitation - Month 2 (30 days)',
+        lines: [line('Rehabilitation - Month 2', 150000)],
       },
       {
-        label: 'Month 3 - Recovery Consolidation (insurance)',
-        lines: [
-          line('Accommodation and meals', 40000),
-          line('Individual counselling', 15000),
-          line('Group counselling and therapy', 10000),
-          line('Nursing care and health monitoring', 10000),
-          line('Psychiatric consultation and review', 10000),
-          line('Relapse prevention and aftercare programme', 15000),
-        ],
+        label: 'Rehabilitation - Month 3 (30 days)',
+        lines: [line('Rehabilitation - Month 3', 150000)],
       },
     ],
     note: 'Claims remain subject to insurer eligibility, limits, pre-authorisation and agreed tariffs. Any co-payment or non-covered amount remains payable by the client or responsible payer.',
     source: rehabInsuranceSource,
   },
-  // ---- Detoxification
+  // ---- Detoxification. The sheets price inpatient and outpatient separately
+  // for each payer, so both schedules are entered.
   {
     id: 'detox-outpatient',
     programmeId: 'detoxification',
-    name: 'Outpatient detoxification',
+    name: 'Outpatient detoxification - cash',
     detail: 'Up to 7 days',
     mode: 'OUTPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'PACKAGE',
     includes: [
       'Initial clinical assessment and individualised plan',
@@ -381,16 +481,34 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
       'Counselling support',
       'Completion assessment and recommendations',
     ],
-    periods: [{ label: 'Outpatient detoxification package (up to 7 days)', lines: [line('Outpatient detoxification package - up to 7 days', 25000)] }],
+    periods: [{ label: 'Outpatient detoxification package (up to 7 days)', lines: [line('Outpatient detoxification package - up to 7 days', 20000)] }],
     source: detoxSource,
+  },
+  {
+    id: 'detox-insurance-outpatient',
+    programmeId: 'detoxification',
+    name: 'Outpatient detoxification - insurance',
+    detail: 'Up to 7 days',
+    mode: 'OUTPATIENT',
+    channel: 'INSURANCE',
+    kind: 'PACKAGE',
+    includes: [
+      'Initial clinical assessment and individualised plan',
+      'Psychiatric consultation where clinically indicated',
+      'Clinical and nursing reviews with withdrawal monitoring',
+      'Counselling support',
+      'Completion assessment and recommendations',
+    ],
+    periods: [{ label: 'Outpatient detoxification package (up to 7 days)', lines: [line('Outpatient detoxification package - up to 7 days', 35000)] }],
+    source: detoxInsuranceSource,
   },
   {
     id: 'detox-inpatient',
     programmeId: 'detoxification',
-    name: 'Inpatient detoxification',
+    name: 'Inpatient detoxification - cash',
     detail: 'Up to 7 days, accommodation and meals included',
     mode: 'INPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'PACKAGE',
     includes: [
       'Initial clinical assessment and individualised plan',
@@ -399,115 +517,54 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
       'Accommodation and meals',
       'Completion assessment and recommendations',
     ],
-    periods: [{ label: 'Inpatient detoxification package (up to 7 days)', lines: [line('Inpatient detoxification package - up to 7 days, accommodation and meals included', 35000)] }],
+    periods: [{ label: 'Inpatient detoxification package (up to 7 days)', lines: [line('Inpatient detoxification package - up to 7 days, accommodation and meals included', 30000)] }],
     source: detoxSource,
+  },
+  {
+    id: 'detox-insurance-inpatient',
+    programmeId: 'detoxification',
+    name: 'Inpatient detoxification - insurance',
+    detail: 'Up to 7 days, accommodation and meals included',
+    mode: 'INPATIENT',
+    channel: 'INSURANCE',
+    kind: 'PACKAGE',
+    includes: [
+      'Initial clinical assessment and individualised plan',
+      'Psychiatric consultation where clinically indicated',
+      'Detoxification management and nursing supervision',
+      'Accommodation and meals',
+      'Completion assessment and recommendations',
+    ],
+    periods: [{ label: 'Inpatient detoxification package (up to 7 days)', lines: [line('Inpatient detoxification package - up to 7 days, accommodation and meals included', 60000)] }],
+    source: detoxInsuranceSource,
   },
   {
     id: 'detox-extra-day',
     programmeId: 'detoxification',
-    name: 'Additional inpatient detox day',
+    name: 'Additional inpatient detox day - cash',
     detail: 'Accommodation, meals and routine nursing supervision',
     mode: 'INPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'ADDITIONAL',
-    periods: [{ label: 'Additional inpatient day', lines: [line('Additional inpatient detox day', 3500)] }],
+    periods: [{ label: 'Additional inpatient day', lines: [line('Additional inpatient detox day', 3000)] }],
     note: 'Inpatient extensions beyond 7 days require clinical justification and advance approval.',
     source: detoxSource,
   },
-  // ---- Teen Wellness (outpatient)
   {
-    id: 'teen-assessment',
-    programmeId: 'teen-wellness',
-    name: '01 - Teen Wellness Assessment',
-    detail: 'One appointment, 60-75 minutes',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: ['Psychosocial assessment', 'Initial recommendations', 'Personalised care direction'],
-    periods: [{ label: 'Teen Wellness Assessment', lines: [line('Teen Wellness Assessment', 3000)] }],
-    source: teenSource,
+    id: 'detox-insurance-extra-day',
+    programmeId: 'detoxification',
+    name: 'Additional inpatient detox day - insurance',
+    detail: 'Accommodation, meals and routine nursing supervision',
+    mode: 'INPATIENT',
+    channel: 'INSURANCE',
+    kind: 'ADDITIONAL',
+    periods: [{ label: 'Additional inpatient day', lines: [line('Additional inpatient detox day', 6000)] }],
+    note: 'Inpatient extensions beyond 7 days require clinical justification and advance approval.',
+    source: detoxInsuranceSource,
   },
-  {
-    id: 'teen-essentials',
-    programmeId: 'teen-wellness',
-    name: '02 - Teen Wellness Essentials',
-    detail: '4 individual sessions',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: ['Emotional awareness', 'Coping skills', 'Behavioural feedback', 'Progress review'],
-    periods: [{ label: 'Teen Wellness Essentials - 4 sessions', lines: [line('Teen Wellness Essentials - 4 sessions', 9000)] }],
-    source: teenSource,
-  },
-  {
-    id: 'teen-transformation',
-    programmeId: 'teen-wellness',
-    name: '03 - Teen Transformation',
-    detail: '8 individual sessions, approximately 8 weeks',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: [
-      'Self-esteem and emotional regulation',
-      'Decision-making and peer pressure',
-      'One parent consultation where appropriate',
-      'Progress review',
-    ],
-    periods: [{ label: 'Teen Transformation - 8 sessions', lines: [line('Teen Transformation - 8 sessions', 16000)] }],
-    source: teenSource,
-  },
-  {
-    id: 'teen-behavioural-change',
-    programmeId: 'teen-wellness',
-    name: '04 - Behavioural Change',
-    detail: '8-week programme',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: [
-      'Behavioural assessment',
-      'Anger and impulse management',
-      'Accountability and decision-making',
-      'Two parent guidance sessions',
-    ],
-    periods: [{ label: 'Behavioural Change - 8-week programme', lines: [line('Behavioural Change - 8-week programme', 20000)] }],
-    source: teenSource,
-  },
-  {
-    id: 'teen-substance-use-support',
-    programmeId: 'teen-wellness',
-    name: '05 - Substance-Use Support',
-    detail: '8-session outpatient support plan',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: [
-      'Substance-use assessment',
-      'Motivational counselling',
-      'Triggers and risks',
-      'Coping and prevention planning',
-      'Family guidance where appropriate',
-    ],
-    periods: [{ label: 'Substance-Use Support - 8 sessions', lines: [line('Substance-Use Support - 8 sessions', 20000)] }],
-    source: teenSource,
-  },
-  {
-    id: 'teen-complete-family',
-    programmeId: 'teen-wellness',
-    name: '06 - Complete Teen & Family Support',
-    detail: '8-week comprehensive programme',
-    mode: 'OUTPATIENT',
-    channel: 'ANY',
-    kind: 'PACKAGE',
-    includes: [
-      '8 individual sessions',
-      '2 parent consultations',
-      '1 family therapy session',
-      'Progress review and care recommendations',
-    ],
-    periods: [{ label: 'Complete Teen & Family Support - 8-week programme', lines: [line('Complete Teen & Family Support - 8-week programme', 23000)] }],
-    source: teenSource,
-  },
+  // ---- Teen Wellness (outpatient). Each package is priced once for a cash
+  // payer and once for an insurer, per the two schedules.
+  ...payerPackages(TEEN_PACKAGES, teenSource, teenInsuranceSource),
   {
     id: 'teen-individual-session',
     programmeId: 'teen-wellness',
@@ -552,14 +609,15 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     periods: [{ label: 'Group counselling - per teen', lines: [line('Group counselling - per teen', 1000)] }],
     source: teenSource,
   },
-  // ---- Recovery Aftercare (outpatient). Each phase is a three-month agreement with monthly fees.
+  // ---- Recovery Aftercare (outpatient). Each phase is a three-month agreement
+  // with monthly fees, and the six-month programme is also published in full.
   {
     id: 'aftercare-phase-1',
     programmeId: 'recovery-aftercare',
-    name: 'Phase 1 - Early recovery (months 1-3)',
+    name: 'Phase 1 - Early recovery (months 1-3) - cash',
     detail: 'KES 7,500 per month - phase total KES 22,500',
     mode: 'OUTPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'PACKAGE',
     includes: [
       '2 individual counselling sessions per month',
@@ -576,12 +634,34 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     source: aftercareSource,
   },
   {
+    id: 'aftercare-phase-1-insurance',
+    programmeId: 'recovery-aftercare',
+    name: 'Phase 1 - Early recovery (months 1-3) - insurance',
+    detail: 'KES 20,000 per month - phase total KES 60,000',
+    mode: 'OUTPATIENT',
+    channel: 'INSURANCE',
+    kind: 'PACKAGE',
+    includes: [
+      '2 individual counselling sessions per month',
+      'Weekly group recovery sessions',
+      'Monthly recovery progress assessment',
+      'Relapse-prevention support',
+      'Scheduled telephone follow-ups',
+    ],
+    periods: [1, 2, 3].map((month) => ({
+      label: `Aftercare Phase 1 - month ${month}`,
+      lines: [line(`Aftercare Phase 1 monthly programme fee - month ${month}`, 20000)],
+    })),
+    note: 'Monthly fees are payable in advance.',
+    source: aftercareInsuranceSource,
+  },
+  {
     id: 'aftercare-phase-2',
     programmeId: 'recovery-aftercare',
-    name: 'Phase 2 - Recovery consolidation (months 4-6)',
+    name: 'Phase 2 - Recovery consolidation (months 4-6) - cash',
     detail: 'KES 5,000 per month - phase total KES 15,000',
     mode: 'OUTPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'PACKAGE',
     includes: [
       '1 individual counselling session per month',
@@ -595,6 +675,65 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
     })),
     note: 'Monthly fees are payable in advance.',
     source: aftercareSource,
+  },
+  {
+    id: 'aftercare-phase-2-insurance',
+    programmeId: 'recovery-aftercare',
+    name: 'Phase 2 - Recovery consolidation (months 4-6) - insurance',
+    detail: 'KES 15,000 per month - phase total KES 45,000',
+    mode: 'OUTPATIENT',
+    channel: 'INSURANCE',
+    kind: 'PACKAGE',
+    includes: [
+      '1 individual counselling session per month',
+      '2 group recovery sessions per month',
+      'Monthly recovery progress review',
+      'Relapse-prevention and scheduled follow-up',
+    ],
+    periods: [4, 5, 6].map((month) => ({
+      label: `Aftercare Phase 2 - month ${month}`,
+      lines: [line(`Aftercare Phase 2 monthly continuation fee - month ${month}`, 15000)],
+    })),
+    note: 'Monthly fees are payable in advance.',
+    source: aftercareInsuranceSource,
+  },
+  {
+    id: 'aftercare-complete',
+    programmeId: 'recovery-aftercare',
+    name: 'Complete Aftercare Programme (6 months) - cash',
+    detail: 'Months 1-6 - KES 37,500',
+    mode: 'OUTPATIENT',
+    channel: 'CASH',
+    kind: 'PACKAGE',
+    includes: [
+      'Phase 1 - Early recovery (months 1-3)',
+      'Phase 2 - Recovery consolidation (months 4-6)',
+    ],
+    periods: [
+      { label: 'Aftercare Phase 1 - months 1-3', lines: [line('Aftercare Phase 1 (3 months)', 22500)] },
+      { label: 'Aftercare Phase 2 - months 4-6', lines: [line('Aftercare Phase 2 (3 months)', 15000)] },
+    ],
+    note: 'Monthly fees are payable in advance.',
+    source: aftercareSource,
+  },
+  {
+    id: 'aftercare-complete-insurance',
+    programmeId: 'recovery-aftercare',
+    name: 'Complete Aftercare Programme (6 months) - insurance',
+    detail: 'Months 1-6 - KES 105,000',
+    mode: 'OUTPATIENT',
+    channel: 'INSURANCE',
+    kind: 'PACKAGE',
+    includes: [
+      'Phase 1 - Early recovery (months 1-3)',
+      'Phase 2 - Recovery consolidation (months 4-6)',
+    ],
+    periods: [
+      { label: 'Aftercare Phase 1 - months 1-3', lines: [line('Aftercare Phase 1 (3 months)', 60000)] },
+      { label: 'Aftercare Phase 2 - months 4-6', lines: [line('Aftercare Phase 2 (3 months)', 45000)] },
+    ],
+    note: 'Monthly fees are payable in advance.',
+    source: aftercareInsuranceSource,
   },
   {
     id: 'aftercare-individual-session',
@@ -621,14 +760,26 @@ export const TARIFF_PACKAGES: ProgrammePackage[] = [
   {
     id: 'aftercare-psychiatric-consultation',
     programmeId: 'recovery-aftercare',
-    name: 'Additional - psychiatric consultation',
+    name: 'Additional - psychiatric consultation - cash',
     detail: 'Subject to confirmation at booking',
     mode: 'OUTPATIENT',
-    channel: 'ANY',
+    channel: 'CASH',
     kind: 'ADDITIONAL',
     periods: [{ label: 'Aftercare psychiatric consultation', lines: [line('Aftercare psychiatric consultation', 5000)] }],
     note: 'Subject to confirmation at booking.',
-    source: aftercareSource,
+    source: psychiatricSource,
+  },
+  {
+    id: 'aftercare-psychiatric-consultation-insurance',
+    programmeId: 'recovery-aftercare',
+    name: 'Additional - psychiatric consultation - insurance',
+    detail: 'Subject to confirmation at booking',
+    mode: 'OUTPATIENT',
+    channel: 'INSURANCE',
+    kind: 'ADDITIONAL',
+    periods: [{ label: 'Aftercare psychiatric consultation', lines: [line('Aftercare psychiatric consultation', 10000)] }],
+    note: 'Subject to confirmation at booking.',
+    source: psychiatricInsuranceSource,
   },
 
   // ---- Counselling & Psychotherapy. The session type is chosen at registration

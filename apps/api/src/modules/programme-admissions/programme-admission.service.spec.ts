@@ -252,7 +252,12 @@ describe('ProgrammeAdmissionService', () => {
         patientId: 'patient-1',
         discount: 0,
         items: expect.arrayContaining([
-          expect.objectContaining({ description: expect.stringContaining('Month 1'), unitPriceKES: 40000 }),
+          // The invoice quotes the published month fees from the master charge
+          // sheet. The sheet gives one figure per month, not a service-by-service
+          // breakdown, so the agreement and invoice quote it as published.
+          expect.objectContaining({ description: expect.stringContaining('Month 1'), unitPriceKES: 100000 }),
+          expect.objectContaining({ description: expect.stringContaining('Month 2'), unitPriceKES: 80000 }),
+          expect.objectContaining({ description: expect.stringContaining('Month 3'), unitPriceKES: 80000 }),
         ]),
       }),
     );

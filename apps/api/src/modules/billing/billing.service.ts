@@ -11,6 +11,7 @@ import {
   PaymentMethod,
   packageItems,
   tariffPackageById,
+  channelForPaymentMethod,
 } from '@calyvia/shared';
 import { CommunicationService } from '../communication/communication.service';
 import { InvoicePdfService } from './invoice-pdf.service';
@@ -53,16 +54,18 @@ export interface UpdateInvoiceDto {
 
 /**
  * Admission programme types billed by the automatic run, mapped to the published
- * tariff package they are charged at. Types without a published package are
- * skipped and reported, rather than billed at an invented rate.
+ * tariff package they are charged at. Each has a cash and an insurance figure,
+ * because the master charge sheets price the two payers differently. Types
+ * without a published package are skipped and reported, rather than billed at
+ * an invented rate.
  */
 const FACILITY_NAME = 'Calyvia Wellness Center';
 const FACILITY_PHONE = '+254700534306';
 
-const AUTO_TARIFF_PACKAGE: Record<string, string> = {
-  DETOX_ONLY: 'detox-inpatient',
-  REHAB_90_DAYS: 'rehab-cash-three-months',
-  AFTERCARE_ONLY: 'aftercare-phase-1',
+const AUTO_TARIFF_PACKAGE: Record<string, { cash: string; insurance: string }> = {
+  DETOX_ONLY: { cash: 'detox-inpatient', insurance: 'detox-insurance-inpatient' },
+  REHAB_90_DAYS: { cash: 'rehab-cash-three-months', insurance: 'rehab-insurance-three-months' },
+  AFTERCARE_ONLY: { cash: 'aftercare-phase-1', insurance: 'aftercare-phase-1-insurance' },
 };
 
 @Injectable()
@@ -427,7 +430,17 @@ export class BillingService {
       const program = String(
         this.invoiceValue(admission, 'programType', 'program_type') ?? 'DETOX_ONLY',
       );
-      const pkg = tariffPackageById(AUTO_TARIFF_PACKAGE[program]);
+      const schedules = AUTO_TARIFF_PACKAGE[program];
+      // The payer decides which published schedule applies: an insurer is billed
+      // the insurance tariff and a cash or M-Pesa payer the cash tariff. Where
+      // the admission does not record a payer, the cash schedule applies.
+      const recordedPayer = String(
+        this.invoiceValue(admission, 'paymentMethod', 'payment_method') ?? '',
+      );
+      const isInsurance = channelForPaymentMethod(recordedPayer) === 'INSURANCE';
+      const pkg = tariffPackageById(
+        isInsurance ? schedules?.insurance : schedules?.cash,
+      );
       if (!pkg) {
         skipped.push(`${admissionNumber} (no published tariff for ${program})`);
         continue;
