@@ -40,6 +40,16 @@ export class ClinicalFormService {
     return new Date().toLocaleDateString('en-GB');
   }
 
+  /**
+   * Today as `YYYY-MM-DD` in local time. The stored form date is kept in this
+   * shape so the PDF can print it as a long date rather than as raw digits.
+   */
+  private isoToday(): string {
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  }
+
   private dateOnly(value?: unknown): string {
     if (!value) return '';
     const text = String(value);
@@ -298,6 +308,31 @@ export class ClinicalFormService {
         return formData;
       }
 
+      case ClinicalFormType.FAMILY_CONJOINT: {
+        // One form per family session. Each save is its own record with its own
+        // PDF and its own date, so nothing merges into a previous session and
+        // nothing is locked — sessions are independent of one another.
+        const members = [1, 2, 3, 4, 5]
+          .map((slot) => this.str((incoming as StoredFormData)[`familyMember${slot}`]))
+          .filter(Boolean);
+        const issuesRaised = this.str(incoming.issuesRaised);
+        const conclusion = this.str(incoming.conclusion);
+        if (!members.length && !issuesRaised && !conclusion) {
+          throw new BadRequestException(
+            'Record who was present, an issue raised, or the conclusion before saving the family session.',
+          );
+        }
+
+        const formData = this.mergeDefined(base, incoming);
+        delete formData.weeks;
+        delete formData.sessions;
+        // The date on the form is the date it was recorded. It is set here
+        // rather than accepted from the client so that every saved form carries
+        // the true date it was filed, and cannot be backdated.
+        formData.savedDate = this.isoToday();
+        return formData;
+      }
+
       default:
         throw new BadRequestException(`Unsupported clinical form type: ${dto.formType}`);
     }
@@ -349,7 +384,12 @@ export class ClinicalFormService {
       ? await this.prisma.admission.findUnique({ where: { id: dto.admissionId } })
       : null;
 
-    const existing = await this.existingFor(dto.patientId, dto.formType);
+    // A family conjoint form is one record per family session, each keeping its
+    // own PDF and its own date. Looking up a previous record here would merge
+    // the new session into it and delete the earlier session's PDF, so it is
+    // deliberately never looked up: every save writes a fresh row.
+    const perSession = dto.formType === ClinicalFormType.FAMILY_CONJOINT;
+    const existing = perSession ? null : await this.existingFor(dto.patientId, dto.formType);
     const formData = this.buildFormData(dto, patient, admission, existing);
 
     const { bytes } = await this.pdf.generate({

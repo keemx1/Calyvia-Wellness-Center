@@ -235,6 +235,23 @@ export class ClinicalFormDataDto {
   @ApiPropertyOptional() @IsOptional() @IsString() admissionDate?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() notes?: string;
 
+  // Family Conjoint Form — one set per family session. The five numbered slots
+  // of "family members present" on the paper form.
+  @ApiPropertyOptional({ description: 'Family member present, slot 1' })
+  @IsOptional() @IsString() familyMember1?: string;
+  @ApiPropertyOptional({ description: 'Family member present, slot 2' })
+  @IsOptional() @IsString() familyMember2?: string;
+  @ApiPropertyOptional({ description: 'Family member present, slot 3' })
+  @IsOptional() @IsString() familyMember3?: string;
+  @ApiPropertyOptional({ description: 'Family member present, slot 4' })
+  @IsOptional() @IsString() familyMember4?: string;
+  @ApiPropertyOptional({ description: 'Family member present, slot 5' })
+  @IsOptional() @IsString() familyMember5?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() issuesRaised?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() conclusion?: string;
+  /** Prefilled from the signed-in clinician and correctable. */
+  @ApiPropertyOptional() @IsOptional() @IsString() therapistName?: string;
+
   // Drawn signatures
   @ApiPropertyOptional({ type: SignatureDto })
   @IsOptional()

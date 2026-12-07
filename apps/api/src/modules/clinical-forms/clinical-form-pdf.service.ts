@@ -10,6 +10,14 @@ const INK = rgb(0.11, 0.16, 0.17);
 const WHITE = rgb(1, 1, 1);
 const MUTED = rgb(0.45, 0.47, 0.47);
 
+/**
+ * Height of the letterhead header band on `calyvia-letterhead.pdf`. The
+ * contact block runs to about 90pt, the services tagline to about 132pt and
+ * the divider rule beneath it to about 139pt, so the strip has to reach past
+ * that or the composed forms print with the tagline and the rule cut off.
+ */
+const LETTERHEAD_STRIP = 145;
+
 const TEMPLATES: Record<ClinicalFormType, string> = {
   [ClinicalFormType.BIO_PSYCHOSOCIAL_INTAKE]: 'BIO PSHYCHO SCOCIAL INTAKE FORM.pdf',
   [ClinicalFormType.COUNSELLING_CONSENT]: 'COUNSELLING CONSENT FORM.pdf',
@@ -17,6 +25,7 @@ const TEMPLATES: Record<ClinicalFormType, string> = {
   [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'COUNSELLING SESSION PLAN.pdf',
   // Composed on the Calyvia letterhead rather than filled onto an owner template.
   [ClinicalFormType.PSYCHIATRIC_ASSESSMENT]: 'calyvia-letterhead.pdf',
+  [ClinicalFormType.FAMILY_CONJOINT]: 'calyvia-letterhead.pdf',
 };
 
 const PLAN_COLUMNS = ['personal', 'psychiatric', 'spiritual', 'family', 'others'] as const;
@@ -567,7 +576,7 @@ export class ClinicalFormPdfService {
     const width = 595.4;
     const height = 841.6;
     const margin = 42;
-    const headerStrip = 118;
+    const headerStrip = LETTERHEAD_STRIP;
     const topY = height - headerStrip - 26;
     const bottomY = margin + 30;
 
@@ -702,6 +711,179 @@ export class ClinicalFormPdfService {
     return { bytes: await doc.save(), fileName };
   }
 
+  /**
+   * The Family Conjoint Form.
+   *
+   * There is no owner template for this one — the clinic's copy is a photocopy —
+   * so the form is composed on the letterhead, following the paper's own layout:
+   * five numbered family members, ruled space for the issues raised and the
+   * conclusion, then the therapist's name and the date it was recorded.
+   */
+  private async generateFamilyConjoint(data: {
+    fields: Record<string, any>;
+    audit?: { userId?: string; patientId?: string };
+  }): Promise<{ bytes: Uint8Array; fileName: string }> {
+    const fields = data.fields || {};
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+
+    const letterhead = this.assetBytes('calyvia-letterhead.pdf');
+    const width = 595.4;
+    const height = 841.6;
+    const margin = 56;
+    const headerStrip = LETTERHEAD_STRIP;
+    const topY = height - headerStrip - 24;
+    const bottomY = margin + 46;
+
+    let page: PDFPage | null = null;
+    let y = topY;
+
+    const addPage = async (): Promise<void> => {
+      page = doc.addPage([width, height]);
+      y = topY;
+      if (!letterhead) return;
+      try {
+        const source = await PDFDocument.load(letterhead);
+        const strip = await doc.embedPage(source.getPage(0), {
+          left: 0,
+          bottom: height - headerStrip,
+          right: width,
+          top: height,
+        });
+        page.drawPage(strip, { x: 0, y: height - headerStrip, width, height: headerStrip });
+      } catch {
+        /* a missing or unreadable letterhead must not lose the session record */
+      }
+    };
+
+    const ensure = async (needed: number): Promise<PDFPage> => {
+      if (!page || y < needed) await addPage();
+      return page as unknown as PDFPage;
+    };
+
+    /** The dotted fill rule printed on the paper form. */
+    const rule = (target: PDFPage, x: number, at: number, w: number) =>
+      target.drawLine({
+        start: { x, y: at },
+        end: { x: x + w, y: at },
+        thickness: 0.7,
+        color: MUTED,
+        dashArray: [1, 2],
+      });
+
+    const heading = async (text: string) => {
+      y -= 6;
+      const target = await ensure(bottomY + 34);
+      const label = this.clean(text).toUpperCase();
+      target.drawText(label, { x: margin, y, size: 10, font: bold, color: INK });
+      target.drawLine({
+        start: { x: margin, y: y - 3 },
+        end: { x: margin + bold.widthOfTextAtSize(label, 10), y: y - 3 },
+        thickness: 0.8,
+        color: INK,
+      });
+      y -= 28;
+    };
+
+    /** Wraps an answer over the ruled lines, printing one rule per line. */
+    const ruled = async (text: string, minimumLines: number) => {
+      const wrapped = this.wrapLines(this.clean(text, true), font, 10, [width - margin * 2]);
+      const count = Math.max(minimumLines, wrapped.length);
+      for (let index = 0; index < count; index += 1) {
+        const target = await ensure(bottomY + 26);
+        const chunk = wrapped[index] ?? '';
+        if (chunk) target.drawText(chunk, { x: margin, y: y + 3, size: 10, font, color: INK });
+        rule(target, margin, y, width - margin * 2);
+        y -= 20;
+      }
+    };
+
+    // Title, as printed on the form, with the patient named beneath it: this
+    // document gets printed and filed outside the system, where the audit
+    // footer is not visible.
+    {
+      const target = await ensure(topY);
+      const title = 'FAMILY CONJOINT FORM';
+      const titleWidth = bold.widthOfTextAtSize(title, 14);
+      const titleX = (width - titleWidth) / 2;
+      target.drawText(title, { x: titleX, y, size: 14, font: bold, color: INK });
+      target.drawLine({
+        start: { x: titleX, y: y - 3 },
+        end: { x: titleX + titleWidth, y: y - 3 },
+        thickness: 0.8,
+        color: INK,
+      });
+      y -= 22;
+
+      const patient = this.clean(fields.clientName);
+      if (patient) {
+        target.drawText(`Patient: ${patient}`, { x: margin, y, size: 9, font, color: MUTED });
+        y -= 6;
+      }
+      y -= 12;
+    }
+
+    // Family members present — the five numbered slots of the paper form.
+    await heading('Family members present');
+    for (let slot = 1; slot <= 5; slot += 1) {
+      const target = await ensure(bottomY + 22);
+      target.drawText(`${slot}.`, { x: margin, y, size: 10, font: bold, color: INK });
+      const name = this.clean(fields[`familyMember${slot}`]);
+      if (name) {
+        target.drawText(this.fit(name, font, 10, width - margin * 2 - 30), {
+          x: margin + 30,
+          y,
+          size: 10,
+          font,
+          color: INK,
+        });
+      }
+      y -= 22;
+    }
+    y -= 6;
+
+    await heading('Issues raised');
+    await ruled(fields.issuesRaised, 8);
+
+    y -= 6;
+    await heading('Conclusion');
+    await ruled(fields.conclusion, 4);
+
+    // Therapist's name and the date it was recorded.
+    y -= 10;
+    const sign = await ensure(bottomY + 30);
+    const nameLabel = 'THERAPIST\u2019S NAME';
+    sign.drawText(nameLabel, { x: margin, y, size: 9, font: bold, color: INK });
+    const nameX = margin + bold.widthOfTextAtSize(nameLabel, 9) + 8;
+    const nameWidth = 190;
+    const therapist = this.clean(fields.therapistName);
+    if (therapist) {
+      sign.drawText(this.fit(therapist, font, 9, nameWidth), {
+        x: nameX,
+        y,
+        size: 9,
+        font,
+        color: INK,
+      });
+    }
+    rule(sign, nameX, y - 3, nameWidth);
+
+    const dateLabel = 'DATE';
+    const dateX = nameX + nameWidth + 26;
+    sign.drawText(dateLabel, { x: dateX, y, size: 9, font: bold, color: INK });
+    const dateValueX = dateX + bold.widthOfTextAtSize(dateLabel, 9) + 8;
+    const savedDate = this.clean(fields.savedDate);
+    if (savedDate) {
+      sign.drawText(savedDate, { x: dateValueX, y, size: 9, font, color: INK });
+    }
+    rule(sign, dateValueX, y - 3, Math.max(60, width - margin - dateValueX));
+
+    const fileName = `Calyvia-${(CLINICAL_FORM_NAMES[ClinicalFormType.FAMILY_CONJOINT] || 'Family-Conjoint-Form').replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+    this.stampDocument(doc, font, ClinicalFormType.FAMILY_CONJOINT, data.audit);
+    return { bytes: await doc.save(), fileName };
+  }
+
   async generate(data: {
     formType: ClinicalFormType;
     fields: Record<string, any>;
@@ -710,6 +892,9 @@ export class ClinicalFormPdfService {
     const { formType } = data;
     if (formType === ClinicalFormType.PSYCHIATRIC_ASSESSMENT) {
       return this.generatePsychiatricAssessment(data);
+    }
+    if (formType === ClinicalFormType.FAMILY_CONJOINT) {
+      return this.generateFamilyConjoint(data);
     }
     const template = this.templateBytes(TEMPLATES[formType]);
     const fileName = `Calyvia-${(CLINICAL_FORM_NAMES[formType] || formType).replace(
@@ -744,19 +929,35 @@ export class ClinicalFormPdfService {
     }
 
     const recordedAt = new Date();
+    this.stampDocument(doc, font, formType, data.audit, recordedAt);
+
+    return { bytes: await doc.save(), fileName };
+  }
+
+  /**
+   * Records who the document belongs to in its metadata and footers the audit
+   * line. Every generated form gets this whichever drawing path produced it.
+   */
+  private stampDocument(
+    doc: PDFDocument,
+    font: PDFFont,
+    formType: ClinicalFormType,
+    audit?: { userId?: string; patientId?: string },
+    recordedAt: Date = new Date(),
+  ): void {
     doc.setTitle(`Calyvia - ${CLINICAL_FORM_NAMES[formType] || formType}`);
     doc.setSubject(
       [
         'Calyvia Wellness Center clinical form',
-        data.audit?.patientId ? `patient ${data.audit.patientId}` : '',
-        data.audit?.userId ? `recorded by ${data.audit.userId}` : '',
+        audit?.patientId ? `patient ${audit.patientId}` : '',
+        audit?.userId ? `recorded by ${audit.userId}` : '',
         recordedAt.toISOString(),
       ]
         .filter(Boolean)
         .join(' | '),
     );
     doc.setKeywords(
-      ['calyvia', 'clinical-form', formType, data.audit?.patientId, data.audit?.userId].filter(
+      ['calyvia', 'clinical-form', formType, audit?.patientId, audit?.userId].filter(
         Boolean,
       ) as string[],
     );
@@ -765,8 +966,6 @@ export class ClinicalFormPdfService {
     doc.setCreationDate(recordedAt);
     doc.setModificationDate(recordedAt);
 
-    this.auditFooter(doc.getPage(doc.getPageCount() - 1), font, data.audit);
-
-    return { bytes: await doc.save(), fileName };
+    this.auditFooter(doc.getPage(doc.getPageCount() - 1), font, audit);
   }
 }

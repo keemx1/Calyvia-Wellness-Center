@@ -23,6 +23,7 @@ describe('ClinicalFormPdfService', () => {
       'BIO_PSYCHOSOCIAL_INTAKE',
       'COUNSELLING_CONSENT',
       'COUNSELLING_SESSION_PLAN',
+      'FAMILY_CONJOINT',
       'PSYCHIATRIC_ASSESSMENT',
       'SOAP_NOTES',
     ]);
@@ -159,6 +160,56 @@ describe('ClinicalFormPdfService', () => {
     expect(pdf.getPageCount()).toBe(1);
     expect(pdf.getPage(0).getWidth()).toBeCloseTo(841.7, 1);
     expect(pdf.getPage(0).getHeight()).toBeCloseTo(595.3, 1);
+  });
+
+  it('renders the family conjoint form with the date it was recorded', async () => {
+    const result = await service.generate({
+      formType: ClinicalFormType.FAMILY_CONJOINT,
+      fields: {
+        clientName: 'Amina Otieno',
+        familyMember1: 'Peter Otieno (husband)',
+        familyMember2: 'Mary Otieno (mother)',
+        familyMember3: 'Grace Otieno (sister)',
+        familyMember4: '',
+        familyMember5: '',
+        issuesRaised:
+          'Family described the impact of the client’s drinking on the household.\nMother spoke about lost trust; the client acknowledged it without defensiveness.',
+        conclusion: 'Family agreed to support the aftercare plan and attend the next session.',
+        therapistName: 'Grace Wanjiku',
+        savedDate: '2026-12-07',
+      },
+      audit: { userId: 'staff-1', patientId: 'patient-1' },
+    });
+
+    expectHeader(result.bytes);
+    expect(result.fileName).toContain('Calyvia-');
+
+    const pdf = await PDFDocument.load(result.bytes);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.4, 1);
+    expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.6, 1);
+    expect(pdf.getSubject()).toContain('patient patient-1');
+    expect(pdf.getSubject()).toContain('recorded by staff-1');
+    expect(pdf.getKeywords()).toContain('FAMILY_CONJOINT');
+  });
+
+  it('flows a long family session onto further pages rather than cutting it off', async () => {
+    const long = Array.from({ length: 40 }, (_, index) => `Issue ${index + 1} discussed at length.`).join('\n');
+    const result = await service.generate({
+      formType: ClinicalFormType.FAMILY_CONJOINT,
+      fields: {
+        issuesRaised: long,
+        conclusion: 'Follow-up family session to be scheduled.',
+        therapistName: 'Grace Wanjiku',
+        savedDate: '2026-12-07',
+      },
+    });
+
+    const pdf = await PDFDocument.load(result.bytes);
+    expect(pdf.getPageCount()).toBeGreaterThan(1);
+    for (const page of pdf.getPages()) {
+      expect(page.getWidth()).toBeCloseTo(595.4, 1);
+    }
   });
 
   it('still produces a readable PDF when every answer is blank', async () => {

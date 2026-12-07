@@ -4,6 +4,12 @@ export enum ClinicalFormType {
   SOAP_NOTES = 'SOAP_NOTES',
   COUNSELLING_SESSION_PLAN = 'COUNSELLING_SESSION_PLAN',
   PSYCHIATRIC_ASSESSMENT = 'PSYCHIATRIC_ASSESSMENT',
+  /**
+   * One per family session. Unlike the other types a family conjoint form is
+   * never merged into a previous one: every session keeps its own row, its own
+   * PDF and its own saved date.
+   */
+  FAMILY_CONJOINT = 'FAMILY_CONJOINT',
 }
 
 /** Only these types may be created going forward. */
@@ -19,6 +25,7 @@ export const CLINICAL_FORM_NAMES: Record<string, string> = {
   [ClinicalFormType.SOAP_NOTES]: 'SOAP Notes',
   [ClinicalFormType.COUNSELLING_SESSION_PLAN]: 'Counselling Session Plan',
   [ClinicalFormType.PSYCHIATRIC_ASSESSMENT]: 'Psychiatric Assessment',
+  [ClinicalFormType.FAMILY_CONJOINT]: 'Family Conjoint Form',
 
   // Legacy types retained for historical rows only.
   TREATMENT_DISCHARGE_SUMMARY: 'Treatment Discharge Summary',

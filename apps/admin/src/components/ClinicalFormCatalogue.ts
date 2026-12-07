@@ -2,7 +2,8 @@ export type ClinicalFormType =
   | 'BIO_PSYCHOSOCIAL_INTAKE'
   | 'COUNSELLING_CONSENT'
   | 'SOAP_NOTES'
-  | 'COUNSELLING_SESSION_PLAN';
+  | 'COUNSELLING_SESSION_PLAN'
+  | 'FAMILY_CONJOINT';
 
 export interface ClinicalFormField {
   key: string;
@@ -303,6 +304,37 @@ export const CLINICAL_FORM_DEFINITIONS: ClinicalFormDefinition[] = [
     ],
     signatures: [{ key: 'clientSignature', label: 'Client signature (once, at the end)', required: true }],
   },
+  {
+    type: 'FAMILY_CONJOINT',
+    title: 'Family Conjoint Form',
+    description:
+      'One form per family session: who was present, the issues raised, and the conclusion. Every session is saved as its own document, dated the day it was recorded.',
+    sections: [
+      {
+        title: 'Family members present',
+        fields: [
+          text('familyMember1', 'Family member 1'),
+          text('familyMember2', 'Family member 2'),
+          text('familyMember3', 'Family member 3'),
+          text('familyMember4', 'Family member 4'),
+          text('familyMember5', 'Family member 5'),
+        ],
+      },
+      {
+        title: 'Issues raised',
+        fields: [area('issuesRaised', 'Issues raised', 8)],
+      },
+      {
+        title: 'Conclusion',
+        fields: [area('conclusion', 'Conclusion', 4)],
+      },
+      {
+        title: 'Therapist',
+        fields: [text('therapistName', 'Therapist’s name')],
+      },
+    ],
+    signatures: [],
+  },
 ];
 
 export const clinicalFormDefinition = (type: ClinicalFormType) =>
@@ -335,6 +367,7 @@ export const prefillClinicalFormValues = (
   type: ClinicalFormType,
   patient: any,
   admission?: any,
+  therapist?: string,
 ): Record<string, string> => {
   const today = isoDate(new Date());
   const name = patientName(patient);
@@ -377,6 +410,20 @@ export const prefillClinicalFormValues = (
         admissionDate: admitted,
         counsellorName: '',
         notes: '',
+      };
+    case 'FAMILY_CONJOINT':
+      // Every session starts blank: a new family session must not inherit the
+      // answers of the last one. Only the therapist is carried in, and that can
+      // be corrected if someone else ran the session.
+      return {
+        familyMember1: '',
+        familyMember2: '',
+        familyMember3: '',
+        familyMember4: '',
+        familyMember5: '',
+        issuesRaised: '',
+        conclusion: '',
+        therapistName: therapist || '',
       };
     default:
       return common;

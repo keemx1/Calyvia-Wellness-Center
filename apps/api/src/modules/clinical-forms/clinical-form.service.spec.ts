@@ -185,4 +185,63 @@ describe('ClinicalFormService', () => {
       expect.objectContaining({ audit: { userId: 'staff-9', patientId: 'pt-1' } }),
     );
   });
+
+  describe('Family Conjoint Form', () => {
+    const familySession = (over: Record<string, any> = {}) => ({
+      patientId: 'pt-1',
+      formType: ClinicalFormType.FAMILY_CONJOINT,
+      formData: { familyMember1: 'Peter Otieno', therapistName: 'Grace Wanjiku', ...over },
+    });
+
+    it('keeps every family session as its own record', async () => {
+      await service.create(familySession({ issuesRaised: 'First session' }) as any, { userId: 'staff-1' });
+      await service.create(familySession({ conclusion: 'Second session' }) as any, { userId: 'staff-1' });
+
+      // Two sessions, two records. The second is not merged into the first.
+      expect(rows).toHaveLength(2);
+      expect(repository.create).toHaveBeenCalledTimes(2);
+      expect(repository.update).not.toHaveBeenCalled();
+      expect(rows[0].id).not.toBe(rows[1].id);
+
+      // Each keeps its own answers.
+      expect(rows[0].formData.issuesRaised).toBe('First session');
+      expect(rows[1].formData.conclusion).toBe('Second session');
+    });
+
+    it('keeps every session PDF instead of superseding the last one', async () => {
+      await service.create(familySession({ issuesRaised: 'First session' }) as any);
+      await service.create(familySession({ issuesRaised: 'Second session' }) as any);
+
+      // The intake replaces its PDF; a family session must not, or only the
+      // newest session would still be downloadable.
+      expect(storage.remove).not.toHaveBeenCalled();
+      expect(rows[0].pdfStoragePath).not.toBe(rows[1].pdfStoragePath);
+    });
+
+    it('stamps the date it was saved, and does not accept one', async () => {
+      const saved = await service.create(familySession({ savedDate: '1999-01-01' }) as any);
+
+      const now = new Date();
+      const pad = (value: number) => String(value).padStart(2, '0');
+      expect(saved.formData.savedDate).toBe(
+        `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+      );
+    });
+
+    it('refuses to save a session with nothing recorded', async () => {
+      await expect(
+        service.create({
+          patientId: 'pt-1',
+          formType: ClinicalFormType.FAMILY_CONJOINT,
+          formData: { therapistName: 'Grace Wanjiku' },
+        } as any),
+      ).rejects.toThrow(/who was present/);
+    });
+
+    it('clears the plan and SOAP rows so a session cannot inherit them', async () => {
+      const saved = await service.create(familySession({ weeks: [{ weekNo: 1 }], sessions: [{ sessionNo: '1' }] }) as any);
+      expect(saved.formData.weeks).toBeUndefined();
+      expect(saved.formData.sessions).toBeUndefined();
+    });
+  });
 });

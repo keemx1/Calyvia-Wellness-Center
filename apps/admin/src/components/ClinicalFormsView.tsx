@@ -12,6 +12,7 @@ import {
   type ClinicalFormType,
 } from './ClinicalFormCatalogue';
 import { SignatureCapture, type SignatureValue } from './ProgrammeAdmissionWizard';
+import { useAuth } from './AuthContext';
 
 interface ClinicalFormsViewProps {
   token: string | null;
@@ -48,6 +49,7 @@ const DAY_MS = 24 * 3600 * 1000;
 const SAVE_LABELS: Partial<Record<ClinicalFormType, string>> = {
   SOAP_NOTES: 'Save session & PDF',
   COUNSELLING_SESSION_PLAN: 'Save plan details & PDF',
+  FAMILY_CONJOINT: 'Save session & PDF',
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -117,9 +119,13 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [planDetailsEditable, setPlanDetailsEditable] = useState(false);
 
+  const { user } = useAuth();
   const headers = useMemo(() => ({ Authorization: `Bearer ${token || ''}` }), [token]);
   const definition: ClinicalFormDefinition = clinicalFormDefinition(formType);
   const patientId = patient?.id;
+  // The therapist's name is prefilled from the signed-in clinician and can be
+  // corrected if someone else ran the session.
+  const therapistName = user?.fullName || '';
 
   const savedRow = useCallback(
     (type: ClinicalFormType) => forms.find((form) => form.formType === type) || null,
@@ -165,7 +171,7 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
   const prepare = (type: ClinicalFormType) => {
     const row = savedRow(type);
     const stored = row?.formData || {};
-    const prefill = prefillClinicalFormValues(type, patient, admissions[0]);
+    const prefill = prefillClinicalFormValues(type, patient, admissions[0], therapistName);
 
     let next: Record<string, string> = { ...prefill };
     if (type === 'BIO_PSYCHOSOCIAL_INTAKE' && row) {
@@ -348,6 +354,38 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
         ...compact(values, ['serviceUserCode']),
         sessions: [...savedSessions, entry],
       };
+    }
+
+    if (formType === 'FAMILY_CONJOINT') {
+      // A family session is its own record. Deliberately handled before the
+      // session-plan fall-through below, which would otherwise submit this form
+      // as a plan. Each save is a new entry, so nothing is carried in from the
+      // previous session and nothing is merged into it.
+      const formData = compact(values, [
+        'familyMember1',
+        'familyMember2',
+        'familyMember3',
+        'familyMember4',
+        'familyMember5',
+        'issuesRaised',
+        'conclusion',
+        'therapistName',
+      ]);
+      const hasContent = [
+        'familyMember1',
+        'familyMember2',
+        'familyMember3',
+        'familyMember4',
+        'familyMember5',
+        'issuesRaised',
+        'conclusion',
+      ].some((key) => formData[key]);
+      if (!hasContent) {
+        throw new Error(
+          'Record who was present, an issue raised, or the conclusion before saving the family session.',
+        );
+      }
+      return formData;
     }
 
     // Counselling Session Plan: the saved weeks, plus the one week being saved now.
@@ -785,7 +823,9 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
                       ? 'Add session'
                       : form.formType === 'COUNSELLING_SESSION_PLAN'
                         ? 'Add weeks'
-                        : 'Edit';
+                        : form.formType === 'FAMILY_CONJOINT'
+                          ? 'New session'
+                          : 'Edit';
                   return (
                     <tr key={form.id} className="border-b border-border/60 last:border-0">
                       <td className="px-4 py-3">
@@ -936,7 +976,9 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
                     ? 'Saved weeks stay locked. The client signs once, at the end.'
                     : formType === 'COUNSELLING_CONSENT'
                       ? 'Consent is recorded once per patient.'
-                      : 'Signatures are drawn, typed full name, and recorded with your staff account.'}
+                      : formType === 'FAMILY_CONJOINT'
+                        ? 'Each save records a separate family session, dated the day it was saved. Earlier sessions are kept as they were recorded.'
+                        : 'Signatures are drawn, typed full name, and recorded with your staff account.'}
               </p>
               <div className="flex items-center gap-2">
                 <button
