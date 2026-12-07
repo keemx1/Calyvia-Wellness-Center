@@ -84,6 +84,67 @@ const EMPTY_FORM: FormState = {
 };
 
 /** Plain-text editor format: one paragraph per line, "- item" for bullet lists. */
+/**
+ * What the website will show for a video link. Mirrors `describeEmbed` in the
+ * API so staff can see the result before saving, rather than discovering it on
+ * the live site.
+ */
+type EmbedSnippet = {
+  provider: 'YOUTUBE' | 'VIMEO' | 'TIKTOK' | 'FACEBOOK';
+  label: string;
+  embedUrl: string;
+  watchUrl: string;
+} | null;
+
+function describeEmbedLink(value: string): EmbedSnippet {
+  const input = (value || '').trim();
+  if (!input) return null;
+  let match = input.match(
+    /^https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{6,})/i,
+  );
+  if (match) {
+    return {
+      provider: 'YOUTUBE',
+      label: 'YouTube',
+      embedUrl: `https://www.youtube-nocookie.com/embed/${match[1]}`,
+      watchUrl: `https://www.youtube.com/watch?v=${match[1]}`,
+    };
+  }
+  match = input.match(/^https?:\/\/(?:www\.)?vimeo\.com\/(?:video\/)?(\d{6,})/i);
+  if (match) {
+    return {
+      provider: 'VIMEO',
+      label: 'Vimeo',
+      embedUrl: `https://player.vimeo.com/video/${match[1]}`,
+      watchUrl: `https://vimeo.com/${match[1]}`,
+    };
+  }
+  match =
+    input.match(/^https?:\/\/(?:www\.|m\.)?tiktok\.com\/@[^/]+\/video\/(\d{5,})/i) ||
+    input.match(/^https?:\/\/(?:www\.)?tiktok\.com\/embed\/v2\/(\d{5,})/i);
+  if (match) {
+    return {
+      provider: 'TIKTOK',
+      label: 'TikTok',
+      embedUrl: `https://www.tiktok.com/embed/v2/${match[1]}`,
+      watchUrl: `https://www.tiktok.com/video/${match[1]}`,
+    };
+  }
+  if (
+    /^https?:\/\/(?:www\.|m\.)?(?:facebook\.com|fb\.com)\//i.test(input) &&
+    !/\/plugins\//i.test(input)
+  ) {
+    const canonical = input.split(/[?#]/)[0];
+    return {
+      provider: 'FACEBOOK',
+      label: 'Facebook',
+      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonical)}&show_text=0`,
+      watchUrl: canonical,
+    };
+  }
+  return null;
+}
+
 function bodyToBlocks(body: string) {
   const lines = body.split('\n').map((line) => line.trim()).filter(Boolean);
   const blocks: Array<{ type: string; text?: string; items?: string[] }> = [];
@@ -431,18 +492,75 @@ export function CmsManager() {
             </span>
           </label>
 
-          {form.type === CmsPostType.VLOG && (
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-foreground">Video link (YouTube or Vimeo) *</span>
-              <input
-                required
-                value={form.embedUrl}
-                onChange={(e) => updateForm({ embedUrl: e.target.value })}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
-                placeholder="https://www.youtube.com/watch?v=..."
-              />
-            </label>
-          )}
+          {form.type === CmsPostType.VLOG &&
+            (() => {
+              const snippet = describeEmbedLink(form.embedUrl);
+              return (
+                <div className="space-y-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-foreground">
+                      Video link (YouTube, Vimeo, TikTok or Facebook) *
+                    </span>
+                    <input
+                      required
+                      value={form.embedUrl}
+                      onChange={(e) => updateForm({ embedUrl: e.target.value })}
+                      className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground"
+                      placeholder="https://www.tiktok.com/@user/video/..."
+                    />
+                    <span className="block text-[11px] text-muted-foreground">
+                      Paste the full link from the address bar or the Share menu. Shortened links such as
+                      vm.tiktok.com or fb.watch carry no video id and cannot be embedded.
+                    </span>
+                  </label>
+
+                  {form.embedUrl.trim().length > 0 &&
+                    (snippet ? (
+                      <div className="rounded-xl border border-border bg-surface-subtle p-3">
+                        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                          Snippet shown on the website
+                        </p>
+                        <div className="mt-2 flex gap-3">
+                          {form.coverImageUrl ? (
+                            <img
+                              src={form.coverImageUrl}
+                              alt=""
+                              className="h-16 w-24 rounded-lg border border-border object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-16 w-24 items-center justify-center rounded-lg border border-dashed border-border text-[10px] text-muted-foreground">
+                              No cover
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-semibold text-primary">{snippet.label}</p>
+                            <p className="truncate text-xs font-semibold text-foreground">
+                              {form.title || 'Untitled vlog'}
+                            </p>
+                            <p className="line-clamp-2 text-[11px] text-muted-foreground">
+                              {form.summary ||
+                                'Add a summary so the website can show a short description.'}
+                            </p>
+                            <a
+                              href={snippet.watchUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-semibold text-primary underline"
+                            >
+                              Watch on {snippet.label}
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-destructive">
+                        That link is not a YouTube, Vimeo, TikTok or Facebook video. It will be
+                        rejected when you save.
+                      </p>
+                    ))}
+                </div>
+              );
+            })()}
 
           {form.type === CmsPostType.CAREER && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

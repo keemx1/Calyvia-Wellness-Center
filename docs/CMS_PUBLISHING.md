@@ -18,7 +18,9 @@ Staff can publish **career opportunities**, **vlogs** and **announcements** from
 - `/vlogs` and `/vlogs/:slug`
 - `/news` and `/news/:slug`
 
-Vlogs are embedded from `youtube-nocookie.com` or `player.vimeo.com` only. Arbitrary iframe URLs are rejected by the API and re-validated by the website before rendering.
+Vlogs accept YouTube, Vimeo, TikTok and Facebook links. Each is normalized server-side onto the provider's own embed host - `youtube-nocookie.com/embed/...`, `player.vimeo.com/video/...`, `tiktok.com/embed/v2/...` or `facebook.com/plugins/video.php?href=...`. Arbitrary iframe URLs are rejected by the API and re-validated by the website before rendering. Shortened links (`vm.tiktok.com`, `fb.watch`) carry no video id and are rejected with a message asking for the full link.
+
+The published post also carries `provider` and `watchUrl`, derived from the stored embed, so the site can render the vlog as a **snippet** - cover image, title, summary, platform name and a "Watch on ..." link - alongside or instead of the embedded player.
 
 ## One-time setup (required before publishing works)
 
@@ -65,7 +67,10 @@ No deployment configuration file was added or changed. The site continues to use
 - [ ] Create a draft in the portal → it is absent from `/cms/published`.
 - [ ] Publish it → Netlify build starts → `/careers/<slug>` (or `/vlogs/<slug>`, `/news/<slug>`) renders live.
 - [ ] Unpublish → the route shows "Content not found" after the next rebuild, and the sitemap entry is removed.
-- [ ] A Vlog post with a YouTube/Vimeo link renders an iframe with a privacy-friendly host; an invalid link is rejected on save.
+- [ ] A Vlog post with a YouTube, Vimeo, TikTok or Facebook link renders an iframe with a privacy-friendly host; an invalid link is rejected on save.
+- [ ] The `/vlogs` list renders a snippet card per post - cover image, title, summary, platform name and a "Watch on ..." link.
+
+> **Website repo (`keemx1/calyvia-website`)**: the embed allow-list in the CMS renderer must add `www.tiktok.com` and `www.facebook.com` alongside `www.youtube-nocookie.com` and `player.vimeo.com`, or the two new platforms will render blank. The snippet card reads `provider`, `watchUrl`, `coverImageUrl` and `summary` from `GET /api/v1/cms/published`, which are already returned.
 
 ## Owner-managed gallery images
 

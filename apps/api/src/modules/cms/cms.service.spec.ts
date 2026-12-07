@@ -1,6 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 import { CmsPostStatus, CmsPostType } from '@calyvia/shared';
-import { CmsService, normalizeEmbedUrl, sanitizeContent, slugify } from './cms.service';
+import {
+  CmsService,
+  describeEmbed,
+  embedProviderOf,
+  embedWatchUrlOf,
+  normalizeEmbedUrl,
+  sanitizeContent,
+  slugify,
+} from './cms.service';
 import { NetlifyPublishService } from './netlify-publish.service';
 
 const baseRow = {
@@ -72,6 +80,57 @@ describe('CmsService', () => {
     expect(() => normalizeEmbedUrl('https://evil.example/embed')).toThrow(
       BadRequestException,
     );
+  });
+
+  it('normalizes TikTok and Facebook links onto their own embed hosts', () => {
+    expect(normalizeEmbedUrl('https://www.tiktok.com/@calyvia/video/7301234567890123456')).toBe(
+      'https://www.tiktok.com/embed/v2/7301234567890123456',
+    );
+    expect(normalizeEmbedUrl('https://www.facebook.com/calyviawellness/videos/1234567890')).toBe(
+      `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+        'https://www.facebook.com/calyviawellness/videos/1234567890',
+      )}&show_text=0`,
+    );
+  });
+
+  it('refuses links that carry no video id, and anything that is not a video host', () => {
+    // Short links resolve to a page rather than an id, so there is nothing to
+    // embed and the site would render a blank frame.
+    expect(() => normalizeEmbedUrl('https://vm.tiktok.com/ZMabcdef/')).toThrow(BadRequestException);
+    expect(() => normalizeEmbedUrl('https://fb.watch/abc123/')).toThrow(BadRequestException);
+    expect(() => normalizeEmbedUrl('https://evil.example/video/1')).toThrow(BadRequestException);
+  });
+
+  it('never lets a Facebook plugin be pointed at another site', () => {
+    // A plugin URL is already an embed, not a link to a Facebook post.
+    expect(() =>
+      normalizeEmbedUrl('https://www.facebook.com/plugins/video.php?href=https://evil.example'),
+    ).toThrow(BadRequestException);
+  });
+
+  it('describes a link as a safe embed plus the link to watch it on its platform', () => {
+    const tiktok = describeEmbed('https://www.tiktok.com/@calyvia/video/7301234567890123456');
+    expect(tiktok.provider).toBe('TIKTOK');
+    expect(tiktok.watchUrl).toBe('https://www.tiktok.com/video/7301234567890123456');
+    expect(tiktok.providerLabel).toBe('TikTok');
+  });
+
+  it('reports the platform and watch link of a stored embed for the website snippet', () => {
+    expect(embedProviderOf('https://www.tiktok.com/embed/v2/7301234567890123456')).toBe('TIKTOK');
+    expect(embedWatchUrlOf('https://www.tiktok.com/embed/v2/7301234567890123456')).toBe(
+      'https://www.tiktok.com/video/7301234567890123456',
+    );
+
+    const facebookEmbed = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(
+      'https://www.facebook.com/calyviawellness/videos/1234567890',
+    )}&show_text=0`;
+    expect(embedProviderOf(facebookEmbed)).toBe('FACEBOOK');
+    expect(embedWatchUrlOf(facebookEmbed)).toBe(
+      'https://www.facebook.com/calyviawellness/videos/1234567890',
+    );
+
+    expect(embedProviderOf(null)).toBeNull();
+    expect(embedWatchUrlOf('https://evil.example/x')).toBeNull();
   });
 
   it('generates safe slugs', () => {

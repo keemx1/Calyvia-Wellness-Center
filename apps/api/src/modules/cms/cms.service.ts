@@ -58,26 +58,135 @@ export function sanitizeContent(blocks: unknown): CmsBlock[] {
 }
 
 /**
- * Accepts normal YouTube/Vimeo links and returns a privacy-friendly embed URL.
- * Anything else is rejected so the public site never renders an arbitrary iframe.
+ * Video sources the public website is allowed to embed. Anything else is
+ * rejected on save, so the site can never be made to render an arbitrary
+ * iframe. Each provider's own embed host is used, never the page itself.
  */
-export function normalizeEmbedUrl(input: string): string {
-  const value = input.trim();
+export type EmbedProvider = 'YOUTUBE' | 'VIMEO' | 'TIKTOK' | 'FACEBOOK';
+
+export interface EmbedDescriptor {
+  provider: EmbedProvider;
+  /** Privacy-friendly iframe source on the provider's own embed host. */
+  embedUrl: string;
+  /** The link to the video on its own platform, for a "watch" button. */
+  watchUrl: string;
+  /** Short platform name for a snippet card. */
+  providerLabel: string;
+}
+
+const PROVIDER_LABELS: Record<EmbedProvider, string> = {
+  YOUTUBE: 'YouTube',
+  VIMEO: 'Vimeo',
+  TIKTOK: 'TikTok',
+  FACEBOOK: 'Facebook',
+};
+
+/** Hosts an embedded video may be loaded from. The website re-checks this. */
+export const EMBED_HOSTS = [
+  'www.youtube-nocookie.com',
+  'player.vimeo.com',
+  'www.tiktok.com',
+  'www.facebook.com',
+];
+
+/**
+ * Accepts a normal YouTube, Vimeo, TikTok or Facebook link and describes it as
+ * a safe embed plus the link to watch it on its own platform. Anything else is
+ * rejected so the public site never renders an arbitrary iframe.
+ */
+export function describeEmbed(input: string): EmbedDescriptor {
+  const value = String(input ?? '').trim();
+  if (!value) throw new BadRequestException('A video link is required.');
+
+  // YouTube: watch, short, embed and privacy-enhanced forms.
   let match = value.match(
     /^https?:\/\/(?:www\.)?(?:youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/embed\/|youtube-nocookie\.com\/embed\/)([A-Za-z0-9_-]{6,})/i,
   );
   if (match) {
-    return `https://www.youtube-nocookie.com/embed/${match[1]}`;
+    const id = match[1];
+    return {
+      provider: 'YOUTUBE',
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}`,
+      watchUrl: `https://www.youtube.com/watch?v=${id}`,
+      providerLabel: PROVIDER_LABELS.YOUTUBE,
+    };
   }
-  match = value.match(
-    /^https?:\/\/(?:www\.)?vimeo\.com\/(?:video\/)?(\d{6,})/i,
-  );
+
+  // Vimeo
+  match = value.match(/^https?:\/\/(?:www\.)?vimeo\.com\/(?:video\/)?(\d{6,})/i);
   if (match) {
-    return `https://player.vimeo.com/video/${match[1]}`;
+    return {
+      provider: 'VIMEO',
+      embedUrl: `https://player.vimeo.com/video/${match[1]}`,
+      watchUrl: `https://vimeo.com/${match[1]}`,
+      providerLabel: PROVIDER_LABELS.VIMEO,
+    };
   }
+
+  // TikTok: the profile video link and the embed link both carry the video id.
+  match =
+    value.match(/^https?:\/\/(?:www\.|m\.)?tiktok\.com\/@[^/]+\/video\/(\d{5,})/i) ||
+    value.match(/^https?:\/\/(?:www\.)?tiktok\.com\/embed\/v2\/(\d{5,})/i);
+  if (match) {
+    return {
+      provider: 'TIKTOK',
+      embedUrl: `https://www.tiktok.com/embed/v2/${match[1]}`,
+      watchUrl: `https://www.tiktok.com/video/${match[1]}`,
+      providerLabel: PROVIDER_LABELS.TIKTOK,
+    };
+  }
+
+  // Facebook: the official video plugin takes the link to the post rather than
+  // an id, so the canonical address is kept and wrapped in the plugin. Only a
+  // facebook.com address is ever accepted, so the plugin cannot be pointed at
+  // another site.
+  if (/^https?:\/\/(?:www\.|m\.)?(?:facebook\.com|fb\.com)\//i.test(value) && !/\/plugins\//i.test(value)) {
+    const canonical = value.split(/[?#]/)[0];
+    return {
+      provider: 'FACEBOOK',
+      embedUrl: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(canonical)}&show_text=0`,
+      watchUrl: canonical,
+      providerLabel: PROVIDER_LABELS.FACEBOOK,
+    };
+  }
+
   throw new BadRequestException(
-    'Video link must be a valid YouTube or Vimeo URL.',
+    'Video link must be a YouTube, Vimeo, TikTok or Facebook URL. Paste the full link from the address bar or the Share menu, not a shortened one.',
   );
+}
+
+export function normalizeEmbedUrl(input: string): string {
+  return describeEmbed(input).embedUrl;
+}
+
+/** Which platform a stored embed URL came from, for the snippet on the site. */
+export function embedProviderOf(embedUrl: string | null | undefined): EmbedProvider | null {
+  const url = String(embedUrl || '');
+  if (/youtube-nocookie\.com\/embed\//i.test(url)) return 'YOUTUBE';
+  if (/player\.vimeo\.com\/video\//i.test(url)) return 'VIMEO';
+  if (/tiktok\.com\/embed\//i.test(url)) return 'TIKTOK';
+  if (/facebook\.com\/plugins\//i.test(url)) return 'FACEBOOK';
+  return null;
+}
+
+/** The link to watch a stored embed on its own platform. */
+export function embedWatchUrlOf(embedUrl: string | null | undefined): string | null {
+  const url = String(embedUrl || '');
+  let match = url.match(/youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]+)/i);
+  if (match) return `https://www.youtube.com/watch?v=${match[1]}`;
+  match = url.match(/player\.vimeo\.com\/video\/(\d+)/i);
+  if (match) return `https://vimeo.com/${match[1]}`;
+  match = url.match(/tiktok\.com\/embed\/v2\/(\d+)/i);
+  if (match) return `https://www.tiktok.com/video/${match[1]}`;
+  match = url.match(/facebook\.com\/plugins\/video\.php\?href=([^&]+)/i);
+  if (match) {
+    try {
+      return decodeURIComponent(match[1]);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export function slugify(input: string): string {
@@ -114,6 +223,11 @@ function mapCmsPost(row: any): any {
     content,
     coverImageUrl: row.cover_image_url || null,
     embedUrl: row.embed_url || null,
+    // Derived from the stored embed so the website can render a snippet card -
+    // platform name and a link to watch on the platform - without having to
+    // parse the embed URL itself.
+    provider: embedProviderOf(row.embed_url),
+    watchUrl: embedWatchUrlOf(row.embed_url),
     location: row.location || null,
     employmentType: row.employment_type || null,
     applicationEmail: row.application_email || null,
