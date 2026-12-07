@@ -184,7 +184,9 @@ async function linkRequest<T>(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    const message = Array.isArray(body?.message) ? body.message.join(' ') : body?.message;
+    // Nest returns one string per failed validation rule. Separate them so a
+    // rejected field reads as two statements rather than one run-on sentence.
+    const message = Array.isArray(body?.message) ? body.message.join(' · ') : body?.message;
     throw new Error(typeof message === 'string' && message.trim() ? message : `Request failed (${res.status})`);
   }
   return res.json() as Promise<T>;

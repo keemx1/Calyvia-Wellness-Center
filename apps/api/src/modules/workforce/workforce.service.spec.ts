@@ -138,7 +138,12 @@ describe('WorkforceService', () => {
         recordType: 'JOB_CARD',
         status: 'Assigned',
         occurredAt: '2026-11-30',
-        data: { janitorMobileNumber: '0712345678' },
+        data: {
+          janitorName: 'Kim',
+          janitorMobileNumber: '0712345678',
+          location: 'Ward B',
+          duties: [{ title: 'Clean and mop all the beds' }, { title: 'Clean the wards' }],
+        },
       } as CreateWorkRecordDto;
 
       await expect(
@@ -159,11 +164,23 @@ describe('WorkforceService', () => {
       );
       expect(notifications.notifyUsers).toHaveBeenCalledWith(
         [{ id: 'janitor-1', phone: '0712345678' }],
-        expect.stringContaining('janitor job card'),
+        // The assignment message is the JANITOR_JOB_CARD template: written for
+        // the worker, with their name and the work in it. No internal ref.
+        'Hello Kim, a job card has been assigned to you for 2026-11-30 at Ward B. ' +
+          'Duties: Clean and mop all the beds; Clean the wards. ' +
+          'Please confirm with the Facility Manager. Questions? Call +254700534306.',
       );
+      // Neither message may quote the record key: it is an internal identifier
+      // and nothing a reader can act on.
+      for (const call of [
+        ...notifications.notifyUsers.mock.calls,
+        ...notifications.notifyRoles.mock.calls,
+      ]) {
+        expect(String(call[1])).not.toContain('card-new');
+      }
       expect(notifications.notifyRoles).toHaveBeenCalledWith(
         MANAGER_NOTIFY_ROLES,
-        expect.any(String),
+        expect.stringContaining('assigned to Kim'),
       );
     });
 

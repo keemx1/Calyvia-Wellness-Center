@@ -133,7 +133,13 @@ export class JobCardLinkService {
    * must be assigned to a registered casual labourer.
    */
   async createLink(actor: { id?: string }, dto: CreateJobCardLinkDto) {
-    const card = await this.findCard(dto.jobCardId);
+    // The job card is named by the route; the body field is optional. Guard it
+    // here as well so a direct call cannot fall through to an empty lookup.
+    const jobCardId = String(dto?.jobCardId ?? '').trim();
+    if (!jobCardId) {
+      throw new BadRequestException('A job card must be named in the route: POST /job-cards/:id/links.');
+    }
+    const card = await this.findCard(jobCardId);
     const worker = await this.assertCasualWorker(card);
 
     const days = Math.min(MAX_LINK_DAYS, Math.max(1, Number(dto.expiresInDays) || DEFAULT_LINK_DAYS));
@@ -174,12 +180,30 @@ export class JobCardLinkService {
       recipientType: 'STAFF',
       variables: {
         worker_name: worker.name,
-        location: String(card?.data?.location ?? card?.data?.location ?? 'the facility'),
-        duties: String(card?.data?.dutiesSummary ?? card?.data?.duties ?? 'your assigned duties'),
+        location: this.locationText(card),
+        duties: this.dutiesText(card),
         link: url,
         facility: FACILITY_NAME,
       },
     });
+  }
+
+  /** Where the work is, in words. */
+  private locationText(card: any): string {
+    return String(card?.data?.location ?? '').trim() || 'the facility';
+  }
+
+  /**
+   * The duties as one readable line. `dutiesSummary` is the pre-written summary;
+   * `duties` is the tick list of `{ title, status }` objects, which would
+   * otherwise render as "[object Object]".
+   */
+  private dutiesText(card: any): string {
+    const summary = String(card?.data?.dutiesSummary ?? '').trim();
+    if (summary) return summary;
+    const duties = Array.isArray(card?.data?.duties) ? card.data.duties : [];
+    const titles = duties.map((duty: any) => String(duty?.title ?? '').trim()).filter(Boolean);
+    return titles.length ? titles.join('; ') : 'your assigned duties';
   }
 
   /** Management withdraws a link, for example when someone leaves mid-week. */

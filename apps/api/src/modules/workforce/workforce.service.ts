@@ -9,9 +9,29 @@ import {
 import { KenyaUtils, UserRole } from '@calyvia/shared';
 import { PrismaService } from '../../database/prisma.service';
 import { CommunicationService } from '../communication/communication.service';
+import { DEFAULT_SMS_TEMPLATES, renderSmsTemplate } from '../communication/sms-templates';
 
 const CALYVIA_FACILITY = 'Calyvia Wellness Center';
 const CALYVIA_PHONE = '+254700534306';
+
+/** Where the job card is to be worked, in words a reader can use. */
+function jobCardLocation(data: Record<string, any>): string {
+  const location = String(data?.location ?? data?.site ?? '').trim();
+  return location || 'the facility';
+}
+
+/**
+ * The duties as one readable line. `dutiesSummary` is the pre-written summary;
+ * `duties` is the tick list of `{ title, status }` objects, so it has to be
+ * reduced to its titles rather than stringified.
+ */
+function jobCardDutiesText(data: Record<string, any>): string {
+  const summary = String(data?.dutiesSummary ?? '').trim();
+  if (summary) return summary;
+  const duties = listDuties(data);
+  const titles = duties.map((duty) => String(duty?.title ?? '').trim()).filter(Boolean);
+  return titles.length ? titles.join('; ') : 'your assigned duties';
+}
 import {
   CHEF,
   DIRECTOR_ROLES,
@@ -121,6 +141,37 @@ export class WorkforceService {
     } catch {
       this.logger.warn('Workforce alert could not be prepared.');
     }
+  }
+
+  /**
+   * The message a janitor gets when work is assigned to them. It is the
+   * JANITOR_JOB_CARD template — their name, the date, the place and the duties
+   * — sent through the ordinary template path so wording edited in Messaging
+   * settings is honoured. Nothing renders the record key.
+   *
+   * The template is rendered here as a fallback so the words are the same when
+   * no messaging service is wired, and so a worker who has no phone on file but
+   * does have an account can still be reached through their user record.
+   */
+  private async sendJobCardAssignedSms(
+    selectors: Array<{ id?: string | null; phone?: string | null }>,
+    variables: Record<string, string>,
+  ): Promise<void> {
+    const target = selectors.map((selector) => selector?.phone).find(Boolean);
+
+    if (this.communication?.notifyQuietly && target) {
+      await this.communication.notifyQuietly({
+        recipient: target,
+        templateKey: 'JANITOR_JOB_CARD',
+        recipientType: 'STAFF',
+        variables,
+      });
+      return;
+    }
+
+    const template = DEFAULT_SMS_TEMPLATES.find((entry) => entry.key === 'JANITOR_JOB_CARD');
+    if (!template) return;
+    await this.safeNotifyUsers(selectors, renderSmsTemplate(template, variables));
   }
 
   private assertManagerCreatedRecord(
@@ -442,12 +493,21 @@ export class WorkforceService {
     }
     if (domain === WorkforceDomainEnum.JANITOR && dto.recordType === 'JOB_CARD') {
       const janitorPhone = data.janitorMobileNumber ?? data.janitorMobile ?? data.phone ?? null;
-      await this.safeNotifyUsers(
-        [{ id: assignedTo, phone: janitorPhone }],
-        `New janitor job card${id ? ` (${id})` : ''} assigned for ${dayOf(dto.occurredAt) || 'an upcoming visit'}.`,
-      );
+      const janitorName = String(data.janitorName ?? '').trim();
+      const variables = {
+        janitor_name: janitorName || 'there',
+        date: dayOf(dto.occurredAt) || 'an upcoming date',
+        location: jobCardLocation(data),
+        duties: jobCardDutiesText(data),
+        phone: CALYVIA_PHONE,
+        facility: CALYVIA_FACILITY,
+      };
+      await this.sendJobCardAssignedSms([{ id: assignedTo, phone: janitorPhone }], variables);
+      // The record key stays out of both messages. It is an internal identifier,
+      // nothing a reader can act on, and the date, place and duties already
+      // identify the card unambiguously.
       await this.notifyManagers(
-        `Janitor job card${id ? ` (${id})` : ''} was created and sent to the assigned janitor.`,
+        `A janitor job card has been created${janitorName ? ` and assigned to ${janitorName}` : ''} for ${variables.date} at ${variables.location}. Duties: ${variables.duties}`,
       );
     }
     if (domain === WorkforceDomainEnum.CHEF && dto.recordType === 'REQUISITION') {
