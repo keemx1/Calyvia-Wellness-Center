@@ -49,13 +49,6 @@ export class JobCardLinkService {
     return (this.prisma as any)?.staffOperation;
   }
 
-  private fullName(row: any): string {
-    return [row?.firstName ?? row?.first_name, row?.middleName ?? row?.middle_name, row?.surname]
-      .map((part) => String(part ?? '').trim())
-      .filter(Boolean)
-      .join(' ');
-  }
-
   private async findCard(jobCardId: string): Promise<any> {
     const card = this.cardRepo()?.findUnique ? await this.cardRepo().findUnique({ where: { id: jobCardId } }) : null;
     if (!card) throw new NotFoundException(`Job card ${jobCardId} not found.`);
@@ -63,37 +56,24 @@ export class JobCardLinkService {
   }
 
   /**
-   * Magic links are for casual labourers only. The worker is looked up in the
-   * personnel files by the name on the job card, and must be registered as
-   * Casual work — anyone else uses the normal login.
+   * The person the job card names, and the number their link goes to - both
+   * read straight off the card. A casual labourer is not a system user and does
+   * not need a personnel file to be given their work.
    */
-  private async assertCasualWorker(card: any): Promise<{ name: string; phone: string }> {
-    const janitorName = String(card?.data?.janitorName ?? '').trim();
-    if (!janitorName) {
+  private workerFromCard(card: any): { name: string; phone: string } {
+    const name = String(card?.data?.janitorName ?? '').trim();
+    if (!name) {
       throw new BadRequestException('This job card has no named worker to send a link to.');
     }
-
-    const registrations = this.prisma?.staffRegistration?.findMany
-      ? (await this.prisma.staffRegistration.findMany({ take: 500 })) ?? []
-      : [];
-    const match = registrations.find(
-      (row: any) => this.fullName(row).toLowerCase() === janitorName.toLowerCase(),
-    );
-
-    if (!match) {
+    const phone = String(
+      card?.data?.janitorMobileNumber ?? card?.data?.janitorMobile ?? card?.data?.phone ?? '',
+    ).trim();
+    if (!phone) {
       throw new BadRequestException(
-        `"${janitorName}" has no personnel file. Open Staff Registration, create their personnel file, and under Employment set Employment type to "Casual". A phone number is needed there too, as that is where the job-card link is sent.`,
+        `Add a phone number for ${name} on the job card before sending a link - that is where it is sent.`,
       );
     }
-    const employmentType = String(match.employmentType ?? match.employment_type ?? '').toLowerCase();
-    if (employmentType !== 'casual') {
-      throw new BadRequestException(
-        `A job-card link is for casual labourers only. "${janitorName}" is registered as ${employmentType || 'an unrecorded employment type'}; give them a system login instead. If they are engaged as casual labour, change Employment > Employment type to "Casual" in their Staff Registration file.`,
-      );
-    }
-
-    const phone = String(card?.data?.janitorMobileNumber ?? card?.data?.janitorMobile ?? card?.data?.phone ?? '').trim();
-    return { name: janitorName, phone };
+    return { name, phone };
   }
 
   private isExpired(row: any): boolean {
@@ -140,7 +120,7 @@ export class JobCardLinkService {
       throw new BadRequestException('A job card must be named in the route: POST /job-cards/:id/links.');
     }
     const card = await this.findCard(jobCardId);
-    const worker = await this.assertCasualWorker(card);
+    const worker = this.workerFromCard(card);
 
     const days = Math.min(MAX_LINK_DAYS, Math.max(1, Number(dto.expiresInDays) || DEFAULT_LINK_DAYS));
     const token = randomBytes(16).toString('base64url');

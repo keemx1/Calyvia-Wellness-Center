@@ -1083,7 +1083,7 @@ export default function JanitorWorkspace({
   const renderJobCardLinks = () => (
     <Panel
       title="Casual labourer job-card links"
-      subtitle="Send a casual labourer a link to their job card by SMS. They open it, tick their duties and mark the work done — no login needed."
+      subtitle="Send a casual labourer a link to their job card by SMS, to the phone number on the card. No personnel file and no login needed - they open it, tick their duties and mark the work done."
     >
       {linkError && (
         <div className="mb-3 rounded-xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs text-destructive">

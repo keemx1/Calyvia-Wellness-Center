@@ -43,7 +43,6 @@ describe('JobCardLinkService', () => {
     links = [];
     cards = [card];
     let counter = 0;
-
     prisma = {
       jobCardLink: {
         findMany: jest.fn(async ({ where }: any) =>
@@ -97,23 +96,40 @@ describe('JobCardLinkService', () => {
     );
   });
 
-  it('refuses a link for anyone who is not a casual labourer', async () => {
+  it('sends the link using only the job card, whatever a personnel file says', async () => {
+    // A casual labourer is not a system user. Nothing about them is looked up
+    // in Staff Registration: the name and number on the card are enough to send
+    // their work, so a registered employee is not blocked either.
     prisma.staffRegistration.findMany.mockResolvedValue([
       { ...casualRegistration, employmentType: 'Permanent' },
     ]);
 
-    await expect(service.createLink({}, { jobCardId: 'card-1' } as any)).rejects.toThrow(
-      /casual labourers only/,
+    const result = await service.createLink({ id: 'manager-1' }, { jobCardId: 'card-1' } as any);
+
+    expect(result.casualName).toBe('Mary Wanjiku');
+    expect(result.status).toBe('ACTIVE');
+    expect(communication.notifyQuietly).toHaveBeenCalledWith(
+      expect.objectContaining({ recipient: '0722000111' }),
     );
-    expect(links).toHaveLength(0);
   });
 
-  it('refuses a link for a worker with no personnel file', async () => {
+  it('sends the link with no personnel file at all', async () => {
     prisma.staffRegistration.findMany.mockResolvedValue([]);
 
+    const result = await service.createLink({ id: 'manager-1' }, { jobCardId: 'card-1' } as any);
+
+    expect(result.status).toBe('ACTIVE');
+    expect(communication.notifyQuietly).toHaveBeenCalled();
+  });
+
+  it('refuses when the job card carries no phone number to send to', async () => {
+    cards = [{ ...card, data: { ...card.data, janitorMobileNumber: '' } }];
+
     await expect(service.createLink({}, { jobCardId: 'card-1' } as any)).rejects.toThrow(
-      /no personnel file/,
+      /phone number for Mary Wanjiku/,
     );
+    expect(links).toHaveLength(0);
+    expect(communication.notifyQuietly).not.toHaveBeenCalled();
   });
 
   it('lets the worker acknowledge the card and records the name they typed', async () => {
