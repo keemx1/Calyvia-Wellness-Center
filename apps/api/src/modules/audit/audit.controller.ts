@@ -14,7 +14,7 @@ export class AuditController {
   constructor(private readonly auditService: AuditService) {}
 
   @Get()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.MEDICAL_DIRECTOR)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.MEDICAL_DIRECTOR, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'Retrieve immutable audit trail (restricted to Administrators)' })
   async listLogs(
     @Query('resource') resource?: string,

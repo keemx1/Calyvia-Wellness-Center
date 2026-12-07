@@ -169,10 +169,12 @@ export class DashboardService {
       },
       financials: {
         currency: 'KES',
-        // Director-only: month-to-date collections are withheld from every
-        // other role rather than rendered and hidden in the UI.
+        // Financial oversight is limited to the accountable officers: the
+        // Director (framework §3 — monitor monthly income, expenditure and cash
+        // flow) and the System Administrator. No other role sees what the
+        // facility has collected this month.
         mtdRevenueCollected:
-          viewerRole === UserRole.SUPER_ADMIN ? mtdRevenue : null,
+          viewerRole === UserRole.SUPER_ADMIN || viewerRole === UserRole.DIRECTOR ? mtdRevenue : null,
         outstandingBalances,
         mpesaVolumePercentage,
         bankTransferPercentage,

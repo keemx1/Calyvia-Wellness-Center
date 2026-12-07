@@ -21,6 +21,7 @@ export class DashboardController {
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
     UserRole.FINANCE_BILLING,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'Retrieve comprehensive real-time facility KPIs and census' })
   async getMetrics(@CurrentUser('role') role: string) {

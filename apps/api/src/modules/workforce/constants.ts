@@ -31,8 +31,12 @@ export const READ_MANAGER_ROLES: UserRole[] = [
   UserRole.FACILITY_ADMIN,
   UserRole.MANAGEMENT_EXECUTIVE,
   UserRole.MEDICAL_DIRECTOR,
+  // The Director's executive oversight (framework §10): read-only across the
+  // workforce reports, overview and records. Write lists are unchanged.
+  UserRole.DIRECTOR,
 ];
-export const DIRECTOR_ROLES: UserRole[] = [UserRole.SUPER_ADMIN];
+/** The Director reviews incidents, reports and escalations (framework §4, §6, §10). */
+export const DIRECTOR_ROLES: UserRole[] = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR];
 export const STAFF_ROLES: UserRole[] = [
   UserRole.DIGITAL_MARKETER,
   UserRole.JANITOR,
@@ -49,6 +53,9 @@ export const LEAD_READ_ROLES: UserRole[] = [
   UserRole.FACILITY_ADMIN,
   UserRole.MANAGEMENT_EXECUTIVE,
   UserRole.ADMISSIONS_FRONT_DESK,
+  // §8: the Director monitors enquiry-to-admission conversion and reviews
+  // marketing return on investment.
+  UserRole.DIRECTOR,
 ];
 export const LEAD_WRITE_ROLES: UserRole[] = [
   UserRole.DIGITAL_MARKETER,

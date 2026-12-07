@@ -33,9 +33,10 @@ export class ReportsService {
       // Line items are not categorised in the database yet, so no fake category
       // totals are reported. Only the ledger-backed totals below are real.
       breakdown: [],
-      // Month-to-date collections are withheld unless the caller is the Director.
+      // Collections are withheld from everyone except the accountable officers:
+      // the Director (framework §3) and the System Administrator.
       totalCollectedKES:
-        viewerRole === UserRole.SUPER_ADMIN ? totalCollected : null,
+        viewerRole === UserRole.SUPER_ADMIN || viewerRole === UserRole.DIRECTOR ? totalCollected : null,
       totalOutstandingKES: totalOutstanding,
     };
   }

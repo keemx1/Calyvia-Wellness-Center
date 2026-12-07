@@ -15,7 +15,7 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get('financial')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FINANCE_BILLING, UserRole.MANAGEMENT_EXECUTIVE)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FINANCE_BILLING, UserRole.MANAGEMENT_EXECUTIVE, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'Generate detailed financial revenue and outstanding billing report' })
   async getFinancialReport(
     @CurrentUser('role') role: string,
@@ -30,6 +30,7 @@ export class ReportsController {
     UserRole.MEDICAL_DIRECTOR,
     UserRole.DOCTOR_PSYCHIATRIST,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'Generate clinical detox and rehabilitation outcome metrics' })
   async getClinicalOutcomes() {

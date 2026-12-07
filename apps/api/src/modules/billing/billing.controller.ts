@@ -63,7 +63,7 @@ export class BillingController {
   }
 
   @Get('invoices/:id/pdf')
-  @Roles(...BILLING_ROLES)
+  @Roles(...BILLING_ROLES, UserRole.DIRECTOR)
   @AuditLog({ action: 'DOWNLOAD_INVOICE_PDF', resource: 'INVOICE' })
   @ApiOperation({ summary: 'Download an invoice PDF on the Calyvia letterhead' })
   async downloadInvoicePdf(@Param('id') id: string, @Res() res: Response) {
@@ -112,21 +112,21 @@ export class BillingController {
   }
 
   @Get('invoices')
-  @Roles(...INVOICE_READ_ROLES)
+  @Roles(...INVOICE_READ_ROLES, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'List invoices with manual bill-to details, optionally for one patient' })
   async getInvoices(@Query('patientId') patientId?: string) {
     return this.billingService.getInvoices(patientId);
   }
 
   @Get('invoices/:id')
-  @Roles(...BILLING_ROLES)
+  @Roles(...BILLING_ROLES, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'One invoice with its charge lines (for editing)' })
   async getInvoice(@Param('id') id: string) {
     return this.billingService.getInvoice(id);
   }
 
   @Get('payments')
-  @Roles(...BILLING_ROLES)
+  @Roles(...BILLING_ROLES, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'List payments recorded' })
   async getPayments() {
     return this.billingService.getPayments();

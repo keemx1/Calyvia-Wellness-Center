@@ -38,6 +38,7 @@ export class ClinicalController {
     UserRole.NURSE,
     UserRole.COUNSELLOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @AuditLog({ action: 'VIEW_CLINICAL_NOTES', resource: 'CLINICAL_NOTE' })
   @ApiOperation({ summary: 'View chronological decrypted clinical notes for a patient' })

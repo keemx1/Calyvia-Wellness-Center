@@ -29,7 +29,7 @@ export class CrmController {
   }
 
   @Get('leads')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.ADMISSIONS_FRONT_DESK, UserRole.MANAGEMENT_EXECUTIVE)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.ADMISSIONS_FRONT_DESK, UserRole.MANAGEMENT_EXECUTIVE, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'List admissions leads pipeline' })
   async getLeads(@Query('status') status?: string) {
     return this.crmService.getLeads(status);
@@ -77,7 +77,7 @@ export class CrmController {
   }
 
   @Get('admissions')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.ADMISSIONS_FRONT_DESK, UserRole.MEDICAL_DIRECTOR, UserRole.DOCTOR_PSYCHIATRIST, UserRole.NURSE, UserRole.COUNSELLOR, UserRole.MANAGEMENT_EXECUTIVE)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.ADMISSIONS_FRONT_DESK, UserRole.MEDICAL_DIRECTOR, UserRole.DOCTOR_PSYCHIATRIST, UserRole.NURSE, UserRole.COUNSELLOR, UserRole.MANAGEMENT_EXECUTIVE, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'Get list of active and past admissions' })
   async getAdmissions() {
     return this.crmService.getAdmissions();

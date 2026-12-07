@@ -79,7 +79,7 @@ export class SecurityController {
 
   @Get('pending-requests')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.DIRECTOR)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'List all pending employee authorization requests' })
   async getPendingRequests() {

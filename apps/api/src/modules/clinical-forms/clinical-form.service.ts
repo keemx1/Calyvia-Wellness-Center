@@ -445,7 +445,10 @@ export class ClinicalFormService {
       year: 'numeric',
     });
 
-    const directors = (await this.prisma.user.findMany({ where: { role: 'SUPER_ADMIN', isActive: true } })) ?? [];
+    const directors =
+      (await this.prisma.user.findMany({
+        where: { role: { in: ['SUPER_ADMIN', 'DIRECTOR'] }, isActive: true },
+      })) ?? [];
     for (const user of directors) {
       const raw = String(user?.phone ?? '').trim();
       if (!raw) continue;

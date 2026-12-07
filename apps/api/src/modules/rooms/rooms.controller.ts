@@ -39,6 +39,7 @@ export class RoomsController {
     UserRole.DOCTOR_PSYCHIATRIST,
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'Get visual occupancy board for all wards and beds' })
   async getRoomsAndBeds() {

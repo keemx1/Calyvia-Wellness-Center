@@ -168,6 +168,11 @@ export default function AdminDashboardPage() {
     UserRole.SUPER_ADMIN,
     UserRole.FACILITY_ADMIN,
     UserRole.MANAGEMENT_EXECUTIVE,
+    // §8: the Director approves major marketing campaigns and reviews the
+    // marketing return on investment, so the marketing workspace opens in the
+    // management view. The operational task boards are not in the Director's
+    // module map at all.
+    UserRole.DIRECTOR,
   ].includes(user.role);
   const [activeModule, setActiveModule] = useState<string>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
@@ -331,7 +336,7 @@ export default function AdminDashboardPage() {
   const exportReportsCsv = () => {
     const rows: Array<Array<string | number>> = [
       ['Report', 'Metric', 'Value'],
-      ...(user?.role === 'SUPER_ADMIN'
+      ...(user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR'
         ? [
             [
               'Financial',
@@ -1135,8 +1140,8 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
-                {/* MTD Collections Card — Director only */}
-                {user?.role === 'SUPER_ADMIN' && (
+                {/* MTD Collections Card — accountable officers only */}
+                {(user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR') && (
                 <div
                   onClick={() => setActiveModule('billing')}
                   role="button"
@@ -1875,7 +1880,11 @@ export default function AdminDashboardPage() {
             <RoomsView
               token={token}
               apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
-              canManage={user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN'}
+              canManage={
+                user?.role === 'SUPER_ADMIN' ||
+                user?.role === 'FACILITY_ADMIN' ||
+                user?.role === 'DIRECTOR'
+              }
             />
           )}
 
@@ -1886,7 +1895,11 @@ export default function AdminDashboardPage() {
               <StaffDirectory
                 token={token}
                 apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1'}
-                canRegister={user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN'}
+                canRegister={
+                  user?.role === 'SUPER_ADMIN' ||
+                  user?.role === 'FACILITY_ADMIN' ||
+                  user?.role === 'DIRECTOR'
+                }
                 onRegister={() => setStaffRegOpen(true)}
                 refreshKey={staffRegRefresh}
               />
@@ -2017,7 +2030,7 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 text-xs">
-                  {user?.role === 'SUPER_ADMIN' && (
+                  {(user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR') && (
                   <div className="p-4 rounded-xl bg-surface-subtle border border-border">
                     <span className="text-muted-foreground">Collections to Date</span>
                     <div className="text-xl font-bold font-mono text-foreground mt-1">
@@ -2058,7 +2071,11 @@ export default function AdminDashboardPage() {
               logs={auditLogs}
               loading={auditLoading}
               error={auditError}
-              canManageStaff={user?.role === 'SUPER_ADMIN' || user?.role === 'FACILITY_ADMIN'}
+              canManageStaff={
+                user?.role === 'SUPER_ADMIN' ||
+                user?.role === 'FACILITY_ADMIN' ||
+                user?.role === 'DIRECTOR'
+              }
               onManageStaff={() => setActiveModule('staff')}
               onRefresh={fetchAuditLogs}
             />

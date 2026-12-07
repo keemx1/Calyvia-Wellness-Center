@@ -35,21 +35,21 @@ export class StaffRegistrationController {
   ) {}
 
   @Get()
-  @Roles(...READ_ROLES)
+  @Roles(...READ_ROLES, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'Employee directory (search, department and status filters)' })
   list(@Query() query: StaffRegistrationQueryDto) {
     return this.service.list(query);
   }
 
   @Get(':id')
-  @Roles(...READ_ROLES)
+  @Roles(...READ_ROLES, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'One staff profile: the full digital personnel file' })
   getOne(@Param('id') id: string) {
     return this.service.getOne(id);
   }
 
   @Post()
-  @Roles(...WRITE_ROLES)
+  @Roles(...WRITE_ROLES, UserRole.DIRECTOR)
   @AuditLog({ action: 'REGISTER_STAFF', resource: 'STAFF_REGISTRATION' })
   @ApiOperation({
     summary: 'Register a staff member (personnel file only — no system account is created)',
@@ -59,7 +59,7 @@ export class StaffRegistrationController {
   }
 
   @Patch(':id')
-  @Roles(...WRITE_ROLES)
+  @Roles(...WRITE_ROLES, UserRole.DIRECTOR)
   @AuditLog({ action: 'UPDATE_STAFF_REGISTRATION', resource: 'STAFF_REGISTRATION' })
   @ApiOperation({
     summary: 'Complete or correct a personnel file — fill in whatever is missing',

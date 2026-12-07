@@ -23,6 +23,7 @@ export class IncidentsController {
     UserRole.NURSE,
     UserRole.COUNSELLOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @AuditLog({ action: 'REPORT_CRITICAL_INCIDENT', resource: 'INCIDENT' })
   @ApiOperation({ summary: 'Submit confidential incident report (absconding, medical crisis, contraband)' })
@@ -36,6 +37,7 @@ export class IncidentsController {
     UserRole.FACILITY_ADMIN,
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'List critical incident reports for executive quality review' })
   async getIncidents() {

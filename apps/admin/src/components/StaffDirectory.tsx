@@ -50,6 +50,7 @@ const EMPLOYMENT_STATUS_OPTIONS = ['Active', 'On Leave', 'Suspended', 'Resigned'
 /** System access roles (UserRole). Sent to the API as the raw enum string. */
 const USER_ROLE_OPTIONS: Array<[string, string]> = [
   ['SUPER_ADMIN', 'Super admin'],
+  ['DIRECTOR', 'Director'],
   ['FACILITY_ADMIN', 'Facility admin'],
   ['MEDICAL_DIRECTOR', 'Medical director'],
   ['DOCTOR_PSYCHIATRIST', 'Doctor / Psychiatrist'],

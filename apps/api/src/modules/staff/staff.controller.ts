@@ -38,6 +38,7 @@ export class StaffController {
     UserRole.FACILITY_ADMIN,
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'List all staff accounts with roles, departments, and status' })
   @ApiQuery({ name: 'search', required: false })
@@ -59,6 +60,7 @@ export class StaffController {
     UserRole.FACILITY_ADMIN,
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'List staff accounts with filtering' })
   async getStaffAccounts(
@@ -86,7 +88,7 @@ export class StaffController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.DIRECTOR)
   @HttpCode(HttpStatus.OK)
   @AuditLog({ action: 'UPDATE_STAFF_ACCOUNT', resource: 'STAFF' })
   @ApiOperation({ summary: 'Update employee details, professional license, and assigned role' })
@@ -138,7 +140,7 @@ export class StaffController {
   }
 
   @Get('licences/expiring')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.MEDICAL_DIRECTOR)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN, UserRole.MEDICAL_DIRECTOR, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'Audit clinical staff professional licences approaching expiry' })
   async getExpiringLicences() {
     return this.staffService.getExpiringLicences();

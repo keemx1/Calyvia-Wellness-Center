@@ -30,6 +30,7 @@ export class DischargeController {
     UserRole.DOCTOR_PSYCHIATRIST,
     UserRole.COUNSELLOR,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'List discharged patients with aftercare plan links' })
   async getDischarges() {

@@ -28,6 +28,7 @@ export class ReferralsController {
     UserRole.FACILITY_ADMIN,
     UserRole.ADMISSIONS_FRONT_DESK,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @ApiOperation({ summary: 'List all referral partner organizations and lead conversion stats' })
   async getPartners() {

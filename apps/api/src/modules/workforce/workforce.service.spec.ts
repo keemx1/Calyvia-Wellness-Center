@@ -42,6 +42,8 @@ function makeNotifications() {
 }
 
 const MANAGER_NOTIFY_ROLES = [UserRole.SUPER_ADMIN, UserRole.FACILITY_ADMIN];
+/** Director alerts go to the Director role as well as the system administrator. */
+const DIRECTOR_NOTIFY_ROLES = [UserRole.SUPER_ADMIN, UserRole.DIRECTOR];
 
 describe('WorkforceService', () => {
   let prisma: ReturnType<typeof makePrisma>;
@@ -412,7 +414,7 @@ describe('WorkforceService', () => {
       } as CreateWorkRecordDto;
       await service.createRecord(actor('sec-1', UserRole.SECURITY_OFFICER), dto);
       expect(notifications.notifyRoles).toHaveBeenCalledWith(
-        [UserRole.SUPER_ADMIN],
+        DIRECTOR_NOTIFY_ROLES,
         expect.stringContaining('Critical security incident'),
       );
     });
@@ -467,7 +469,7 @@ describe('WorkforceService', () => {
           data: expect.objectContaining({ action: 'Completed and verified', verified: true }),
         }),
       );
-      expect(notifications.notifyRoles).toHaveBeenCalledWith([UserRole.SUPER_ADMIN], expect.any(String));
+      expect(notifications.notifyRoles).toHaveBeenCalledWith(DIRECTOR_NOTIFY_ROLES, expect.any(String));
     });
   });
 
@@ -486,7 +488,7 @@ describe('WorkforceService', () => {
         followUpStatus: 'Contacted',
       } as any);
       const call = notifications.notifyRoles.mock.calls[0];
-      expect(call[0]).toEqual([UserRole.SUPER_ADMIN]);
+      expect(call[0]).toEqual(DIRECTOR_NOTIFY_ROLES);
       expect(call[1]).toContain('+254712345678');
       expect(call[1]).toContain('Contacted');
       expect(call[1]).not.toContain('General enquiry');

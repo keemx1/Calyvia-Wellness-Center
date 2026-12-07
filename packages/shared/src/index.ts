@@ -14,6 +14,13 @@ export enum UserRole {
   FINANCE_BILLING = 'FINANCE_BILLING',
   INVENTORY_STORE = 'INVENTORY_STORE',
   MANAGEMENT_EXECUTIVE = 'MANAGEMENT_EXECUTIVE',
+  /**
+   * Executive Director — strategic leadership, financial oversight and
+   * institutional governance. Reports to the Board / ownership and oversees the
+   * Facility Manager and the departments. See the Director's Roles,
+   * Responsibilities & Authority Framework.
+   */
+  DIRECTOR = 'DIRECTOR',
   DIGITAL_MARKETER = 'DIGITAL_MARKETER',
   JANITOR = 'JANITOR',
   SECURITY_OFFICER = 'SECURITY_OFFICER',
@@ -280,6 +287,7 @@ export const ROLE_DISPLAY_NAMES: Record<UserRole, string> = {
   [UserRole.FINANCE_BILLING]: 'Cashier & Billing Officer',
   [UserRole.INVENTORY_STORE]: 'Stores & Inventory Officer',
   [UserRole.MANAGEMENT_EXECUTIVE]: 'Management Executive',
+  [UserRole.DIRECTOR]: 'Director',
   [UserRole.DIGITAL_MARKETER]: 'Digital Marketing Officer',
   [UserRole.JANITOR]: 'Janitorial Officer',
   [UserRole.SECURITY_OFFICER]: 'Security Officer',
@@ -343,6 +351,18 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
     'dashboard', 'reports', 'crm', 'billing', 'feedback', 'incidents', 'cms',
     'digital_marketing', 'janitor', 'security_operations', 'chef_operations',
     'workforce_reports', 'messages'
+  ],
+  /**
+   * The Director's access is the module map in section 12 of the Director's
+   * framework: executive dashboard, patient management, finance, human
+   * resources, clinical services, procurement, marketing, compliance, calendar
+   * and reports. It is an oversight role — no system administration, and none
+   * of the day-to-day operational workspaces.
+   */
+  [UserRole.DIRECTOR]: [
+    'dashboard', 'patients', 'discharge', 'clinical', 'billing', 'reports',
+    'staff', 'inventory', 'crm', 'digital_marketing', 'security', 'rooms',
+    'incidents', 'tasks', 'workforce_reports', 'messages'
   ],
   [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'messages'],
   [UserRole.JANITOR]: ['janitor', 'messages'],
@@ -413,6 +433,29 @@ export const ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     Permission.FEEDBACK_MANAGE, Permission.INCIDENTS_MANAGE, Permission.CMS_MANAGE,
     Permission.WORKFORCE_MANAGEMENT_VIEW, Permission.MARKETING_WORK_MANAGE,
     Permission.JANITOR_WORK_MANAGE, Permission.SECURITY_WORK_MANAGE, Permission.CHEF_WORK_MANAGE,
+  ],
+  /**
+   * Director's framework sections 12 and 14: oversight, review and approval.
+   * Deliberately no patient-record creation, no dispensing, and no system
+   * administration.
+   */
+  [UserRole.DIRECTOR]: [
+    Permission.DASHBOARD_VIEW,
+    Permission.REPORTS_EXECUTIVE_VIEW,
+    Permission.REPORTS_FINANCIAL_VIEW,
+    Permission.REPORTS_CLINICAL_VIEW,
+    Permission.PATIENTS_VIEW,
+    Permission.CLINICAL_RECORDS_VIEW,
+    Permission.BILLING_VIEW,
+    Permission.BILLING_REFUND_APPROVE,
+    Permission.STAFF_VIEW,
+    Permission.STAFF_MANAGE,
+    Permission.ROOMS_BEDS_MANAGE,
+    Permission.INCIDENTS_MANAGE,
+    Permission.TASKS_MANAGE,
+    Permission.CRM_LEADS_MANAGE,
+    Permission.SECURITY_AUDIT_VIEW,
+    Permission.WORKFORCE_MANAGEMENT_VIEW,
   ],
   [UserRole.DIGITAL_MARKETER]: [
     Permission.MARKETING_WORK_MANAGE, Permission.CRM_LEADS_MANAGE, Permission.TASKS_MANAGE,

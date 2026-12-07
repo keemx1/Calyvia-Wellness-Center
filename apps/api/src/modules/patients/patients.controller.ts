@@ -74,6 +74,7 @@ export class PatientsController {
     UserRole.ADMISSIONS_FRONT_DESK,
     UserRole.FINANCE_BILLING,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @AuditLog({ action: 'LIST_PATIENTS', resource: 'PATIENT' })
   @ApiOperation({ summary: 'Retrieve patient directory with filtering' })
@@ -97,6 +98,7 @@ export class PatientsController {
     UserRole.ADMISSIONS_FRONT_DESK,
     UserRole.FINANCE_BILLING,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @AuditLog({ action: 'VIEW_PATIENT_CHART', resource: 'PATIENT' })
   @ApiOperation({ summary: 'Get full clinical and demographic patient details by UUID' })
@@ -116,6 +118,7 @@ export class PatientsController {
     UserRole.ADMISSIONS_FRONT_DESK,
     UserRole.FINANCE_BILLING,
     UserRole.MANAGEMENT_EXECUTIVE,
+    UserRole.DIRECTOR,
   )
   @AuditLog({ action: 'VIEW_PATIENT_PHOTOS', resource: 'PATIENT' })
   @ApiOperation({ summary: 'List patient passport photos as time-limited signed URLs' })

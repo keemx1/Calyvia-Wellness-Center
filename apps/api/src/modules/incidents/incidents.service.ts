@@ -66,7 +66,7 @@ export class IncidentsService {
     const severity = String(dto.severity || '').toUpperCase();
     try {
       await this.notifications.notifyRoles(
-        [UserRole.SUPER_ADMIN],
+        [UserRole.SUPER_ADMIN, UserRole.DIRECTOR],
         `Incident ${number} reported at Calyvia (${severity}): ${dto.category} - ${dto.description.trim().slice(0, 120)}. Reported by ${dto.reportedBy || 'staff'}.`,
       );
     } catch (err: any) {

@@ -23,7 +23,7 @@ export class InventoryController {
   }
 
   @Get('items')
-  @Roles(UserRole.SUPER_ADMIN, UserRole.INVENTORY_STORE, UserRole.FACILITY_ADMIN, UserRole.MANAGEMENT_EXECUTIVE)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.INVENTORY_STORE, UserRole.FACILITY_ADMIN, UserRole.MANAGEMENT_EXECUTIVE, UserRole.DIRECTOR)
   @ApiOperation({ summary: 'List inventory stock levels with reorder thresholds' })
   async getInventory(@Query('category') category?: string) {
     return this.inventoryService.getInventory(category);
