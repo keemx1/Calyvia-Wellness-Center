@@ -40,6 +40,9 @@ export class RoomsController {
     UserRole.MEDICAL_DIRECTOR,
     UserRole.MANAGEMENT_EXECUTIVE,
     UserRole.DIRECTOR,
+    // The security officer inspects rooms and needs the live list; without it
+    // the inspection form falls back to a hardcoded set of room numbers.
+    UserRole.SECURITY_OFFICER,
   )
   @ApiOperation({ summary: 'Get visual occupancy board for all wards and beds' })
   async getRoomsAndBeds() {

@@ -435,11 +435,13 @@ export default function SecurityWorkspace({
           .filter(
             (record) =>
               record.recordType === RECORD_TYPE.ROOM_INSPECTION &&
-              SECURITY.rooms.includes(asText(record.data?.room)),
+              // Counted against the rooms that actually exist, not the
+              // placeholder names the form falls back to.
+              roomOptions.includes(asText(record.data?.room)),
           )
           .map((record) => asText(record.data?.room)),
       ).size,
-    [todayRecords],
+    [todayRecords, roomOptions],
   );
 
   const stats = useMemo(() => {
@@ -447,7 +449,7 @@ export default function SecurityWorkspace({
     return {
       roomsInspectedToday:
         distinctRoomsToday > 0
-          ? Math.min(SECURITY.rooms.length, distinctRoomsToday)
+          ? Math.min(roomOptions.length, distinctRoomsToday)
           : (metricValue(overview, 'roomsInspectedToday', 'rooms_inspected_today', 'roomsInspected') ?? 0),
       openRoomDeficiencies:
         records.length > 0
