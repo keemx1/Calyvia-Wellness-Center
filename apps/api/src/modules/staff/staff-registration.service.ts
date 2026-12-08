@@ -520,10 +520,12 @@ export class StaffRegistrationService {
             department: profile?.department ?? 'Administration',
             employmentType: 'Permanent',
             employmentStatus: active ? 'Active' : 'Suspended',
-            startDate: profile?.dateJoined ?? user.createdAt ?? null,
+            startDate: this.asDate(profile?.dateJoined ?? user.createdAt, 'start date'),
             idNumberEncrypted: profile?.nationalIdEncrypted ?? null,
-            qualifications: profile?.qualifications ?? null,
-            emergencyContact: profile?.emergencyContact ?? null,
+            // Written as JSON text: a bare list becomes a Postgres array
+            // literal, which a JSONB column rejects.
+            qualifications: profile?.qualifications ? this.asJson(profile.qualifications) : null,
+            emergencyContact: profile?.emergencyContact ? this.asJson(profile.emergencyContact) : null,
             userId: user.id,
             createdBy: null,
           },
