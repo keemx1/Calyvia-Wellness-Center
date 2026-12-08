@@ -4,6 +4,9 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 
 import { AppController } from './app.controller';
 
+// Build identity
+import { HealthModule } from './modules/health/health.module';
+
 // Foundations
 import { CryptoModule } from './common/crypto/crypto.module';
 import { SecurityModule } from './modules/security/security.module';
@@ -60,6 +63,8 @@ import * as path from 'path';
 
 @Module({
   imports: [
+    // Build identity: answers "is my deploy actually live?" without a login.
+    HealthModule,
     ConfigModule.forRoot({
       isGlobal: true,
       // Production secrets must be injected by the deployment environment only.
