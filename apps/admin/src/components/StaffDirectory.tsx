@@ -889,7 +889,13 @@ function SystemAccountPanel({
       ? [[roleChoice, roleChoice], ...USER_ROLE_OPTIONS]
       : USER_ROLE_OPTIONS;
 
-  const run = async (path: string, method: 'POST' | 'PATCH', body: Record<string, any>, success: string) => {
+  const run = async (
+    path: string,
+    method: 'POST' | 'PATCH',
+    body: Record<string, any>,
+    success: string,
+    after?: (result: any) => void,
+  ) => {
     setError(null);
     setNotice(null);
     setBusy(true);
@@ -900,16 +906,53 @@ function SystemAccountPanel({
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(await errorMessage(res, 'The system account could not be updated.'));
+      const result = await res.json().catch(() => null);
       setNotice(success);
       setInitialPassword('');
       setNewPassword('');
       void loadAccounts();
       onChanged();
+      // The caller cares about what came back - whether credentials reached
+      // the staff member, for instance - so it is handed on rather than dropped.
+      after?.(result);
     } catch (err: any) {
       setError(err?.message || 'The system account could not be updated.');
     } finally {
       setBusy(false);
     }
+  };
+
+  /**
+   * A reset that succeeds but is never delivered leaves somebody locked out
+   * with no way in, so what the administrator needs to know is whether the
+   * credentials arrived and by which channel. A delivery that did not happen
+   * is reported as a caution, not as success.
+   */
+  const reportCredentialDelivery = (result: any, done: string) => {
+    const delivery = result?.credentialDelivery;
+    if (!delivery) {
+      setNotice(done);
+      return;
+    }
+    const delivered: string[] = delivery.delivered ?? [];
+    const failed: string[] = delivery.failed ?? [];
+    const name = displayName || 'the staff member';
+
+    if (delivered.length && !failed.length) {
+      setNotice(`${done} Login details sent to ${name} by ${delivered.join(' and ')}.`);
+      return;
+    }
+    if (delivered.length) {
+      setNotice(
+        `${done} Login details sent to ${name} by ${delivered.join(' and ')}, but ${failed.join(' and ')} failed.`,
+      );
+      return;
+    }
+    setNotice(null);
+    setError(
+      `The password was changed, but the login details could not be delivered to ${name} by any channel. ` +
+        `Pass them to ${name} another way, or try again once their phone number is confirmed.`,
+    );
   };
 
   const createAccount = () => {
@@ -927,6 +970,8 @@ function SystemAccountPanel({
       'POST',
       { role: roleChoice, initialPassword: password },
       'System account created and linked to this personnel file.',
+      (result) =>
+        reportCredentialDelivery(result, 'System account created and linked to this personnel file.'),
     );
   };
 
@@ -956,7 +1001,8 @@ function SystemAccountPanel({
       `/staff/${userId}/reset-password`,
       'POST',
       { newPassword: password },
-      'Temporary password reset. Share it with the staff member securely.',
+      'Temporary password reset.',
+      (result) => reportCredentialDelivery(result, 'Temporary password reset.'),
     );
   };
 
@@ -1056,8 +1102,8 @@ function SystemAccountPanel({
           <div className="mt-3 rounded-xl border border-border bg-surface-subtle p-4">
             <h4 className="text-xs font-semibold text-foreground">Reset password</h4>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Sets a new temporary password (minimum 8 characters). Share it securely and ask the staff member to change
-              it after signing in.
+              Sets a new temporary password (minimum 8 characters) and texts it to the staff member by SMS and
+              WhatsApp. They are asked to change it at their first sign-in.
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block min-w-0">
