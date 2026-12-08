@@ -39,7 +39,8 @@ describe('ProgrammeAdmissionService', () => {
     })),
   };
 
-  const communication: any = { sendMessage };
+  const sendWhatsAppDocument = jest.fn(async () => ({}));
+  const communication: any = { sendMessage, sendWhatsAppDocument };
 
   const billing: any = {
     createInvoice: jest.fn(async () => ({ id: 'inv-1', invoiceNumber: 'INV-2026-0001' })),
@@ -180,14 +181,24 @@ describe('ProgrammeAdmissionService', () => {
           caregiver_name: 'Mary Wanjiku',
           program: 'Rehabilitation',
           date: expect.stringMatching(/2026/),
-          terms_link: expect.any(String),
         }),
       }),
     );
-    expect(result.welcomeNotifications).toEqual([
-      expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
-      expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
-    ]);
+    // The rules are sent as the document itself. The link is gone: what the
+    // guardian receives is the rules in hand, not an address that may move.
+    expect(sendMessage.mock.calls[0][0].variables.terms_link).toBeUndefined();
+    expect(sendWhatsAppDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileName: 'Calyvia Rules and Regulations.pdf',
+        recipientType: 'FAMILY',
+      }),
+    );
+    expect(result.welcomeNotifications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
+        expect.objectContaining({ audience: 'GUARDIAN', status: 'SENT' }),
+      ]),
+    );
   });
 
   it('keeps the admission when a welcome message fails', async () => {
@@ -197,9 +208,13 @@ describe('ProgrammeAdmissionService', () => {
     const result = await service.create({ ...dto, forms: [...dto.forms, rulesForm] });
 
     expect(result.forms).toHaveLength(3);
-    expect(result.welcomeNotifications).toEqual([
-      expect.objectContaining({ status: 'FAILED', error: 'gateway down' }),
-    ]);
+    // The failure is reported and the admission is kept. The rules document is
+    // attempted separately, so its own entries sit alongside this one.
+    expect(result.welcomeNotifications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'FAILED', error: 'gateway down' }),
+      ]),
+    );
   });
 
   it('refuses a payment agreement without a priced package for the payment method', async () => {

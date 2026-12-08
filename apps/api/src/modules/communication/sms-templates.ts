@@ -80,9 +80,9 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
     label: 'Guardian admission welcome (terms accepted)',
     category: 'FAMILY',
     description:
-      'Sent on SMS and WhatsApp to the guardian once a client is admitted and has accepted the Rules and Regulations and Terms and Conditions.',
-    body: 'Hello {{caregiver_name}}, {{patient_name}} has been admitted to {{facility}} ({{program}}). On {{date}} {{patient_name}} accepted the Rules and Regulations and Terms and Conditions. Read them here: {{terms_link}}. Questions? Call {{phone}}.',
-    variables: ['caregiver_name', 'patient_name', 'facility', 'program', 'date', 'terms_link', 'phone'],
+      'Sent to the guardian once a client is admitted and has accepted the Rules and Regulations and Terms and Conditions. The rules document itself is sent with it on WhatsApp.',
+    body: 'Hello {{caregiver_name}}, {{patient_name}} has been admitted to {{facility}} ({{program}}). On {{date}} {{patient_name}} accepted the Rules and Regulations and Terms and Conditions. A copy of the rules is attached to this message. Questions? Call {{phone}}.',
+    variables: ['caregiver_name', 'patient_name', 'facility', 'program', 'date', 'phone'],
     enabled: true,
   },
   {

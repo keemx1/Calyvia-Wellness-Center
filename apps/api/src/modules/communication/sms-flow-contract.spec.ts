@@ -31,7 +31,6 @@ const LIVE_FLOWS: Record<string, Record<string, unknown>> = {
     facility: 'Calyvia Wellness Center',
     program: 'Rehabilitation',
     date: '02 Dec 2026',
-    terms_link: 'https://admin.calyviawellness.co.ke/terms-and-conditions',
     phone: '+254700534306',
   },
   // staff.service.ts -> sendStaffCredentials (account created, or password reset)

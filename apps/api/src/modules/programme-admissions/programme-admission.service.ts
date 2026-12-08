@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import {
   CommunicationChannel,
@@ -109,6 +111,45 @@ export class ProgrammeAdmissionService {
     }
   }
 
+  /**
+   * The Rules and Regulations as filed at the facility. Sent as a document
+   * rather than linked: the guardian gets the actual rules in hand instead of
+   * an address that can move, expire or be blocked.
+   */
+  private rulesDocument(): Buffer | null {
+    const fileName = 'Rules and regulations.pdf';
+    const roots = [
+      path.join(process.cwd(), 'apps', 'api', 'assets'),
+      path.join(process.cwd(), 'assets'),
+      path.join(__dirname, '..', '..', '..', 'assets'),
+      path.join(__dirname, '..', '..', 'assets'),
+    ];
+    for (const root of roots) {
+      const found = this.findAsset(root, fileName);
+      if (found) return fs.readFileSync(found);
+    }
+    this.logger.warn(`"${fileName}" is not on disk; the admission welcome goes out without the rules document.`);
+    return null;
+  }
+
+  /**
+   * Owner documents are grouped by programme under assets, so the file is
+   * found by name rather than by a path that would break when one is moved.
+   */
+  private findAsset(root: string, fileName: string): string | null {
+    if (!fs.existsSync(root)) return null;
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      const full = path.join(root, entry.name);
+      if (entry.isDirectory()) {
+        const nested = this.findAsset(full, fileName);
+        if (nested) return nested;
+      } else if (entry.name === fileName) {
+        return full;
+      }
+    }
+    return null;
+  }
+
   /** Guardian contacts saved at registration; they receive the admission welcome. */
   private async guardianRecipients(patientId: string) {
     const contacts = (await this.prisma.emergencyContact?.findMany?.({ where: { patientId } })) ?? [];
@@ -145,12 +186,6 @@ export class ProgrammeAdmissionService {
     const recipients = await this.guardianRecipients(dto.patientId);
     if (!recipients.length) return [];
 
-    const terms = termsAndConditionsUrl();
-    if (!terms.configured) {
-      this.logger.warn(
-        'ADMIN_PUBLIC_URL / TERMS_AND_CONDITIONS_URL is not set; admission welcome links to the facility website.',
-      );
-    }
     const accepted = new Date(acceptedAt || Date.now());
     const date = Number.isNaN(accepted.getTime())
       ? new Date().toLocaleDateString('en-GB')
@@ -164,7 +199,6 @@ export class ProgrammeAdmissionService {
         facility: FACILITY_NAME,
         program: dto.programmeName,
         date,
-        terms_link: terms.url,
         phone: FACILITY_PHONE,
       };
       try {
@@ -192,6 +226,36 @@ export class ProgrammeAdmissionService {
           status: 'FAILED',
           error: message,
         });
+      }
+    }
+
+    // The rules go out as the document itself rather than a link to a page.
+    // WhatsApp carries the file; a number that cannot receive one is logged
+    // and the guardian can ask reception for a copy.
+    const document = this.communication ? this.rulesDocument() : null;
+    if (document) {
+      const numbers = [...new Set(recipients.map((call) => call.recipient))];
+      for (const recipient of numbers) {
+        try {
+          await this.communication!.sendWhatsAppDocument({
+            recipient,
+            buffer: document,
+            fileName: 'Calyvia Rules and Regulations.pdf',
+            caption: 'Rules and Regulations',
+            recipientType: 'FAMILY',
+          });
+          results.push({
+            audience: 'GUARDIAN',
+            channel: CommunicationChannel.WHATSAPP,
+            recipient,
+            status: 'SENT',
+            document: 'Rules and Regulations',
+          });
+        } catch (err: any) {
+          this.logger.warn(
+            `Rules and Regulations document to ${recipient} failed: ${err?.message || 'unknown error'}`,
+          );
+        }
       }
     }
     return results;
