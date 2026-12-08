@@ -74,22 +74,52 @@ export class StaffRegistrationService {
 
   /**
    * Date columns are TIMESTAMPTZ, so a value Postgres cannot parse fails the
-   * entire write. Accepts an ISO date, a full timestamp or a day/month/year
-   * and stores the day; anything else is refused rather than silently dropped.
+   * entire write. Accepts an ISO date, a full timestamp or a day/month/year,
+   * and stores the day. The result is round-tripped through a real date first
+   * so that 31 February cannot reach the database - the first version of this
+   * passed it straight through and the database refused the whole save.
    */
   private asDate(value: unknown, label: string): string | null {
     const text = this.str(value);
     if (!text) return null;
+
     const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
-    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
     const dmy = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/.exec(text);
-    if (dmy) {
-      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+
+    let year: number;
+    let month: number;
+    let day: number;
+    if (iso) {
+      year = Number(iso[1]);
+      month = Number(iso[2]);
+      day = Number(iso[3]);
+    } else if (dmy) {
+      day = Number(dmy[1]);
+      month = Number(dmy[2]);
+      year = Number(dmy[3]);
+    } else {
+      const parsed = new Date(text);
+      if (Number.isNaN(parsed.getTime())) {
+        throw new BadRequestException(
+          `"${text}" is not a date ${label} accepts. Please pick one from the calendar.`,
+        );
+      }
+      year = parsed.getFullYear();
+      month = parsed.getMonth() + 1;
+      day = parsed.getDate();
     }
-    if (Number.isNaN(new Date(text).getTime())) {
-      throw new BadRequestException(`"${text}" is not a valid date for ${label}.`);
+
+    // Building the date and reading it back is what catches 31 February and
+    // month 13: JavaScript rolls them over silently, the database does not.
+    const date = new Date(year, month - 1, day);
+    if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+      throw new BadRequestException(
+        `"${text}" is not a real date. Please pick one from the calendar.`,
+      );
     }
-    return text;
+
+    const pad = (part: number) => String(part).padStart(2, '0');
+    return `${year}-${pad(month)}-${pad(day)}`;
   }
 
   /**
@@ -105,10 +135,12 @@ export class StaffRegistrationService {
       this.logger.warn(`Staff registration write failed: ${detail}`);
       if (/invalid input syntax|null value in column .* violates not-null/i.test(detail)) {
         const column = /column "([^"]+)"/i.exec(detail)?.[1]?.replace(/_/g, ' ');
+        // The database's own words, trimmed: without them this message says a
+        // value is wrong but not which one, and the fix is guesswork.
+        const reason = detail.split('\n')[0].slice(0, 160);
         throw new BadRequestException(
-          column
-            ? `Could not save this staff file: the value for ${column} is not in a form the record accepts.`
-            : 'Could not save this staff file: a value is not in a form the record accepts.',
+          `${column ? `the value for ${column}` : 'a value'} is not in a form the record accepts. ` +
+            `The database said: ${reason}`,
         );
       }
       throw error;
@@ -661,7 +693,20 @@ export class StaffRegistrationService {
     // Photographs and documents are appended, never silently discarded.
     const uploaded: string[] = [];
     try {
-      if (personal?.photoBase64) {
+      if (personal?.removePhoto) {
+        // Clearing the photograph is a write like any other: the file goes and
+        // the reference with it, so the record stops pointing at storage that
+        // no longer exists.
+        const previous = existing.photoPath ?? existing.photo_path ?? null;
+        patch.photoPath = null;
+        if (previous && client) {
+          try {
+            await client.storage.from(STAFF_BUCKET).remove([previous]);
+          } catch {
+            /* best effort */
+          }
+        }
+      } else if (personal?.photoBase64) {
         patch.photoPath = await this.uploadFile(
           client,
           id,

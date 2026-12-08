@@ -342,7 +342,24 @@ describe('StaffRegistrationService (digital personnel file)', () => {
     it('refuses a date it cannot read, naming the field, instead of failing the save', async () => {
       await expect(
         service.update(rows[0].id, { employment: { startDate: 'sometime in June' } } as any),
-      ).rejects.toThrow(/not a valid date for start date/);
+      ).rejects.toThrow(/not a date start date accepts/);
+    });
+
+    it('refuses a calendar date that does not exist', async () => {
+      // JavaScript rolls 31 February over to 3 March silently; the database
+      // rejects it and the whole save fails. It has to be caught here.
+      await expect(
+        service.update(rows[0].id, { employment: { contractEnd: '31/02/2026' } } as any),
+      ).rejects.toThrow(/not a real date/);
+    });
+
+    it('removes the photograph on request and clears the reference', async () => {
+      rows[0].photoPath = 'staff/pt-1/photo/staff-photo.png';
+
+      await service.update(rows[0].id, { personal: { removePhoto: true } } as any);
+
+      expect(rows[0].photoPath).toBeNull();
+      expect(storage.remove).toHaveBeenCalledWith(['staff/pt-1/photo/staff-photo.png']);
     });
 
     it('reports a database type error as something the owner can act on', async () => {

@@ -125,6 +125,7 @@ const MANDATORY_MESSAGE =
 
 interface PersonalState {
   photoBase64: string;
+  removePhoto: boolean;
   firstName: string;
   middleName: string;
   surname: string;
@@ -205,6 +206,7 @@ interface PendingDocument {
 
 const emptyPersonal = (): PersonalState => ({
   photoBase64: '',
+  removePhoto: false,
   firstName: '',
   middleName: '',
   surname: '',
@@ -290,6 +292,7 @@ const personalFrom = (record: any): PersonalState => {
   const source = record?.personal ?? {};
   return {
     photoBase64: '',
+    removePhoto: false,
     firstName: str(source.firstName),
     middleName: str(source.middleName),
     surname: str(source.surname),
@@ -601,7 +604,7 @@ export default function StaffRegistrationWizard({
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    void readAsDataUrl(file).then((dataUrl) => patchPersonal({ photoBase64: dataUrl }));
+    void readAsDataUrl(file).then((dataUrl) => patchPersonal({ photoBase64: dataUrl, removePhoto: false }));
   };
 
   /* ---------------- documents ---------------- */
@@ -704,6 +707,7 @@ export default function StaffRegistrationWizard({
         address: personal.address.trim() || undefined,
         county: personal.county || undefined,
         photoBase64: personal.photoBase64 || undefined,
+        removePhoto: personal.removePhoto || undefined,
       };
       const employmentValues: Record<string, any> = {
         employeeNumber: employment.employeeNumber.trim() || undefined,
@@ -821,7 +825,7 @@ export default function StaffRegistrationWizard({
           <p className="mb-5 text-xs text-muted-foreground">Capture the employee's identity and contact details.</p>
           <div className="mb-4 flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-border bg-surface-subtle p-4">
             <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primary-soft text-primary">
-              {(personal.photoBase64 || (isEdit && str(record?.photoUrl))) ? (
+              {(personal.photoBase64 || (isEdit && !personal.removePhoto && str(record?.photoUrl))) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={personal.photoBase64 || str(record?.photoUrl)}
@@ -850,6 +854,16 @@ export default function StaffRegistrationWizard({
                   Take photo
                   <input type="file" accept="image/*" capture="user" className="hidden" onChange={handlePhoto} />
                 </label>
+                {(personal.photoBase64 || (isEdit && str(record?.photoUrl))) && (
+                  <button
+                    type="button"
+                    onClick={() => patchPersonal({ removePhoto: true, photoBase64: '' })}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-destructive/30 bg-destructive-soft px-3 py-2 text-xs font-semibold text-destructive transition hover:bg-destructive/15"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    {personal.removePhoto ? 'Photo will be removed' : 'Remove photo'}
+                  </button>
+                )}
               </div>
             </div>
           </div>

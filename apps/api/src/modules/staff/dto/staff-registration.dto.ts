@@ -45,6 +45,8 @@ export class StaffPersonalDto {
   @IsOptional() @IsIn(['Nairobi', 'Kiambu', 'Machakos', 'Kitui', 'Kajiado', 'Other']) county?: string;
   /** Base64 data URL of the staff photograph. */
   @ApiPropertyOptional() @IsOptional() @IsString() photoBase64?: string;
+  /** Set true to remove the photograph already on file. */
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() removePhoto?: boolean;
 }
 
 export class StaffEmploymentDto {
