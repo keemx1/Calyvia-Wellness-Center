@@ -754,6 +754,20 @@ export default function StaffRegistrationWizard({
         };
       }
 
+      // The submission is built in one go so it can be weighed before it is
+      // sent. Base64 inflates documents by about a third, and a file that is
+      // too big to carry is better reported here than as a failed request.
+      const body = JSON.stringify(payload);
+      const maxBodyBytes = 45 * 1024 * 1024;
+      if (body.length > maxBodyBytes) {
+        setError(
+          `This staff file is ${(body.length / 1024 / 1024).toFixed(1)} MB, over the ${Math.round(
+            maxBodyBytes / 1024 / 1024,
+          )} MB limit. Remove or compress some documents and save again - nothing has been sent.`,
+        );
+        return;
+      }
+
       const res = await fetch(
         isEdit ? `${apiUrl}/staff-registrations/${record?.id}` : `${apiUrl}/staff-registrations`,
         {
@@ -762,18 +776,27 @@ export default function StaffRegistrationWizard({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token || ''}`,
           },
-          body: JSON.stringify(payload),
+          body,
         },
       );
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        const message = Array.isArray(body?.message) ? body.message.join(' ') : body?.message;
-        throw new Error(message || 'Could not save the staff profile.');
+        const bodyJson = await res.json().catch(() => null);
+        const message = Array.isArray(bodyJson?.message)
+          ? bodyJson.message.join(' ')
+          : bodyJson?.message;
+        throw new Error(message || `Could not save the staff profile (the server returned ${res.status}).`);
       }
       const saved = await res.json();
       onSaved(saved);
     } catch (err: any) {
-      setError(err?.message || 'Could not save the staff profile.');
+      const raw = err?.message || '';
+      // A request that never reached the server reports "Failed to fetch",
+      // which tells the user nothing. Say what is worth acting on instead.
+      setError(
+        /failed to fetch|networkerror|load failed/i.test(raw)
+          ? 'Could not reach the server to save this staff file. The connection dropped or the upload was too large - try again, or attach fewer or smaller documents.'
+          : raw || 'Could not save the staff profile.',
+      );
     } finally {
       setSaving(false);
     }

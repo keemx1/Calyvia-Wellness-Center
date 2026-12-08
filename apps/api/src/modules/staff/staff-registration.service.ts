@@ -170,8 +170,8 @@ export class StaffRegistrationService {
       statutory: this.readStatutory(row.statutoryEncrypted ?? row.statutory_encrypted),
       emergencyContact: row.emergencyContact ?? row.emergency_contact ?? null,
       nextOfKin: row.nextOfKin ?? row.next_of_kin ?? null,
-      qualifications: Array.isArray(row.qualifications) ? row.qualifications : [],
-      documents: Array.isArray(row.documents) ? row.documents : [],
+      qualifications: this.asList(row.qualifications),
+      documents: this.asList(row.documents),
       verification: row.verification ?? null,
       userId: row.userId ?? row.user_id ?? null,
       accountLinked: Boolean(row.userId ?? row.user_id),
@@ -189,6 +189,24 @@ export class StaffRegistrationService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A JSONB column can come back as a parsed array or as its raw text depending
+   * on the driver path. Treating the text form as "not an array" would replace
+   * what is stored with an empty list, so it is parsed before it is judged.
+   */
+  private asList(value: unknown): any[] {
+    if (Array.isArray(value)) return [...value];
+    if (typeof value === 'string' && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? [...parsed] : [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
   }
 
   private async withUrls(record: any, client: any) {
@@ -581,7 +599,7 @@ export class StaffRegistrationService {
       }
 
       if (dto.documents?.length) {
-        const stored = Array.isArray(existing.documents) ? [...existing.documents] : [];
+        const stored = this.asList(existing.documents);
         for (const doc of dto.documents) {
           const path = await this.uploadFile(client, id, 'documents', doc.fileName, doc.mimeType, doc.dataBase64);
           uploaded.push(path);
@@ -598,7 +616,11 @@ export class StaffRegistrationService {
         patch.documents = stored;
       }
 
-      const updated = await repository.update({ where: { id }, data: patch });
+      // Nothing to write would build `UPDATE ... SET  WHERE ...`, which is a
+      // syntax error and surfaces as a 500. An edit that only reads is fine.
+      const updated = Object.keys(patch).length
+        ? await repository.update({ where: { id }, data: patch })
+        : existing;
       return this.getOne(id).then((record) => record ?? this.mapRecord(updated, client));
     } catch (error) {
       if (uploaded.length) {

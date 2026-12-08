@@ -27,19 +27,30 @@ async function bootstrap() {
     console.error('[unhandledRejection]', reason);
   });
 
-  // Passport photos arrive as base64 JSON; the Express default (100 KB) is
-  // too small for a 5 MB image, so parse bodies here with an explicit limit.
+  // Passport photos and staff documents arrive as base64 JSON. The Express
+  // default (100 KB) cannot hold them.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
-  app.use(json({ limit: '10mb' }));
-  app.use(urlencoded({ extended: true, limit: '10mb' }));
 
-  // Security middlewares
+  // CORS and helmet must be registered BEFORE the body parsers. When a body is
+  // rejected - too large, or malformed JSON - Express answers straight from the
+  // parser middleware, so a CORS registration placed after it never runs. The
+  // browser then reports a missing Access-Control-Allow-Origin and
+  // net::ERR_FAILED instead of the real error, which is what surfaces as
+  // "Failed to fetch" in the portal. Registering CORS first means every
+  // response carries the header and the true reason reaches the user.
   app.use(helmet());
   app.enableCors({
     origin: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
+
+  // A personnel file carries a photograph plus several documents, each up to
+  // 10 MB and each base64-encoded on the way here, so the body has to be able
+  // to carry what uploadFile accepts. Ten megabytes was less than a single
+  // 10 MB document once encoded.
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ extended: true, limit: '50mb' }));
 
   // Global prefixes and filters
   app.setGlobalPrefix('api/v1');

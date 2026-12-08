@@ -281,4 +281,39 @@ describe('StaffRegistrationService (digital personnel file)', () => {
     expect(unlinked.userId).toBeNull();
     expect(unlinked.accountLinked).toBe(false);
   });
+
+  it('does not build an empty UPDATE when an edit changes no fields', async () => {
+    const created = await service.create(dto);
+    repository.update.mockClear();
+
+    await service.update(created.id, {} as any);
+
+    // `UPDATE ... SET  WHERE ...` is a syntax error, so an edit that writes
+    // nothing must not reach the database at all.
+    expect(repository.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps documents already on file when new ones are appended', async () => {
+    const created = await service.create(dto);
+    // A JSONB column can come back as raw text rather than a parsed array.
+    // Reading that as "no documents" would drop what is already stored.
+    rows[0].documents = JSON.stringify([
+      { category: 'ID', fileName: 'id-front.jpg', mimeType: 'image/jpeg', path: 'a/id-front.jpg' },
+    ]);
+
+    await service.update(created.id, {
+      documents: [
+        {
+          category: 'Certificate',
+          fileName: 'cert.pdf',
+          mimeType: 'application/pdf',
+          dataBase64: 'aGVsbG8=',
+        },
+      ],
+    } as any);
+
+    expect(rows[0].documents).toHaveLength(2);
+    expect(rows[0].documents[0].fileName).toBe('id-front.jpg');
+    expect(rows[0].documents[1].fileName).toBe('cert.pdf');
+  });
 });
