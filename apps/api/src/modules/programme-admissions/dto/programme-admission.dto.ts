@@ -44,6 +44,9 @@ export class ProgrammeFormDataDto {
   // Voluntary / involuntary / emergency admission
   @ApiPropertyOptional() @IsOptional() @IsString() applicantName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() applicantAddress?: string;
+  /** Base64 image of the applicant's identity document, front and back. */
+  @ApiPropertyOptional() @IsOptional() @IsString() applicantIdFront?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() applicantIdBack?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() applicantRole?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() stationName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() relationship?: string;

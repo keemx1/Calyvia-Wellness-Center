@@ -752,6 +752,28 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
             </div>
           ))}
         </div>
+        {formType === 'INVOLUNTARY_ADMISSION' && (
+          <div className="space-y-3 rounded-xl border border-border bg-surface-subtle p-4">
+            <div>
+              <h4 className="text-xs font-semibold text-foreground">Applicant&apos;s identity document</h4>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                The person applying for the involuntary admission. Front and back are both needed.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <IdDocumentCapture
+                label="Applicant ID - front"
+                value={values[formType]?.applicantIdFront || null}
+                onChange={(dataUrl) => patchValue(formType, 'applicantIdFront', dataUrl || '')}
+              />
+              <IdDocumentCapture
+                label="Applicant ID - back"
+                value={values[formType]?.applicantIdBack || null}
+                onChange={(dataUrl) => patchValue(formType, 'applicantIdBack', dataUrl || '')}
+              />
+            </div>
+          </div>
+        )}
         {formType === 'CLIENT_SURRENDER_LIST' && (
           <div className="overflow-hidden rounded-xl border border-border">
             <table className="w-full text-left text-xs">
