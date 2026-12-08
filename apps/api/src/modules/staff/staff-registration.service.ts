@@ -59,6 +59,62 @@ export class StaffRegistrationService {
     return value === undefined || value === null ? '' : String(value).trim();
   }
 
+  /**
+   * `probation_period_months` is an INTEGER column. A client that types
+   * "3 months" rather than "3" makes Postgres reject the whole write with a
+   * type error, which reaches the portal as an unexplained 500. Anything with
+   * digits in it is reduced to them; something with none is not a number.
+   */
+  private months(value: unknown): string | number | null {
+    const text = this.str(value);
+    if (!text) return null;
+    const digits = text.replace(/[^\d]/g, '');
+    return digits ? Number(digits) : null;
+  }
+
+  /**
+   * Date columns are TIMESTAMPTZ, so a value Postgres cannot parse fails the
+   * entire write. Accepts an ISO date, a full timestamp or a day/month/year
+   * and stores the day; anything else is refused rather than silently dropped.
+   */
+  private asDate(value: unknown, label: string): string | null {
+    const text = this.str(value);
+    if (!text) return null;
+    const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const dmy = /^(\d{1,2})[\/.](\d{1,2})[\/.](\d{4})$/.exec(text);
+    if (dmy) {
+      return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    }
+    if (Number.isNaN(new Date(text).getTime())) {
+      throw new BadRequestException(`"${text}" is not a valid date for ${label}.`);
+    }
+    return text;
+  }
+
+  /**
+   * Turns a database type error into something the person filling in the form
+   * can act on. A500 that says only "Internal Server Error" leaves them with
+   * nothing to correct.
+   */
+  private async writeRecord<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error: any) {
+      const detail = String(error?.message || error);
+      this.logger.warn(`Staff registration write failed: ${detail}`);
+      if (/invalid input syntax|null value in column .* violates not-null/i.test(detail)) {
+        const column = /column "([^"]+)"/i.exec(detail)?.[1]?.replace(/_/g, ' ');
+        throw new BadRequestException(
+          column
+            ? `Could not save this staff file: the value for ${column} is not in a form the record accepts.`
+            : 'Could not save this staff file: a value is not in a form the record accepts.',
+        );
+      }
+      throw error;
+    }
+  }
+
   private encryptOptional(value: unknown): string | null {
     const text = this.str(value);
     return text ? this.crypto.encrypt(text) : null;
@@ -527,7 +583,11 @@ export class StaffRegistrationService {
       patch.middleName = field('middleName', existing.middleName ?? existing.middle_name);
       patch.surname = field('surname', existing.surname);
       patch.preferredName = field('preferredName', existing.preferredName ?? existing.preferred_name);
-      patch.dateOfBirth = field('dateOfBirth', existing.dateOfBirth ?? existing.date_of_birth);
+      // Stored as TIMESTAMPTZ, so a value Postgres cannot read fails the write.
+      patch.dateOfBirth =
+        personal.dateOfBirth !== undefined
+          ? this.asDate(personal.dateOfBirth, 'date of birth')
+          : existing.dateOfBirth ?? existing.date_of_birth;
       patch.gender = field('gender', existing.gender);
       patch.nationality = field('nationality', existing.nationality);
       patch.phone = field('phone', existing.phone);
@@ -550,14 +610,29 @@ export class StaffRegistrationService {
       patch.jobTitle = field('jobTitle', existing.jobTitle ?? existing.job_title);
       patch.department = field('department', existing.department);
       patch.employmentType = field('employmentType', existing.employmentType ?? existing.employment_type);
-      patch.startDate = field('startDate', existing.startDate ?? existing.start_date);
-      patch.probationPeriodMonths = field(
-        'probationPeriodMonths',
-        existing.probationPeriodMonths ?? existing.probation_period_months,
+      // The date columns are TIMESTAMPTZ and the probation length is an
+      // INTEGER; a value Postgres cannot read fails the whole write with a
+      // type error, so each is normalised or refused by name before it is sent.
+      const dateField = (key: string, current: any, label: string) =>
+        employment[key as keyof typeof employment] !== undefined
+          ? this.asDate(employment[key as keyof typeof employment], label)
+          : current;
+      patch.startDate = dateField('startDate', existing.startDate ?? existing.start_date, 'start date');
+      patch.probationPeriodMonths =
+        employment.probationPeriodMonths !== undefined
+          ? this.months(employment.probationPeriodMonths)
+          : existing.probationPeriodMonths ?? existing.probation_period_months;
+      patch.probationEnd = dateField(
+        'probationEnd',
+        existing.probationEnd ?? existing.probation_end,
+        'probation end date',
       );
-      patch.probationEnd = field('probationEnd', existing.probationEnd ?? existing.probation_end);
-      patch.contractStart = field('contractStart', existing.contractStart ?? existing.contract_start);
-      patch.contractEnd = field('contractEnd', existing.contractEnd ?? existing.contract_end);
+      patch.contractStart = dateField(
+        'contractStart',
+        existing.contractStart ?? existing.contract_start,
+        'contract start date',
+      );
+      patch.contractEnd = dateField('contractEnd', existing.contractEnd ?? existing.contract_end, 'contract end date');
       patch.reportingManager = field('reportingManager', existing.reportingManager ?? existing.reporting_manager);
       patch.workStation = field('workStation', existing.workStation ?? existing.work_station);
       patch.employmentStatus = field(
@@ -619,7 +694,7 @@ export class StaffRegistrationService {
       // Nothing to write would build `UPDATE ... SET  WHERE ...`, which is a
       // syntax error and surfaces as a 500. An edit that only reads is fine.
       const updated = Object.keys(patch).length
-        ? await repository.update({ where: { id }, data: patch })
+        ? await this.writeRecord(() => repository.update({ where: { id }, data: patch }))
         : existing;
       return this.getOne(id).then((record) => record ?? this.mapRecord(updated, client));
     } catch (error) {

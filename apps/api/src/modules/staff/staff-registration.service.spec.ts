@@ -316,4 +316,55 @@ describe('StaffRegistrationService (digital personnel file)', () => {
     expect(rows[0].documents[0].fileName).toBe('id-front.jpg');
     expect(rows[0].documents[1].fileName).toBe('cert.pdf');
   });
+
+  describe('values the database would reject', () => {
+    beforeEach(async () => {
+      await service.create(dto);
+    });
+
+    it('reduces a written-out probation length to the number the INTEGER column takes', async () => {
+      await service.update(rows[0].id, {
+        employment: { probationPeriodMonths: '3 months' },
+      } as any);
+
+      expect(rows[0].probationPeriodMonths).toBe(3);
+    });
+
+    it('accepts a day-first date and stores the day the column expects', async () => {
+      await service.update(rows[0].id, {
+        employment: { startDate: '01/12/2026', contractEnd: '2027-01-31' },
+      } as any);
+
+      expect(rows[0].startDate).toBe('2026-12-01');
+      expect(rows[0].contractEnd).toBe('2027-01-31');
+    });
+
+    it('refuses a date it cannot read, naming the field, instead of failing the save', async () => {
+      await expect(
+        service.update(rows[0].id, { employment: { startDate: 'sometime in June' } } as any),
+      ).rejects.toThrow(/not a valid date for start date/);
+    });
+
+    it('reports a database type error as something the owner can act on', async () => {
+      repository.update.mockRejectedValueOnce(
+        new Error('invalid input syntax for type integer: "soon"'),
+      );
+
+      await expect(
+        service.update(rows[0].id, { employment: { jobTitle: 'Counsellor' } } as any),
+      ).rejects.toThrow(/is not in a form the record accepts/);
+    });
+
+    it('names the column when the database says which one is wrong', async () => {
+      repository.update.mockRejectedValueOnce(
+        new Error(
+          'null value in column "job_title" of relation "staff_registrations" violates not-null constraint',
+        ),
+      );
+
+      await expect(
+        service.update(rows[0].id, { employment: { department: 'Nursing' } } as any),
+      ).rejects.toThrow(/the value for job title is not in a form the record accepts/);
+    });
+  });
 });
