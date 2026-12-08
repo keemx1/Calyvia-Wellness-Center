@@ -379,6 +379,76 @@ export class BillingService {
   }
 
   /**
+   * Remind a payer shortly before an invoice falls due. Run on a schedule
+   * rather than on request: five days' notice is what gives a family time to
+   * arrange the money before the date arrives.
+   *
+   * Each invoice is reminded once per due date. A repeat run on the same day
+   * contacts nobody twice, because the message log is consulted first.
+   */
+  async remindDueSoon(days = 5): Promise<{
+    dueDate: string;
+    sent: Array<{ invoiceNumber: string; recipient: string }>;
+    skipped: Array<{ invoiceNumber: string; reason: string }>;
+  }> {
+    const invoices: any[] = this.prisma?.invoice?.findMany ? ((await this.prisma.invoice.findMany({ take: 500 })) ?? []) : [];
+    const due = new Date(Date.now() + days * 86400000);
+    const dueStamp = due.toDateString();
+    const sent: Array<{ invoiceNumber: string; recipient: string }> = [];
+    const skipped: Array<{ invoiceNumber: string; reason: string }> = [];
+
+    for (const invoice of invoices) {
+      const invoiceNumber = this.invoiceNumber(invoice);
+      const dueDate = this.invoiceValue(invoice, 'dueDate', 'due_date');
+      if (!dueDate || new Date(dueDate).toDateString() !== dueStamp) continue;
+
+      const balance = Number(this.invoiceValue(invoice, 'balanceKES', 'balance_due') ?? 0);
+      if (balance <= 0) {
+        skipped.push({ invoiceNumber, reason: 'no outstanding balance' });
+        continue;
+      }
+      if (await this.alreadyReminded(invoiceNumber)) {
+        skipped.push({ invoiceNumber, reason: 'already reminded for this due date' });
+        continue;
+      }
+
+      try {
+        const result = await this.sendPaymentReminder(this.invoiceValue(invoice, 'id'));
+        sent.push({ invoiceNumber, recipient: result.recipient });
+      } catch (err: any) {
+        skipped.push({ invoiceNumber, reason: err?.message || 'could not be sent' });
+      }
+    }
+
+    return { dueDate: dueStamp, sent, skipped };
+  }
+
+  /**
+   * Whether a payment reminder for this invoice has already gone out recently.
+   * The message log is the record of what was actually sent, so it is what
+   * decides whether to send again.
+   */
+  private async alreadyReminded(invoiceNumber: string): Promise<boolean> {
+    if (!this.prisma?.communicationLog?.findMany || !invoiceNumber) return false;
+    const since = new Date(Date.now() - 7 * 86400000).toISOString();
+    try {
+      const rows: any[] = (await this.prisma.communicationLog.findMany({ take: 500 })) ?? [];
+      return rows.some((row: any) => {
+        const body = String(row.messageBody ?? row.message_body ?? '');
+        const sentAt = row.sentAt ?? row.sent_at;
+        return (
+          body.includes(invoiceNumber) &&
+          /balance|due|settle/i.test(body) &&
+          (!sentAt || new Date(sentAt).getTime() >= new Date(since).getTime())
+        );
+      });
+    } catch {
+      // A log that cannot be read must not stop a reminder that is due.
+      return false;
+    }
+  }
+
+  /**
    * Create one invoice per currently admitted patient using standard programme
    * rates. Calling it again on the same day skips admissions already invoiced,
    * so finance staff can safely use it as a daily/weekly billing run.

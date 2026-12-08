@@ -225,6 +225,70 @@ describe('BillingService (Invoicing Center)', () => {
     });
   });
 
+  describe('reminders before an invoice falls due', () => {
+    const dueIn = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
+
+    it('reminds payers whose invoice falls due in five days, and nobody else', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-1',
+          invoiceNumber: 'INV-2026-0001',
+          dueDate: dueIn(5),
+          balanceKES: 10000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+        {
+          id: 'inv-2',
+          invoiceNumber: 'INV-2026-0002',
+          dueDate: dueIn(30),
+          balanceKES: 10000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+        {
+          id: 'inv-3',
+          invoiceNumber: 'INV-2026-0003',
+          dueDate: dueIn(5),
+          balanceKES: 0,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+      ]);
+      mockPrisma.communicationLog = { findMany: jest.fn().mockResolvedValue([]) };
+
+      const result = await service.remindDueSoon(5);
+
+      expect(result.sent.map((entry) => entry.invoiceNumber)).toEqual(['INV-2026-0001']);
+      expect(result.skipped).toEqual(
+        expect.arrayContaining([expect.objectContaining({ invoiceNumber: 'INV-2026-0003' })]),
+      );
+    });
+
+    it('does not remind the same invoice twice', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-1',
+          invoiceNumber: 'INV-2026-0001',
+          dueDate: dueIn(5),
+          balanceKES: 10000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+      ]);
+      mockPrisma.communicationLog = {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            messageBody: 'Hello, invoice INV-2026-0001 still has a balance of KES 10,000.',
+            sentAt: new Date().toISOString(),
+          },
+        ]),
+      };
+
+      const result = await service.remindDueSoon(5);
+
+      expect(result.sent).toHaveLength(0);
+      expect(result.skipped[0]).toMatchObject({ invoiceNumber: 'INV-2026-0001' });
+      expect(result.skipped[0].reason).toMatch(/already reminded/);
+    });
+  });
+
   it('sends a real PDF attachment to the patient WhatsApp number', async () => {
     const result = await service.sendInvoiceViaWhatsApp('inv-test-1');
 

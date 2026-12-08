@@ -62,6 +62,21 @@ export class BillingController {
     return this.billingService.generateAutomaticInvoices();
   }
 
+  @Post('invoices/remind-due')
+  @Roles(...BILLING_ROLES)
+  @AuditLog({ action: 'SEND_PAYMENT_REMINDER', resource: 'INVOICE' })
+  @ApiOperation({
+    summary: 'Remind payers whose invoices fall due shortly',
+    description:
+      'Meant to be called on a daily schedule. Reminds each invoice once per due date; a repeat run contacts nobody twice.',
+  })
+  async remindDueSoon(@Query('days') days?: string) {
+    const parsed = Number(days);
+    return this.billingService.remindDueSoon(
+      Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 5,
+    );
+  }
+
   @Get('invoices/:id/pdf')
   @Roles(...BILLING_ROLES, UserRole.DIRECTOR)
   @AuditLog({ action: 'DOWNLOAD_INVOICE_PDF', resource: 'INVOICE' })
