@@ -436,10 +436,14 @@ export class StaffRegistrationService {
         });
       }
 
+      // Written as JSON text: node-postgres turns a JavaScript array into a
+      // Postgres array literal, which a JSONB column rejects outright. This is
+      // the second place documents are written, and the one that was still
+      // failing after the update path was fixed.
       const updated = photoPath || documents.length
         ? await repository.update({
             where: { id: row.id },
-            data: { photoPath, documents: documents.length ? documents : null },
+            data: { photoPath, documents: documents.length ? this.asJson(documents) : null },
           })
         : row;
 

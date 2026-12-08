@@ -158,6 +158,13 @@ describe('StaffRegistrationService (digital personnel file)', () => {
       fileName: 'id.pdf',
       expiryDate: '2028-01-01',
     });
+
+    // What actually reached the column is what matters: a list must arrive as
+    // JSON text, because node-postgres writes a bare array as a Postgres array
+    // literal and the JSONB column rejects it. Asserting only on the response
+    // hid that, and a staff member with documents could not be created.
+    expect(typeof rows[0].documents).toBe('string');
+    expect(JSON.parse(rows[0].documents)[0].fileName).toBe('id.pdf');
   });
 
   it('rejects a document type the personnel file does not accept', async () => {
