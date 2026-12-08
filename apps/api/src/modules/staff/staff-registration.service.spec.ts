@@ -125,8 +125,13 @@ describe('StaffRegistrationService (digital personnel file)', () => {
       nextOfKin: { fullName: 'Mary Wanjiku', relationship: 'Mother', phone: '0733000222' },
     } as CreateStaffRegistrationDto);
 
-    expect(rows[0].emergencyContact.fullName).toBe('Peter Otieno');
-    expect(rows[0].nextOfKin.fullName).toBe('Mary Wanjiku');
+    expect(JSON.parse(rows[0].emergencyContact).fullName).toBe('Peter Otieno');
+    expect(JSON.parse(rows[0].nextOfKin).fullName).toBe('Mary Wanjiku');
+
+    // Written as JSON text, read back as objects: that is what the UI expects.
+    const record = await service.getOne(rows[0].id);
+    expect(record.emergencyContact.fullName).toBe('Peter Otieno');
+    expect(record.nextOfKin.fullName).toBe('Mary Wanjiku');
   });
 
   it('stores supporting documents in the private staff bucket and records their metadata', async () => {
@@ -312,9 +317,11 @@ describe('StaffRegistrationService (digital personnel file)', () => {
       ],
     } as any);
 
-    expect(rows[0].documents).toHaveLength(2);
-    expect(rows[0].documents[0].fileName).toBe('id-front.jpg');
-    expect(rows[0].documents[1].fileName).toBe('cert.pdf');
+    expect(typeof rows[0].documents).toBe('string');
+    const stored = JSON.parse(rows[0].documents);
+    expect(stored).toHaveLength(2);
+    expect(stored[0].fileName).toBe('id-front.jpg');
+    expect(stored[1].fileName).toBe('cert.pdf');
   });
 
   describe('values the database would reject', () => {
@@ -360,6 +367,20 @@ describe('StaffRegistrationService (digital personnel file)', () => {
 
       expect(rows[0].photoPath).toBeNull();
       expect(storage.remove).toHaveBeenCalledWith(['staff/pt-1/photo/staff-photo.png']);
+    });
+
+    it('writes a list to a JSONB column as JSON, not as a Postgres array', async () => {
+      // node-postgres turns a JavaScript array into a Postgres array literal.
+      // A JSONB column rejects that with "invalid input syntax for type json",
+      // which is what stopped this save once qualifications were filled in.
+      await service.update(rows[0].id, {
+        qualifications: [{ academicLevel: 'Degree', course: 'BSc Nursing' }],
+      } as any);
+
+      expect(typeof rows[0].qualifications).toBe('string');
+      expect(JSON.parse(rows[0].qualifications)).toEqual([
+        { academicLevel: 'Degree', course: 'BSc Nursing' },
+      ]);
     });
 
     it('reports a database type error as something the owner can act on', async () => {

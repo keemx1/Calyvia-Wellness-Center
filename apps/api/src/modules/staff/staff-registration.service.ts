@@ -152,6 +152,18 @@ export class StaffRegistrationService {
     return text ? this.crypto.encrypt(text) : null;
   }
 
+  /**
+   * A JSONB column is written as text. node-postgres turns a JavaScript array
+   * into a Postgres array literal rather than JSON, which the column rejects
+   * with `invalid input syntax for type json` - the error that stopped a
+   * personnel file saving as soon as qualifications were added. Objects are
+   * stringified here too, so both shapes travel the same way.
+   */
+  private asJson(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    return JSON.stringify(value);
+  }
+
   private decryptOptional(value: unknown): string {
     const text = this.str(value);
     if (!text) return '';
@@ -256,11 +268,11 @@ export class StaffRegistrationService {
         salaryMethod: row.salaryMethod ?? row.salary_method ?? '',
       },
       statutory: this.readStatutory(row.statutoryEncrypted ?? row.statutory_encrypted),
-      emergencyContact: row.emergencyContact ?? row.emergency_contact ?? null,
-      nextOfKin: row.nextOfKin ?? row.next_of_kin ?? null,
+      emergencyContact: this.asRecord(row.emergencyContact ?? row.emergency_contact),
+      nextOfKin: this.asRecord(row.nextOfKin ?? row.next_of_kin),
       qualifications: this.asList(row.qualifications),
       documents: this.asList(row.documents),
-      verification: row.verification ?? null,
+      verification: this.asRecord(row.verification),
       userId: row.userId ?? row.user_id ?? null,
       accountLinked: Boolean(row.userId ?? row.user_id),
       createdBy: row.createdBy ?? row.created_by ?? null,
@@ -295,6 +307,20 @@ export class StaffRegistrationService {
       }
     }
     return [];
+  }
+
+  /** The same for a JSONB object: a driver that hands back text is parsed. */
+  private asRecord(value: unknown): any {
+    if (value && typeof value === 'object') return value;
+    if (typeof value === 'string' && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        return parsed && typeof parsed === 'object' ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
   }
 
   private async withUrls(record: any, client: any) {
@@ -337,7 +363,7 @@ export class StaffRegistrationService {
           middleName: this.str(personal.middleName) || null,
           surname: this.str(personal.surname),
           preferredName: this.str(personal.preferredName) || null,
-          dateOfBirth: personal.dateOfBirth || null,
+          dateOfBirth: this.asDate(personal.dateOfBirth, 'date of birth'),
           gender: this.str(personal.gender) || null,
           nationality: this.str(personal.nationality) || null,
           idNumberEncrypted: this.encryptOptional(personal.idNumber),
@@ -352,11 +378,11 @@ export class StaffRegistrationService {
           jobTitle: this.str(employment.jobTitle),
           department: this.str(employment.department),
           employmentType: this.str(employment.employmentType),
-          startDate: employment.startDate || null,
-          probationPeriodMonths: this.str(employment.probationPeriodMonths) || null,
-          probationEnd: employment.probationEnd || null,
-          contractStart: employment.contractStart || null,
-          contractEnd: employment.contractEnd || null,
+          startDate: this.asDate(employment.startDate, 'start date'),
+          probationPeriodMonths: this.months(employment.probationPeriodMonths),
+          probationEnd: this.asDate(employment.probationEnd, 'probation end date'),
+          contractStart: this.asDate(employment.contractStart, 'contract start date'),
+          contractEnd: this.asDate(employment.contractEnd, 'contract end date'),
           reportingManager: this.str(employment.reportingManager) || null,
           workStation: this.str(employment.workStation) || null,
           employmentStatus: this.str(employment.employmentStatus) || 'Active',
@@ -366,13 +392,11 @@ export class StaffRegistrationService {
           statutoryEncrypted: dto.statutory
             ? this.crypto.encrypt(JSON.stringify(dto.statutory))
             : null,
-          emergencyContact: dto.emergencyContact ? JSON.parse(JSON.stringify(dto.emergencyContact)) : null,
-          nextOfKin: dto.nextOfKin ? JSON.parse(JSON.stringify(dto.nextOfKin)) : null,
-          qualifications: dto.qualifications?.length
-            ? JSON.parse(JSON.stringify(dto.qualifications))
-            : null,
+          emergencyContact: dto.emergencyContact ? this.asJson(dto.emergencyContact) : null,
+          nextOfKin: dto.nextOfKin ? this.asJson(dto.nextOfKin) : null,
+          qualifications: dto.qualifications?.length ? this.asJson(dto.qualifications) : null,
           documents: null,
-          verification: dto.verification ? JSON.parse(JSON.stringify(dto.verification)) : null,
+          verification: dto.verification ? this.asJson(dto.verification) : null,
           userId: null,
           createdBy: context.userId || null,
         },
@@ -681,14 +705,12 @@ export class StaffRegistrationService {
     }
 
     if (dto.statutory) patch.statutoryEncrypted = this.crypto.encrypt(JSON.stringify(dto.statutory));
-    if (dto.emergencyContact) patch.emergencyContact = JSON.parse(JSON.stringify(dto.emergencyContact));
-    if (dto.nextOfKin) patch.nextOfKin = JSON.parse(JSON.stringify(dto.nextOfKin));
+    if (dto.emergencyContact) patch.emergencyContact = this.asJson(dto.emergencyContact);
+    if (dto.nextOfKin) patch.nextOfKin = this.asJson(dto.nextOfKin);
     if (dto.qualifications) {
-      patch.qualifications = dto.qualifications.length
-        ? JSON.parse(JSON.stringify(dto.qualifications))
-        : null;
+      patch.qualifications = dto.qualifications.length ? this.asJson(dto.qualifications) : null;
     }
-    if (dto.verification) patch.verification = JSON.parse(JSON.stringify(dto.verification));
+    if (dto.verification) patch.verification = this.asJson(dto.verification);
 
     // Photographs and documents are appended, never silently discarded.
     const uploaded: string[] = [];
@@ -733,7 +755,7 @@ export class StaffRegistrationService {
             verificationStatus: 'Pending',
           });
         }
-        patch.documents = stored;
+        patch.documents = this.asJson(stored);
       }
 
       // Nothing to write would build `UPDATE ... SET  WHERE ...`, which is a

@@ -254,7 +254,9 @@ export class JobCardLinkService {
       casualName: name,
       updatedAt: new Date().toISOString(),
     };
-    if (dto.dutyStatuses) patch.dutyStatuses = JSON.parse(JSON.stringify(dto.dutyStatuses));
+    // Written as JSON text: node-postgres turns a JavaScript array into a
+    // Postgres array literal, which a JSONB column rejects outright.
+    if (dto.dutyStatuses) patch.dutyStatuses = JSON.stringify(dto.dutyStatuses);
     if (dto.notes !== undefined) patch.notes = String(dto.notes ?? '').trim();
 
     const updated = await this.linkRepo().update({ where: { id: link.id }, data: patch });
@@ -308,7 +310,7 @@ export class JobCardLinkService {
         casualName: name,
         status: 'COMPLETED',
         completedAt: new Date().toISOString(),
-        dutyStatuses: JSON.parse(JSON.stringify(dutyStatuses)),
+        dutyStatuses: JSON.stringify(dutyStatuses),
         notes,
         updatedAt: new Date().toISOString(),
       },
