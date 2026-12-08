@@ -9,6 +9,7 @@ import {
   FileText,
   Loader2,
   PenLine,
+  Plus,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -151,7 +152,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
   const [emergency, setEmergency] = useState(false);
   const [values, setValues] = useState<Record<string, Record<string, string>>>({});
   const [signatures, setSignatures] = useState<Record<string, Record<string, SignatureValue>>>({});
-  const [surrenderItems, setSurrenderItems] = useState<Array<{ item: string; date: string }>>(
+  // The surrender list is a record of what a client handed over: what is
+  // already written down stands, and later visits add to it. Nothing already
+  // listed is editable or removable.
+  const [surrenderItems, setSurrenderItems] = useState<Array<{ item: string; date: string; locked?: boolean }>>(
     Array.from({ length: 15 }, () => ({ item: '', date: '' })),
   );
   const [createdPatient, setCreatedPatient] = useState<any | null>(null);
@@ -305,11 +309,30 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     return { ...common, clientName: patientName };
   };
 
+  /**
+   * Prefill is computed from what is known at the time, which at the very start
+   * of a registration is very little: the patient's name is typed on the first
+   * step, after the form values already exist. So a value the operator has
+   * actually given wins, and a blank one is filled from the prefill - a name
+   * typed in step 1 then reaches every form that asks for it, and the same
+   * name shown on the review.
+   */
+  const mergePrefill = (
+    defaults: Record<string, string>,
+    current: Record<string, string> | undefined,
+  ): Record<string, string> => {
+    const merged: Record<string, string> = { ...defaults };
+    for (const [key, value] of Object.entries(current ?? {})) {
+      if (String(value ?? '').trim()) merged[key] = value;
+    }
+    return merged;
+  };
+
   const ensureDefaults = () => {
     setValues((current) => {
       const next = { ...current };
       FORM_ORDER.forEach((formType) => {
-        next[formType] = { ...defaultValues(formType), ...(current[formType] || {}) };
+        next[formType] = mergePrefill(defaultValues(formType), current[formType]);
       });
       return next;
     });
@@ -386,7 +409,10 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
       setError(issue);
       return;
     }
-    if (steps[stepIndex]?.id === 'patient') ensureDefaults();
+    // Prefilled answers are refreshed on every forward step, not only when the
+    // patient step is left: the name and the admitting officer are known by
+    // then, and each form should carry them.
+    ensureDefaults();
     setError(null);
     setStepIndex((index) => Math.min(index + 1, steps.length - 1));
   };
@@ -741,33 +767,56 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
                   <tr key={index}>
                     <td className="px-3 py-2 text-muted-foreground">{index + 1}</td>
                     <td className="px-3 py-2">
-                      <input
-                        className={inputClass}
-                        value={item.item}
-                        placeholder="Item description"
-                        onChange={(event) => {
-                          const nextItems = [...surrenderItems];
-                          nextItems[index] = { ...item, item: event.target.value };
-                          setSurrenderItems(nextItems);
-                        }}
-                      />
+                      {item.locked ? (
+                        <span className="block px-1 py-1.5 text-foreground">{item.item}</span>
+                      ) : (
+                        <input
+                          className={inputClass}
+                          value={item.item}
+                          placeholder="Item description"
+                          onChange={(event) => {
+                            const nextItems = [...surrenderItems];
+                            nextItems[index] = { ...item, item: event.target.value };
+                            setSurrenderItems(nextItems);
+                          }}
+                        />
+                      )}
                     </td>
                     <td className="px-3 py-2">
-                      <input
-                        type="date"
-                        className={inputClass}
-                        value={item.date}
-                        onChange={(event) => {
-                          const nextItems = [...surrenderItems];
-                          nextItems[index] = { ...item, date: event.target.value };
-                          setSurrenderItems(nextItems);
-                        }}
-                      />
+                      {item.locked ? (
+                        <span className="block px-1 py-1.5 text-foreground">{item.date}</span>
+                      ) : (
+                        <input
+                          type="date"
+                          className={inputClass}
+                          value={item.date}
+                          onChange={(event) => {
+                            const nextItems = [...surrenderItems];
+                            nextItems[index] = { ...item, date: event.target.value };
+                            setSurrenderItems(nextItems);
+                          }}
+                        />
+                      )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <div className="border-t border-border px-3 py-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSurrenderItems((current) => [...current, { item: '', date: '' }])
+                }
+                className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-muted-foreground transition hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add item
+              </button>
+              <p className="mt-1.5 text-[10px] text-muted-foreground">
+                Items already listed are kept as they were recorded. New items are added to the list.
+              </p>
+            </div>
           </div>
         )}
         {formType === 'RULES_AND_REGULATIONS' && (
