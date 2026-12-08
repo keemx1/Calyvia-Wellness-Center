@@ -18,6 +18,8 @@ import {
   StaffCredentialChannel,
 } from './dto/staff.dto';
 
+const FACILITY_PHONE = '+254700534306';
+
 @Injectable()
 export class StaffService {
   private readonly logger = new Logger(StaffService.name);
@@ -43,9 +45,11 @@ export class StaffService {
   }
 
   /**
-   * Deliver only the portal login link and one-time credentials. The password is
-   * redacted from communication_logs via `logBody` and is never returned in the
-   * API response or written to the application log.
+   * Deliver only the portal login link and one-time credentials. The wording
+   * comes from the STAFF_CREDENTIALS template so it can be edited in Messaging
+   * settings like every other message. The password is redacted from
+   * communication_logs via `logBody` and is never returned in the API response
+   * or written to the application log.
    */
   private async sendStaffCredentials(
     input: {
@@ -58,12 +62,8 @@ export class StaffService {
   ): Promise<{ delivered: string[]; failed: string[] }> {
     const channels = this.credentialChannels(input.channel);
     const portalUrl = (process.env.STAFF_PORTAL_URL || 'https://portal.calyviawellness.co.ke').trim();
-    const body =
-      'Calyvia Wellness staff login\n' +
-      `Portal: ${portalUrl}\n` +
-      `Email: ${input.email}\n` +
-      `Temporary password: ${input.password}\n` +
-      'Do not share these credentials with anyone. Change this password at your first sign-in.';
+    // Never logged: the message body carries the password, so the audit trail
+    // records only that credentials went out, not what they were.
     const logBody = `Calyvia Wellness staff login credentials delivered to ${input.fullName.trim()}.`;
     const delivered: string[] = [];
     const failed: string[] = [];
@@ -73,7 +73,13 @@ export class StaffService {
         await this.communication.sendMessage({
           recipient: input.phone,
           channel,
-          body,
+          templateKey: 'STAFF_CREDENTIALS',
+          variables: {
+            portal: portalUrl,
+            email: input.email,
+            temporary_password: input.password,
+            phone: FACILITY_PHONE,
+          },
           logBody,
           recipientType: 'STAFF',
         });

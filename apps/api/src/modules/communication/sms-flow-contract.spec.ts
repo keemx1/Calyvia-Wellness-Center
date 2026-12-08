@@ -34,6 +34,13 @@ const LIVE_FLOWS: Record<string, Record<string, unknown>> = {
     terms_link: 'https://admin.calyviawellness.co.ke/terms-and-conditions',
     phone: '+254700534306',
   },
+  // staff.service.ts -> sendStaffCredentials (account created, or password reset)
+  STAFF_CREDENTIALS: {
+    portal: 'https://portal.calyviawellness.co.ke',
+    email: 'grace@example.co.ke',
+    temporary_password: 'Xk7pQ2mR',
+    phone: '+254700534306',
+  },
   // mpesa.service.ts -> sendPaymentReceipt
   PAYMENT_RECEIPT: {
     caregiver_name: 'Mary Wanjiku',

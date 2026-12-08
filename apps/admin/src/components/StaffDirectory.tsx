@@ -119,6 +119,19 @@ type ProfileModalState = {
   error: string | null;
 };
 
+/**
+ * A one-time password for a staff account. Unambiguous characters only - no
+ * O/0, I/l/1 - so it can be read off a message and typed without guessing
+ * which glyph is meant. Random, so an administrator never picks something
+ * short or reused.
+ */
+const generatePassword = (length = 14): string => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const values = new Uint32Array(length);
+  crypto.getRandomValues(values);
+  return Array.from(values, (value) => alphabet[value % alphabet.length]).join('');
+};
+
 const text = (value: any): string =>
   value === undefined || value === null ? '' : String(value).trim();
 
@@ -1107,7 +1120,16 @@ function SystemAccountPanel({
             </p>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block min-w-0">
-                <span className="mb-1.5 block text-xs font-semibold text-foreground">New temporary password</span>
+                <span className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground">New temporary password</span>
+                  <button
+                    type="button"
+                    onClick={() => setNewPassword(generatePassword())}
+                    className="text-[11px] font-semibold text-primary underline transition hover:text-primary-hover"
+                  >
+                    Generate
+                  </button>
+                </span>
                 <input
                   type="password"
                   value={newPassword}
@@ -1192,8 +1214,17 @@ function SystemAccountPanel({
               </select>
             </label>
             <label className="block min-w-0">
-              <span className="mb-1.5 block text-xs font-semibold text-foreground">
-                Temporary password<span className="text-destructive"> *</span>
+              <span className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">
+                  Temporary password<span className="text-destructive"> *</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setInitialPassword(generatePassword())}
+                  className="text-[11px] font-semibold text-primary underline transition hover:text-primary-hover"
+                >
+                  Generate
+                </button>
               </span>
               <input
                 type="password"

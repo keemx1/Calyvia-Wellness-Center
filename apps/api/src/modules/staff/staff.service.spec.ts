@@ -111,12 +111,14 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
       expect.objectContaining({
         recipient: '+254722000111',
         recipientType: 'STAFF',
-        body: expect.stringContaining(
-          'Portal: https://portal.calyviawellness.co.ke\n' +
-            'Email: dr.faith@calyviawellness.co.ke\n' +
-            'Temporary password: ClinicalSecure#2026\n' +
-            'Do not share these credentials with anyone.',
-        ),
+        // The wording comes from the STAFF_CREDENTIALS template so it can be
+        // edited in Messaging settings; the password travels as a variable.
+        templateKey: 'STAFF_CREDENTIALS',
+        variables: expect.objectContaining({
+          portal: 'https://portal.calyviawellness.co.ke',
+          email: 'dr.faith@calyviawellness.co.ke',
+          temporary_password: 'ClinicalSecure#2026',
+        }),
         logBody: expect.not.stringContaining('ClinicalSecure#2026'),
       }),
     );
@@ -267,10 +269,8 @@ describe('StaffService (Admin-Controlled Staff Management)', () => {
     expect(mockCommunication.sendMessage).toHaveBeenCalledWith(
       expect.objectContaining({
         channel: 'WHATSAPP',
-        body: expect.stringContaining(
-          'Temporary password: BrandNewPassword#2026\n' +
-            'Do not share these credentials with anyone.',
-        ),
+        templateKey: 'STAFF_CREDENTIALS',
+        variables: expect.objectContaining({ temporary_password: 'BrandNewPassword#2026' }),
         logBody: expect.not.stringContaining('BrandNewPassword#2026'),
       }),
     );

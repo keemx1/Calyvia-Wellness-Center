@@ -140,6 +140,16 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
     enabled: true,
   },
   {
+    key: 'STAFF_CREDENTIALS',
+    label: 'Staff login credentials',
+    category: 'GENERAL',
+    description:
+      'Sent to a staff member when their system account is created or their password is reset. The temporary password is redacted from the message log.',
+    body: 'Calyvia Wellness staff login\nPortal: {{portal}}\nEmail: {{email}}\nTemporary password: {{temporary_password}}\nDo not share these credentials with anyone. Change this password at your first sign-in. Questions? Call {{phone}}.',
+    variables: ['portal', 'email', 'temporary_password', 'phone'],
+    enabled: true,
+  },
+  {
     key: 'CRITICAL_EVENT_ALERT',
     label: 'Critical event reported',
     category: 'GENERAL',
