@@ -31,6 +31,7 @@ import {
   type PaymentBasis,
 } from './ProgrammePaymentPricing';
 import { RulesAcceptance } from './RulesAcceptance';
+import { useAuth } from './AuthContext';
 import {
   FORM_DEFINITIONS,
   FORM_ORDER,
@@ -136,6 +137,7 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
   onRegistered,
 }) => {
   const [patient, setPatient] = useState<PatientDraft>(EMPTY_PATIENT);
+  const { user } = useAuth();
   const [stepIndex, setStepIndex] = useState(0);
   const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
   const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
@@ -262,11 +264,17 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
   };
 
   const defaultValues = (formType: FormType): Record<string, string> => {
+    // The officer running the registration is named on the forms. Filled once
+    // here so every step that asks for it starts with the answer.
+    const officer = user?.fullName || '';
     const common: Record<string, string> = {
       clientName: patientName,
       patientName,
       serviceUserName: patientName,
       recommendedClient: patientName,
+      admittingOfficer: officer,
+      admittingStaffName: officer,
+      admittingStaff: officer,
       date: today(),
     };
     if (formType === 'VOLUNTARY_ADMISSION') {

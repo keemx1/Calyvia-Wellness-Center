@@ -299,6 +299,7 @@ import {
   type PaymentBasis,
 } from './ProgrammePaymentPricing';
 import { RulesAcceptance } from './RulesAcceptance';
+import { useAuth } from './AuthContext';
 
 export { inputClass, labelClass } from './ProgrammeFormStyles';
 export type { PaymentBasis } from './ProgrammePaymentPricing';
@@ -423,6 +424,7 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { user } = useAuth();
   const [stepIndex, setStepIndex] = useState(0);
   const [programme, setProgramme] = useState<ProgrammeId>('rehabilitation');
   const [mode, setMode] = useState<ProgrammeMode>('INPATIENT');
@@ -539,6 +541,9 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
   }, [steps.length, stepIndex]);
 
   const startWizard = () => {
+    // The officer running the admission is named on the forms; filled once
+    // here so every step that asks for it starts with the answer.
+    const officer = user?.fullName || '';
     const initialValues: Record<string, Record<string, string>> = {};
     FORM_ORDER.forEach((type) => {
       initialValues[type] = {
@@ -549,6 +554,9 @@ export const ProgrammeAdmissionWizard: React.FC<ProgrammeAdmissionWizardProps> =
         serviceUserName: patientName,
         sponsorName: patient?.guardianName || '',
         witnessName: '',
+        admittingOfficer: officer,
+        admittingStaffName: officer,
+        admittingStaff: officer,
         date: today(),
       };
     });
