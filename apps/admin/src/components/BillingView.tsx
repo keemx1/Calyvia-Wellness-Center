@@ -51,6 +51,11 @@ type EditModalState = {
   items: LineItem[];
   discount: string;
   dueDate: string;
+  /** Payment details: what a payer is told to pay to, and the code they quote. */
+  paymentCode: string;
+  mpesaPaybill: string;
+  bankName: string;
+  bankAccountNumber: string;
   saving: boolean;
 };
 
@@ -254,11 +259,16 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
         quantity: String(item.quantity ?? 1),
         unitPriceKES: String(item.unitPriceKES ?? ''),
       }));
+      const notes = pick(detail, 'notes');
       setEditModal({
         invoice,
         items: loaded.length ? loaded : [emptyItem()],
         discount: String(pick(detail, 'discount') ?? 0),
         dueDate: String(pick(detail, 'dueDate', 'due_date') ?? '').slice(0, 10),
+        paymentCode: noteValue(notes, 'Payment code') ?? '',
+        mpesaPaybill: noteValue(notes, 'M-Pesa Paybill') ?? '',
+        bankName: noteValue(notes, 'Bank') ?? '',
+        bankAccountNumber: noteValue(notes, 'Bank account') ?? '',
         saving: false,
       });
     } catch (err: any) {
@@ -291,6 +301,10 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
           items: cleanItems,
           discount: Number(editModal.discount) || 0,
           dueDate: editModal.dueDate || undefined,
+          paymentCode: editModal.paymentCode || undefined,
+          mpesaPaybill: editModal.mpesaPaybill || undefined,
+          bankName: editModal.bankName || undefined,
+          bankAccountNumber: editModal.bankAccountNumber || undefined,
         }),
       });
       if (!res.ok) throw new Error(await errorMessage(res, 'Could not update the invoice.'));
@@ -1214,6 +1228,56 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                   className="bg-surface border border-border rounded-xl p-2.5 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
                 />
               </label>
+            </div>
+
+            <div className="rounded-xl border border-border bg-surface-subtle p-4 space-y-3">
+              <div>
+                <h4 className="text-xs font-semibold text-foreground">Payment details</h4>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  What is printed on the invoice. The account number is what a payer types into M-Pesa;
+                  a payment quoted against it settles this invoice.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-xs">
+                  <span className="block font-semibold text-foreground mb-1.5">
+                    Account number<span className="text-destructive"> *</span>
+                  </span>
+                  <input
+                    value={editModal.paymentCode}
+                    onChange={(e) => setEditModal({ ...editModal, paymentCode: e.target.value })}
+                    placeholder="INV-001"
+                    className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="block font-semibold text-foreground mb-1.5">M-Pesa Paybill</span>
+                  <input
+                    value={editModal.mpesaPaybill}
+                    onChange={(e) => setEditModal({ ...editModal, mpesaPaybill: e.target.value })}
+                    placeholder="247247"
+                    className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="block font-semibold text-foreground mb-1.5">Bank</span>
+                  <input
+                    value={editModal.bankName}
+                    onChange={(e) => setEditModal({ ...editModal, bankName: e.target.value })}
+                    placeholder="e.g. Equity Bank"
+                    className="w-full bg-background border border-border rounded-xl p-2.5 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                  />
+                </label>
+                <label className="block text-xs">
+                  <span className="block font-semibold text-foreground mb-1.5">Bank account number</span>
+                  <input
+                    value={editModal.bankAccountNumber}
+                    onChange={(e) => setEditModal({ ...editModal, bankAccountNumber: e.target.value })}
+                    placeholder="0100 1234 5678"
+                    className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                  />
+                </label>
+              </div>
             </div>
 
             {(() => {

@@ -225,6 +225,46 @@ describe('BillingService (Invoicing Center)', () => {
     });
   });
 
+  describe('the payment code a payer quotes', () => {
+    it('is short and sequential, and printed on the invoice', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        { id: 'inv-1', notes: 'Payment code: INV-001 | Source: MANUAL' },
+      ]);
+
+      await service.createInvoice({
+        patientId: 'patient-1',
+        items: [{ description: 'Consultation', quantity: 1, unitPriceKES: 2500 }],
+        billToName: 'Jane Doe',
+        billToPhone: '0703377395',
+      } as any);
+
+      // INV-002 follows INV-001. It is what the payer types into M-Pesa, so it
+      // is short and it is exactly what appears on the bill.
+      expect(mockPrisma.invoice.create.mock.calls[0][0].data.notes).toContain('Payment code: INV-002');
+    });
+
+    it('settles an invoice quoted by its payment code, not only by its invoice number', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-1',
+          invoiceNumber: 'INV-2026-5669',
+          notes: 'Bill to: Jane Doe | Payment code: INV-007',
+          balanceKES: 121700,
+        },
+      ]);
+      mockPrisma.payment.findMany.mockResolvedValue([]);
+
+      const result = await service.confirmPaybillPayment({
+        BillRefNumber: 'INV-007',
+        TransAmount: '5000',
+        MpesaReceiptNumber: 'QFT999',
+        PhoneNumber: '254703377395',
+      });
+
+      expect(result).toMatchObject({ matched: true, invoiceNumber: 'INV-2026-5669' });
+    });
+  });
+
   it('raises no new invoice while an earlier one is still outstanding', async () => {
     mockPrisma.admission.findMany.mockResolvedValue([
       {

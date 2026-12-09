@@ -356,13 +356,18 @@ export class InvoicePdfService {
     this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 48, 28, regular, 8, MUTED);
 
     // Payment details are printed on the invoice rather than left to be asked
-    // for: the account number is the invoice number, so a payment quoted
-    // against it is the payment that settles this invoice.
-    const paybill = String(process.env.MPESA_SHORTCODE || '').trim();
-    const payLine = paybill
-      ? `Pay by M-Pesa Paybill ${paybill}  |  Account number: ${number}  |  Quote the account number exactly - it is how your payment reaches this invoice.`
-      : `Pay by M-Pesa Paybill, bank transfer or cash  |  Account number: ${number}  |  Quote the account number exactly when paying.`;
-    this.text(page, this.fit(payLine, regular, 7, 516), 48, 16, regular, 7, GOLD);
+    // for. The account number is the invoice's own short code, so a payment
+    // quoted against it is the payment that settles this invoice.
+    const paybill = this.noteValue(notes, 'M-Pesa Paybill') || String(process.env.MPESA_SHORTCODE || '').trim();
+    const accountCode = this.noteValue(notes, 'Payment code') || number;
+    const bankName = this.noteValue(notes, 'Bank');
+    const bankAccount = this.noteValue(notes, 'Bank account');
+    const payParts = [`M-Pesa Paybill ${paybill || '-'}  |  Account number: ${accountCode}`];
+    if (bankName || bankAccount) {
+      payParts.push(`Bank: ${bankName || '-'}  |  Account: ${bankAccount || '-'}`);
+    }
+    payParts.push('Quote the account number exactly - it is how your payment reaches this invoice.');
+    this.text(page, this.fit(payParts.join('   |   '), regular, 7, 516), 48, 16, regular, 7, GOLD);
 
     return {
       bytes: await doc.save(),
