@@ -76,6 +76,45 @@ describe('ProgrammeAdmissionPdfService', () => {
     expect(overlay).not.toContain('one time');
   });
 
+  it('prints the fixed M-Pesa paybill on the payment agreement', async () => {
+    const service = new ProgrammeAdmissionPdfService();
+    const result = await service.generate({
+      formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+      fields: {
+        patientName: 'Amina Otieno',
+        paymentMethod: 'MPESA',
+        totalAmount: '260,000',
+      },
+    });
+
+    const pdf = await PDFDocument.load(result.bytes);
+    const overlay = overlayText(pdf, 0);
+    // The paybill is registered once and never changes, so the agreement and
+    // the invoice quote exactly the same number without anyone typing it.
+    expect(overlay).toContain('1492106');
+  });
+
+  it('prints the bank details typed at registration on the payment agreement', async () => {
+    const service = new ProgrammeAdmissionPdfService();
+    const result = await service.generate({
+      formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+      fields: {
+        patientName: 'Amina Otieno',
+        paymentMethod: 'BANK',
+        bankName: 'Equity Bank',
+        bankAccountNumber: '0100 222 333',
+        totalAmount: '260,000',
+      },
+    });
+
+    const pdf = await PDFDocument.load(result.bytes);
+    const overlay = overlayText(pdf, 0);
+    // A payer who chose bank typed the account to pay into, and the agreement
+    // has to say what was typed.
+    expect(overlay).toContain('Equity Bank');
+    expect(overlay).toContain('0100 222 333');
+  });
+
   it('places the rules acknowledgement on the final page of the five-page document', async () => {
     const service = new ProgrammeAdmissionPdfService();
     const result = await service.generate({

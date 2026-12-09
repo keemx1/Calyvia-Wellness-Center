@@ -9,6 +9,7 @@ import {
   CommunicationChannel,
   InvoiceStatus,
   KenyaUtils,
+  MPESA_PAYBILL,
   PaymentMethod,
 } from '@calyvia/shared';
 import { PrismaService } from '../../database/prisma.service';
@@ -98,7 +99,10 @@ export class MpesaService {
     const values: Record<string, string | undefined> = {
       MPESA_CONSUMER_KEY: process.env.MPESA_CONSUMER_KEY,
       MPESA_CONSUMER_SECRET: process.env.MPESA_CONSUMER_SECRET,
-      MPESA_SHORTCODE: process.env.MPESA_SHORTCODE,
+      // The paybill is registered once and never changes, so it is the default
+      // rather than something to remember to configure. The environment can
+      // still override it, which is what a sandbox shortcode needs.
+      MPESA_SHORTCODE: process.env.MPESA_SHORTCODE || MPESA_PAYBILL,
       MPESA_PASSKEY: process.env.MPESA_PASSKEY,
       MPESA_CALLBACK_URL: process.env.MPESA_CALLBACK_URL,
     };

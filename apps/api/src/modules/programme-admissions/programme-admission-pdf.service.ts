@@ -10,7 +10,7 @@ import {
   rgb,
 } from 'pdf-lib';
 
-import { PaymentSchedule, formatKES } from '@calyvia/shared';
+import { MPESA_PAYBILL, PaymentSchedule, formatKES } from '@calyvia/shared';
 
 import { ProgrammeFormDataDto } from './dto/programme-admission.dto';
 import { ProgrammeSignatureCapture } from './dto/programme-admission.dto';
@@ -447,10 +447,43 @@ export class ProgrammeAdmissionPdfService {
       ['MPESA', 'M-Pesa', 128],
       ['CASH', 'Cash', 200],
       ['INSURANCE', 'Insurance', 262],
+      ['BANK', 'Bank', 330],
     ];
     for (const [code, label, x] of options) {
       this.drawBox(page, x, 411.5, 8, method === code);
       page.drawText(label, { x: x + 12, y: 413, size: 9, font, color: INK });
+    }
+    if (method === 'MPESA') {
+      // The paybill is fixed, so it is printed from the shared constant rather
+      // than asked for: the figure on the agreement can then never drift from
+      // the paybill the money is actually sent to.
+      page.drawText('M-Pesa Paybill:', { x: 36, y: 397, size: 8, font: bold, color: INK });
+      page.drawText(MPESA_PAYBILL, { x: 110, y: 397, size: 8, font, color: INK });
+      page.drawText('Quote the account number printed on the invoice.', {
+        x: 200,
+        y: 397,
+        size: 8,
+        font,
+        color: INK,
+      });
+    }
+    if (method === 'BANK') {
+      page.drawText('Bank:', { x: 36, y: 397, size: 8, font: bold, color: INK });
+      page.drawText(this.fit(this.value(fields, 'bankName'), font, 8, 190), {
+        x: 80,
+        y: 397,
+        size: 8,
+        font,
+        color: INK,
+      });
+      page.drawText('Bank account no:', { x: 290, y: 397, size: 8, font: bold, color: INK });
+      page.drawText(this.fit(this.value(fields, 'bankAccountNumber'), font, 8, 170), {
+        x: 382,
+        y: 397,
+        size: 8,
+        font,
+        color: INK,
+      });
     }
     if (method === 'INSURANCE') {
       page.drawText('Insurer:', { x: 36, y: 397, size: 8, font: bold, color: INK });
@@ -511,12 +544,16 @@ export class ProgrammeAdmissionPdfService {
     const method = this.value(fields, 'paymentMethod');
     const methodLabel =
       method === 'MPESA'
-        ? 'M-Pesa'
-        : method === 'CASH'
-          ? 'Cash'
-          : method === 'INSURANCE'
-            ? `Insurance (${this.value(fields, 'insurerName')})`
-            : 'Not recorded';
+        ? `M-Pesa (Paybill ${MPESA_PAYBILL})`
+        : method === 'BANK'
+          ? `Bank (${[this.value(fields, 'bankName'), `account ${this.value(fields, 'bankAccountNumber')}`]
+              .filter((part) => !/^account\s*$/.test(part))
+              .join(', ')})`
+          : method === 'CASH'
+            ? 'Cash'
+            : method === 'INSURANCE'
+              ? `Insurance (${this.value(fields, 'insurerName')})`
+              : 'Not recorded';
     const pricing = schedule.discountPercent
       ? `${schedule.discountPercent}% discount applied to every period`
       : 'Standard price';

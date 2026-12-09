@@ -225,6 +225,37 @@ describe('BillingService (Invoicing Center)', () => {
     });
   });
 
+  it('puts the bank details typed at registration on the bill it raises', async () => {
+    mockPrisma.admission.findMany.mockResolvedValue([
+      {
+        id: 'adm-1',
+        admissionNumber: 'ADM-2026-0001',
+        patientId: 'patient-1',
+        programType: 'DETOX_ONLY',
+        // The payment method and the bank details are recorded on the
+        // registration form, not on the admission's own columns.
+        formData: {
+          paymentMethod: 'BANK',
+          bankName: 'Equity Bank',
+          bankAccountNumber: '0100 222 333',
+        },
+      },
+    ]);
+    mockPrisma.invoice.findMany.mockResolvedValue([]);
+
+    await service.generateAutomaticInvoices();
+
+    // A payer who chose bank typed the account to pay into, and the bill has
+    // to say what was typed. The cash schedule applies, because bank is a
+    // cash payer's channel and only insurance is billed the insurance tariff.
+    const notes = mockPrisma.invoice.create.mock.calls[0][0].data.notes as string;
+    expect(notes).toContain('Bank: Equity Bank');
+    expect(notes).toContain('Bank account: 0100 222 333');
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ totalAmountKES: 30000 }),
+    });
+  });
+
   describe('the payment code a payer quotes', () => {
     it('is short and sequential, and printed on the invoice', async () => {
       mockPrisma.invoice.findMany.mockResolvedValue([
@@ -321,18 +352,19 @@ describe('BillingService (Invoicing Center)', () => {
 
       await service.updateInvoice('inv-1', {
         items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
-        mpesaPaybill: '247247',
         bankName: 'Equity Bank',
         bankAccountNumber: '0100 222 333',
       } as any);
 
       // What is saved is what the editor and the PDF read back. Payment
       // details that vanish on the second edit leave a bill nobody can pay.
+      // The paybill is not among them: it is fixed and printed from the shared
+      // constant, so no typed copy can ever contradict it.
       const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
-      expect(saved).toContain('M-Pesa Paybill: 247247');
       expect(saved).toContain('Bank: Equity Bank');
       expect(saved).toContain('Bank account: 0100 222 333');
       expect(saved).toContain('Payment code: INV-001');
+      expect(saved).not.toContain('M-Pesa Paybill');
     });
 
     it('keeps the payment details when an edit leaves the fields blank', async () => {
@@ -350,19 +382,20 @@ describe('BillingService (Invoicing Center)', () => {
 
       await service.updateInvoice('inv-1', {
         items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
-        mpesaPaybill: '',
         bankName: '',
         bankAccountNumber: '',
       } as any);
 
       // Saving the charges on their own must not take the payment details with
-      // them. A bill that loses its paybill on the second edit is a bill nobody
-      // can pay.
+      // them. A bill that loses its bank account on the second edit is a bill
+      // nobody can pay. The typed paybill goes the other way: it is cleared,
+      // because the printed one comes from the shared constant and a stale
+      // copy left in the notes would only contradict it.
       const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
-      expect(saved).toContain('M-Pesa Paybill: 247247');
       expect(saved).toContain('Bank: Equity Bank');
       expect(saved).toContain('Bank account: 0100 222 333');
       expect(saved).toContain('Payment code: INV-001');
+      expect(saved).not.toContain('M-Pesa Paybill');
     });
 
     it('never hands out the same payment code twice', async () => {

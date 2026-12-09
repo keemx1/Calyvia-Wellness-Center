@@ -105,11 +105,11 @@ export class ProgrammeFormDataDto {
   @IsString()
   tariffPackageId?: string;
 
-  // Payment method — M-Pesa, cash or insurance
-  @ApiPropertyOptional({ enum: ['MPESA', 'CASH', 'INSURANCE'] })
+  // Payment method - M-Pesa, bank, cash or insurance
+  @ApiPropertyOptional({ enum: ['MPESA', 'BANK', 'CASH', 'INSURANCE'] })
   @IsOptional()
-  @IsIn(['MPESA', 'CASH', 'INSURANCE'])
-  paymentMethod?: 'MPESA' | 'CASH' | 'INSURANCE';
+  @IsIn(['MPESA', 'BANK', 'CASH', 'INSURANCE'])
+  paymentMethod?: 'MPESA' | 'BANK' | 'CASH' | 'INSURANCE';
   @ApiPropertyOptional({ example: 'Jubilee Insurance' })
   @IsOptional()
   @IsString()
@@ -118,6 +118,19 @@ export class ProgrammeFormDataDto {
   @IsOptional()
   @IsString()
   insurancePolicyNumber?: string;
+  /**
+   * Bank payment details, typed by the staff member because they differ per
+   * agreement. The M-Pesa paybill is not here: it is fixed and printed from
+   * the shared constant, so nobody can type a wrong one.
+   */
+  @ApiPropertyOptional({ example: 'Equity Bank' })
+  @IsOptional()
+  @IsString()
+  bankName?: string;
+  @ApiPropertyOptional({ example: '0100 1234 5678' })
+  @IsOptional()
+  @IsString()
+  bankAccountNumber?: string;
 
   // Rules acknowledgement
   @ApiPropertyOptional() @IsOptional() @IsString() admissionTime?: string;

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { MPESA_PAYBILL } from '@calyvia/shared';
 import {
   AlertCircle,
   CheckCircle2,
@@ -53,7 +55,6 @@ type EditModalState = {
   dueDate: string;
   /** Payment details: what a payer is told to pay to, and the code they quote. */
   paymentCode: string;
-  mpesaPaybill: string;
   bankName: string;
   bankAccountNumber: string;
   saving: boolean;
@@ -266,7 +267,6 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
         discount: String(pick(detail, 'discount') ?? 0),
         dueDate: String(pick(detail, 'dueDate', 'due_date') ?? '').slice(0, 10),
         paymentCode: noteValue(notes, 'Payment code') ?? '',
-        mpesaPaybill: noteValue(notes, 'M-Pesa Paybill') ?? '',
         bankName: noteValue(notes, 'Bank') ?? '',
         bankAccountNumber: noteValue(notes, 'Bank account') ?? '',
         saving: false,
@@ -302,7 +302,6 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
           discount: Number(editModal.discount) || 0,
           dueDate: editModal.dueDate || undefined,
           paymentCode: editModal.paymentCode || undefined,
-          mpesaPaybill: editModal.mpesaPaybill || undefined,
           bankName: editModal.bankName || undefined,
           bankAccountNumber: editModal.bankAccountNumber || undefined,
         }),
@@ -1234,8 +1233,9 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
               <div>
                 <h4 className="text-xs font-semibold text-foreground">Payment details</h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  What is printed on the invoice. The account number is what a payer types into M-Pesa;
-                  a payment quoted against it settles this invoice.
+                  What is printed on the invoice. The M-Pesa paybill is fixed; the account number is
+                  what a payer quotes, and a payment quoted against it settles this invoice. Bank
+                  details are typed, because they are the ones that differ per bill.
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -1251,15 +1251,18 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                     className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
                   />
                 </label>
-                <label className="block text-xs">
-                  <span className="block font-semibold text-foreground mb-1.5">M-Pesa Paybill</span>
-                  <input
-                    value={editModal.mpesaPaybill}
-                    onChange={(e) => setEditModal({ ...editModal, mpesaPaybill: e.target.value })}
-                    placeholder="247247"
-                    className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
-                  />
-                </label>
+                <div className="block text-xs">
+                  <span className="block font-semibold text-foreground mb-1.5">
+                    M-Pesa Paybill
+                    <span className="ml-1 font-normal text-muted-foreground">(fixed)</span>
+                  </span>
+                  <div className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 font-mono text-xs text-foreground">
+                    {MPESA_PAYBILL}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground mt-1">
+                    Every M-Pesa payment goes to this paybill. It never changes.
+                  </p>
+                </div>
                 <label className="block text-xs">
                   <span className="block font-semibold text-foreground mb-1.5">Bank</span>
                   <input

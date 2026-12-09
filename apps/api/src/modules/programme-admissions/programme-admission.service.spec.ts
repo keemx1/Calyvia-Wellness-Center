@@ -281,6 +281,38 @@ describe('ProgrammeAdmissionService', () => {
     expect(result.invoice).toMatchObject({ invoiceNumber: 'INV-2026-0001', totalAmountKES: 260000 });
   });
 
+  it('puts the typed bank details on the invoice of a payer who chose bank', async () => {
+    const service = new ProgrammeAdmissionService(prisma, pdf, communication, billing);
+    const payment = {
+      formType: ProgrammeFormType.PAYMENT_AGREEMENT,
+      formData: {
+        paymentMethod: 'BANK',
+        bankName: 'Equity Bank',
+        bankAccountNumber: '0100 222 333',
+        tariffPackageId: 'rehab-cash-three-months',
+        pricingBasis: 'CASH',
+      },
+    };
+
+    await service.create({
+      ...dto,
+      programmeId: 'rehabilitation',
+      mode: 'INPATIENT',
+      forms: [payment],
+    });
+
+    // The payer typed the account to pay into at registration, and the bill
+    // raised from that registration has to say what was typed. The M-Pesa
+    // paybill needs no carrying: it is printed on every invoice from the
+    // shared constant.
+    expect(billing.createInvoice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bankName: 'Equity Bank',
+        bankAccountNumber: '0100 222 333',
+      }),
+    );
+  });
+
   it('removes uploaded PDFs when a database write fails', async () => {
     formCreate.mockRejectedValueOnce(new Error('database down'));
     const service = new ProgrammeAdmissionService(prisma, pdf);

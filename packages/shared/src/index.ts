@@ -2,6 +2,14 @@
  * Calyvia Wellness Center - Shared Types, Enums & Utilities
  */
 
+/**
+ * Calyvia's Safaricom Paybill. It is registered once and never changes, so it
+ * is a constant rather than a number anyone types: every invoice and every
+ * payment agreement quotes exactly this, and a payment sent here reaches the
+ * invoice whose account number is quoted with it.
+ */
+export const MPESA_PAYBILL = '1492106';
+
 export enum UserRole {
   SUPER_ADMIN = 'SUPER_ADMIN',
   FACILITY_ADMIN = 'FACILITY_ADMIN',

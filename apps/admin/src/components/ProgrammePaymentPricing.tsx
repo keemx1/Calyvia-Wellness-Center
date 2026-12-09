@@ -2,7 +2,7 @@
 
 import React from 'react';
 
-import { formatKES, type PaymentSchedule, type ProgrammePackage } from '@calyvia/shared';
+import { formatKES, MPESA_PAYBILL, type PaymentSchedule, type ProgrammePackage } from '@calyvia/shared';
 
 import { inputClass, labelClass } from './ProgrammeFormStyles';
 
@@ -18,10 +18,11 @@ interface ProgrammePaymentPricingProps {
   unpriced?: boolean;
 }
 
-export type PaymentMethod = 'MPESA' | 'CASH' | 'INSURANCE';
+export type PaymentMethod = 'MPESA' | 'BANK' | 'CASH' | 'INSURANCE';
 
 const PAYMENT_METHOD_OPTIONS: Array<{ value: PaymentMethod; label: string; hint: string }> = [
-  { value: 'MPESA', label: 'M-Pesa', hint: 'Paid by M-Pesa to the Calyvia payment channel.' },
+  { value: 'MPESA', label: 'M-Pesa', hint: 'Paid by M-Pesa to the Calyvia paybill.' },
+  { value: 'BANK', label: 'Bank', hint: 'Paid by bank transfer to the Calyvia account.' },
   { value: 'CASH', label: 'Cash', hint: 'Paid in cash at reception.' },
   { value: 'INSURANCE', label: 'Insurance', hint: 'Settled by the client’s insurer.' },
 ];
@@ -30,19 +31,34 @@ interface ProgrammePaymentMethodPickerProps {
   method: string;
   insurerName: string;
   insurancePolicyNumber: string;
+  bankName: string;
+  bankAccountNumber: string;
   onMethodChange: (method: PaymentMethod) => void;
   onInsurerChange: (value: string) => void;
   onPolicyChange: (value: string) => void;
+  onBankNameChange: (value: string) => void;
+  onBankAccountChange: (value: string) => void;
 }
 
-/** How the monthly instalments will be paid: M-Pesa, cash or insurance. */
+/**
+ * How the monthly instalments will be paid: M-Pesa, bank, cash or insurance.
+ *
+ * The M-Pesa paybill is fixed and printed here rather than asked for, so the
+ * figure on the agreement and on the invoice can never drift from the paybill
+ * money is actually sent to. Bank details are typed, because they are the ones
+ * that differ per agreement.
+ */
 export const ProgrammePaymentMethodPicker: React.FC<ProgrammePaymentMethodPickerProps> = ({
   method,
   insurerName,
   insurancePolicyNumber,
+  bankName,
+  bankAccountNumber,
   onMethodChange,
   onInsurerChange,
   onPolicyChange,
+  onBankNameChange,
+  onBankAccountChange,
 }) => (
   <div className="rounded-xl border border-border bg-surface-subtle p-3 space-y-3">
     <div>
@@ -51,7 +67,7 @@ export const ProgrammePaymentMethodPicker: React.FC<ProgrammePaymentMethodPicker
       </p>
       <p className="text-[10px] text-muted-foreground">How the client will pay the monthly instalments.</p>
     </div>
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
       {PAYMENT_METHOD_OPTIONS.map((option) => (
         <button
           key={option.value}
@@ -68,6 +84,43 @@ export const ProgrammePaymentMethodPicker: React.FC<ProgrammePaymentMethodPicker
         </button>
       ))}
     </div>
+    {method === 'MPESA' && (
+      <div className="rounded-lg border border-primary/30 bg-primary/5 p-2.5">
+        <p className="text-[11px] font-semibold text-foreground">
+          Pay to M-Pesa Paybill <span className="font-mono">{MPESA_PAYBILL}</span>
+        </p>
+        <p className="text-[10px] text-muted-foreground mt-0.5">
+          The same paybill is printed on this agreement and on every invoice. The account number to
+          quote is printed on the invoice.
+        </p>
+      </div>
+    )}
+    {method === 'BANK' && (
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label className={labelClass}>
+            Bank <span className="text-destructive">*</span>
+          </label>
+          <input
+            className={inputClass}
+            placeholder="e.g. Equity Bank"
+            value={bankName}
+            onChange={(event) => onBankNameChange(event.target.value)}
+          />
+        </div>
+        <div>
+          <label className={labelClass}>
+            Bank account number <span className="text-destructive">*</span>
+          </label>
+          <input
+            className={`${inputClass} font-mono`}
+            placeholder="0100 1234 5678"
+            value={bankAccountNumber}
+            onChange={(event) => onBankAccountChange(event.target.value)}
+          />
+        </div>
+      </div>
+    )}
     {method === 'INSURANCE' && (
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>

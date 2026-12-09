@@ -71,6 +71,7 @@ export class ProgrammeAdmissionService {
     admission: any | null,
     schedule: PaymentSchedule,
     batchId: string,
+    paymentData?: ProgrammeFormDataDto,
   ) {
     if (!this.billing) {
       throw new BadRequestException('Billing is unavailable, so the admission invoice could not be raised.');
@@ -90,6 +91,11 @@ export class ProgrammeAdmissionService {
       })),
     );
     const name = this.patientName(patient);
+    // A payer who chose bank typed the details to pay into and they belong on
+    // the bill. The M-Pesa paybill needs no carrying: it is fixed and printed
+    // on every invoice from the shared constant.
+    const bankName = String(paymentData?.bankName ?? '').trim();
+    const bankAccountNumber = String(paymentData?.bankAccountNumber ?? '').trim();
     return this.billing.createInvoice({
       patientId: dto.patientId,
       admissionId: dto.admissionId || admission?.id || undefined,
@@ -97,6 +103,8 @@ export class ProgrammeAdmissionService {
       discount: schedule.discountKES,
       billToName: name || undefined,
       billToPhone: patient?.phone || undefined,
+      bankName: bankName || undefined,
+      bankAccountNumber: bankAccountNumber || undefined,
       notes: `Programme: ${dto.programmeName} | Package: ${schedule.packageName} | ${marker}`,
     });
   }
@@ -508,7 +516,14 @@ export class ProgrammeAdmissionService {
         });
       }
       const invoice = schedule
-        ? await this.raiseAdmissionInvoice(dto, patient, admission, schedule, batchId)
+        ? await this.raiseAdmissionInvoice(
+            dto,
+            patient,
+            admission,
+            schedule,
+            batchId,
+            payment?.formData,
+          )
         : null;
       const welcomeNotifications = rules
         ? await this.sendAdmissionWelcome(patient, dto, rules.formData?.termsAcceptedAt)

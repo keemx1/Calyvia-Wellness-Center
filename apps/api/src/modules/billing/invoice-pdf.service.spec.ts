@@ -86,6 +86,8 @@ describe('InvoicePdfService', () => {
         invoice: {
           invoiceNumber: 'INV-2026-0042',
           issueDate: new Date('2026-11-26T09:00:00Z'),
+          // The notes carry a paybill typed in an earlier version. It must
+          // never reach the page.
           notes:
             'Bill to: Jane Doe | Payment code: INV-001 | M-Pesa Paybill: 247247 | Bank: Equity Bank | Bank account: 0100 222 333',
         },
@@ -97,11 +99,13 @@ describe('InvoicePdfService', () => {
     }
 
     // The part of an invoice a payer acts on has to be on the invoice itself.
-    // A bill that does not say where to pay is a bill that does not get paid.
+    // A bill that does not say where to pay is a bill that does not get paid,
+    // and a bill that quotes the wrong paybill sends the money elsewhere.
     const printed = drawn.join('\n');
-    expect(printed).toContain('M-Pesa Paybill 247247');
+    expect(printed).toContain('M-Pesa Paybill 1492106');
     expect(printed).toContain('Account number: INV-001');
     expect(printed).toContain('Bank: Equity Bank');
-    expect(printed).toContain('Account number: 0100 222 333');
+    expect(printed).toContain('Bank account: 0100 222 333');
+    expect(printed).not.toContain('247247');
   });
 });

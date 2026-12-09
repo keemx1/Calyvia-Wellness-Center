@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 
+import { MPESA_PAYBILL } from '@calyvia/shared';
+
 /** Calyvia brand palette, matched to the admin theme. */
 const INK = rgb(0.11, 0.16, 0.17);
 const MUTED = rgb(0.44, 0.49, 0.5);
@@ -382,7 +384,7 @@ export class InvoicePdfService {
     // trimmed to fit.
     page.drawLine({ start: { x: 48, y: 62 }, end: { x: 564, y: 62 }, thickness: 0.7, color: LINE });
 
-    const paybill = this.noteValue(notes, 'M-Pesa Paybill') || String(process.env.MPESA_SHORTCODE || '').trim();
+    const paybill = MPESA_PAYBILL;
     const accountCode = this.noteValue(notes, 'Payment code') || number;
     const bankName = this.noteValue(notes, 'Bank');
     const bankAccount = this.noteValue(notes, 'Bank account');
@@ -390,7 +392,7 @@ export class InvoicePdfService {
     this.text(page, 'HOW TO PAY', 48, 50, bold, 8, BRAND);
     this.text(
       page,
-      this.fit(`M-Pesa Paybill ${paybill || '-'}    Account number: ${accountCode}`, regular, 8, 516),
+      this.fit(`M-Pesa Paybill ${paybill}    Account number: ${accountCode}`, regular, 8, 516),
       48,
       38,
       regular,
@@ -400,7 +402,12 @@ export class InvoicePdfService {
     if (bankName || bankAccount) {
       this.text(
         page,
-        this.fit(`Bank: ${bankName || '-'}    Account number: ${bankAccount || '-'}`, regular, 8, 516),
+        this.fit(
+          `Bank: ${bankName || '-'}    Bank account: ${bankAccount || '-'}    Reference: ${accountCode}`,
+          regular,
+          8,
+          516,
+        ),
         48,
         26,
         regular,
@@ -408,9 +415,8 @@ export class InvoicePdfService {
         INK,
       );
     }
-    this.text(page, 'Quote the account number exactly when paying - it is how your payment reaches this invoice.', 48, 14, regular, 7, MUTED);
+    this.text(page, 'Quote the account number when paying by M-Pesa, or the reference on a bank transfer - it is how your payment reaches this invoice.', 48, 14, regular, 7, MUTED);
     this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 380, 14, regular, 7, MUTED, { right: 564 });
-
     return {
       bytes: await doc.save(),
       fileName: `Calyvia-${number.replace(/[^A-Za-z0-9-]/g, '')}.pdf`,

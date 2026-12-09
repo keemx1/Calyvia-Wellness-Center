@@ -379,13 +379,17 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
     }
     if (step.formType === 'PAYMENT_AGREEMENT') {
       const payment = values.PAYMENT_AGREEMENT || {};
-      if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, cash or insurance.';
+      if (!payment.paymentMethod) return 'Choose how the client will pay: M-Pesa, bank, cash or insurance.';
       if (!schedule) {
         return 'No published tariff exists for this programme, mode and payment method, so the agreement cannot be issued.';
       }
       if (payment.paymentMethod === 'INSURANCE') {
         if (!payment.insurerName?.trim()) return 'Enter the insurer for the insurance payment.';
         if (!payment.insurancePolicyNumber?.trim()) return 'Enter the insurance policy or member number.';
+      }
+      if (payment.paymentMethod === 'BANK') {
+        if (!payment.bankName?.trim()) return 'Enter the bank the client will pay into.';
+        if (!payment.bankAccountNumber?.trim()) return 'Enter the bank account number to pay into.';
       }
     }
     const definition = FORM_DEFINITIONS[step.formType];
@@ -701,9 +705,13 @@ export const RegisterPatientWizard: React.FC<RegisterPatientWizardProps> = ({
             method={values.PAYMENT_AGREEMENT?.paymentMethod || ''}
             insurerName={values.PAYMENT_AGREEMENT?.insurerName || ''}
             insurancePolicyNumber={values.PAYMENT_AGREEMENT?.insurancePolicyNumber || ''}
+            bankName={values.PAYMENT_AGREEMENT?.bankName || ''}
+            bankAccountNumber={values.PAYMENT_AGREEMENT?.bankAccountNumber || ''}
             onMethodChange={(method) => patchValue('PAYMENT_AGREEMENT', 'paymentMethod', method)}
             onInsurerChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurerName', value)}
             onPolicyChange={(value) => patchValue('PAYMENT_AGREEMENT', 'insurancePolicyNumber', value)}
+            onBankNameChange={(value) => patchValue('PAYMENT_AGREEMENT', 'bankName', value)}
+            onBankAccountChange={(value) => patchValue('PAYMENT_AGREEMENT', 'bankAccountNumber', value)}
           />
         )}
         {formType === 'PAYMENT_AGREEMENT' && (
