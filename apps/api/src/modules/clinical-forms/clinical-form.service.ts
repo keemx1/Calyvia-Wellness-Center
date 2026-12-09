@@ -333,6 +333,17 @@ export class ClinicalFormService {
         return formData;
       }
 
+      case ClinicalFormType.AFTERCARE_AGREEMENT: {
+        // One agreement per discharge. It is signed once and stands, so it is
+        // never merged into an earlier one and nothing on it is locked.
+        const formData = this.mergeDefined(base, incoming);
+        delete formData.weeks;
+        delete formData.sessions;
+        if (!this.str(formData.dischargeDate)) formData.dischargeDate = this.isoToday();
+        if (!this.str(formData.clientSignDate)) formData.clientSignDate = formData.dischargeDate;
+        return formData;
+      }
+
       default:
         throw new BadRequestException(`Unsupported clinical form type: ${dto.formType}`);
     }
@@ -385,10 +396,13 @@ export class ClinicalFormService {
       : null;
 
     // A family conjoint form is one record per family session, each keeping its
-    // own PDF and its own date. Looking up a previous record here would merge
-    // the new session into it and delete the earlier session's PDF, so it is
+    // own PDF and its own date. The same is true of the aftercare agreement:
+    // one per discharge that agrees to follow-up. Looking up a previous record
+    // here would merge the new one into it and delete the earlier PDF, so it is
     // deliberately never looked up: every save writes a fresh row.
-    const perSession = dto.formType === ClinicalFormType.FAMILY_CONJOINT;
+    const perSession =
+      dto.formType === ClinicalFormType.FAMILY_CONJOINT ||
+      dto.formType === ClinicalFormType.AFTERCARE_AGREEMENT;
     const existing = perSession ? null : await this.existingFor(dto.patientId, dto.formType);
     const formData = this.buildFormData(dto, patient, admission, existing);
 

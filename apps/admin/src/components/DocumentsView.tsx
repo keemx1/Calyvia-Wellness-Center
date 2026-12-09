@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { ClinicalFormsView } from './ClinicalFormsView';
 import {
   FileText,
   Plus,
@@ -31,7 +32,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
   const [patientsList, setPatientsList] = useState<any[]>([]);
 
   // Modal states
-  const [modalType, setModalType] = useState<'consent' | 'discharge' | 'checkin' | null>(null);
+  const [modalType, setModalType] = useState<'consent' | 'discharge' | 'checkin' | 'aftercareForm' | null>(null);
+  // The client just discharged, so the aftercare paperwork is filled for them.
+  const [aftercarePatient, setAftercarePatient] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -212,10 +215,15 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
         setModalType(null);
         fetchDischarges();
         // Agreeing to aftercare is the start of that paperwork, so the next
-        // thing on screen is the aftercare record rather than the discharge list.
+        // thing on screen is the aftercare agreement to be signed.
         if (dischargeForm.aftercareAgreed) {
           setActiveTab('aftercare');
           void fetchAftercare();
+          const patient = patientsList.find((p) => p.id === dischargeForm.patientId) || {
+            id: dischargeForm.patientId,
+          };
+          setAftercarePatient(patient);
+          setModalType('aftercareForm');
         }
       } else {
         const err = await res.json().catch(() => ({}));
@@ -833,6 +841,36 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {modalType === 'aftercareForm' && aftercarePatient && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-card rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto border border-border">
+            <div className="flex items-center justify-between p-5 border-b border-border">
+              <div>
+                <h2 className="text-lg font-serif font-bold text-foreground">Aftercare Agreement</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  The agreement for {aftercarePatient.firstName} {aftercarePatient.lastName}. It is filed
+                  to their Clinical Forms once signed.
+                </p>
+              </div>
+              <button
+                onClick={() => setModalType(null)}
+                className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5">
+              <ClinicalFormsView
+                token={token}
+                apiUrl={apiUrl}
+                patient={aftercarePatient}
+                initialFormType="AFTERCARE_AGREEMENT"
+              />
+            </div>
           </div>
         </div>
       )}

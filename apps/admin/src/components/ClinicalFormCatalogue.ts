@@ -3,7 +3,8 @@ export type ClinicalFormType =
   | 'COUNSELLING_CONSENT'
   | 'SOAP_NOTES'
   | 'COUNSELLING_SESSION_PLAN'
-  | 'FAMILY_CONJOINT';
+  | 'FAMILY_CONJOINT'
+  | 'AFTERCARE_AGREEMENT';
 
 export interface ClinicalFormField {
   key: string;
@@ -335,6 +336,29 @@ export const CLINICAL_FORM_DEFINITIONS: ClinicalFormDefinition[] = [
     ],
     signatures: [],
   },
+  {
+    type: 'AFTERCARE_AGREEMENT',
+    title: 'Aftercare Agreement',
+    description:
+      'The agreement a client and their family sign on discharge when they agree to follow-up. Each discharge is its own signed copy.',
+    sections: [
+      {
+        title: 'Agreement',
+        fields: [
+          date('dischargeDate', 'Discharge date'),
+          text('sponsorName', 'Sponsor / guardian name'),
+          text('coordinatorName', 'Clinical coordinator name'),
+          text('counsellorName', 'Counsellor’s name'),
+        ],
+      },
+    ],
+    signatures: [
+      { key: 'clientSignature', label: 'Client signature', required: true },
+      { key: 'sponsorSignature', label: 'Sponsor / guardian signature', required: true },
+      { key: 'coordinatorSignature', label: 'Clinical coordinator signature' },
+      { key: 'counsellorSignature', label: 'Counsellor signature' },
+    ],
+  },
 ];
 
 export const clinicalFormDefinition = (type: ClinicalFormType) =>
@@ -424,6 +448,14 @@ export const prefillClinicalFormValues = (
         issuesRaised: '',
         conclusion: '',
         therapistName: therapist || '',
+      };
+    case 'AFTERCARE_AGREEMENT':
+      // One agreement per discharge. The discharge date defaults to today and
+      // can be corrected to the day the client actually left.
+      return {
+        clientName: name,
+        dischargeDate: today,
+        counsellorName: therapist || '',
       };
     default:
       return common;

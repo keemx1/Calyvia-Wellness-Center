@@ -24,6 +24,13 @@ export interface FormsLayout {
     notes: { x: number; w: number; ys: number[]; size: number };
     sigCell: { x: number; w: number; h: number; dy: number };
   };
+  /**
+   * Measured by hand from AFTERCARE AGREEMENT.pdf rather than captured: the
+   * form is one page of printed terms with blanks and four signature blocks,
+   * so the positions below are where its printed labels end. Regenerating the
+   * other four with the capture tool will not touch this section.
+   */
+  aftercare: { pageCount: number; fields: LayoutField[] };
 }
 
 export const FORMS_LAYOUT: FormsLayout = {
@@ -2205,5 +2212,43 @@ export const FORMS_LAYOUT: FormsLayout = {
       "h": 14,
       "dy": 1.5
     }
+  },
+  "aftercare": {
+    "pageCount": 1,
+    "fields": [
+      { "key": "clientName", "page": 1, "lines": [{ "x": 50, "y": 669.6, "w": 300 }] },
+      { "key": "dischargeDate", "page": 1, "lines": [{ "x": 52, "y": 656.6, "w": 60 }] },
+      {
+        "key": "clientSignature",
+        "page": 1,
+        "type": "signature",
+        "lines": [{ "x": 112, "y": 244.6, "w": 165, "h": 14 }]
+      },
+      { "key": "clientSignDate", "page": 1, "lines": [{ "x": 326, "y": 244.6, "w": 220 }] },
+      { "key": "sponsorName", "page": 1, "lines": [{ "x": 202, "y": 199.6, "w": 350 }] },
+      {
+        "key": "sponsorSignature",
+        "page": 1,
+        "type": "signature",
+        "lines": [{ "x": 97, "y": 177.6, "w": 195, "h": 14 }]
+      },
+      { "key": "sponsorSignDate", "page": 1, "lines": [{ "x": 343, "y": 177.6, "w": 205 }] },
+      { "key": "coordinatorName", "page": 1, "lines": [{ "x": 217, "y": 132.6, "w": 335 }] },
+      {
+        "key": "coordinatorSignature",
+        "page": 1,
+        "type": "signature",
+        "lines": [{ "x": 97, "y": 110.6, "w": 195, "h": 14 }]
+      },
+      { "key": "coordinatorSignDate", "page": 1, "lines": [{ "x": 341, "y": 110.6, "w": 205 }] },
+      { "key": "counsellorName", "page": 1, "lines": [{ "x": 157, "y": 65.6, "w": 390 }] },
+      {
+        "key": "counsellorSignature",
+        "page": 1,
+        "type": "signature",
+        "lines": [{ "x": 97, "y": 43.6, "w": 130, "h": 14 }]
+      },
+      { "key": "counsellorSignDate", "page": 1, "lines": [{ "x": 310, "y": 43.6, "w": 110 }] }
+    ]
   }
 };

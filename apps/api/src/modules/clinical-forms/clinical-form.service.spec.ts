@@ -244,4 +244,34 @@ describe('ClinicalFormService', () => {
       expect(saved.formData.sessions).toBeUndefined();
     });
   });
+
+  describe('Aftercare Agreement', () => {
+    const agreement = (over: Record<string, any> = {}) => ({
+      patientId: 'pt-1',
+      formType: ClinicalFormType.AFTERCARE_AGREEMENT,
+      formData: { clientName: 'Amina Otieno', sponsorName: 'Mary Wanjiku', ...over },
+    });
+
+    it('keeps every agreement as its own signed copy', async () => {
+      // One agreement per discharge. Two discharges a year apart must not
+      // overwrite one another, and the earlier signed copy must survive.
+      await service.create(agreement({ sponsorName: 'Mary Wanjiku' }) as any);
+      await service.create(agreement({ sponsorName: 'Grace Otieno' }) as any);
+
+      expect(rows).toHaveLength(2);
+      expect(rows[0].formData.sponsorName).toBe('Mary Wanjiku');
+      expect(rows[1].formData.sponsorName).toBe('Grace Otieno');
+      expect(storage.remove).not.toHaveBeenCalled();
+    });
+
+    it('dates itself and signs on the day it was recorded', async () => {
+      const saved = await service.create(agreement() as any);
+
+      const now = new Date();
+      const pad = (value: number) => String(value).padStart(2, '0');
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      expect(saved.formData.dischargeDate).toBe(today);
+      expect(saved.formData.clientSignDate).toBe(today);
+    });
+  });
 });

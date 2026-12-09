@@ -252,6 +252,26 @@ export class ClinicalFormDataDto {
   /** Prefilled from the signed-in clinician and correctable. */
   @ApiPropertyOptional() @IsOptional() @IsString() therapistName?: string;
 
+  // Aftercare Agreement - the blanks on the owner's template. `clientSignDate`
+  // and `counsellorSignDate` are shared with the consent form above.
+  @ApiPropertyOptional() @IsOptional() @IsString() dischargeDate?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() sponsorName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() coordinatorName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() sponsorSignDate?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() coordinatorSignDate?: string;
+
+  @ApiPropertyOptional({ type: SignatureDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SignatureDto)
+  sponsorSignature?: SignatureDto;
+
+  @ApiPropertyOptional({ type: SignatureDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SignatureDto)
+  coordinatorSignature?: SignatureDto;
+
   // Drawn signatures
   @ApiPropertyOptional({ type: SignatureDto })
   @IsOptional()

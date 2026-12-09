@@ -10,6 +10,11 @@ export enum ClinicalFormType {
    * PDF and its own saved date.
    */
   FAMILY_CONJOINT = 'FAMILY_CONJOINT',
+  /**
+   * The agreement a client and their family sign when they leave and agree to
+   * follow-up. One per discharge that agrees to aftercare.
+   */
+  AFTERCARE_AGREEMENT = 'AFTERCARE_AGREEMENT',
 }
 
 /** Only these types may be created going forward. */

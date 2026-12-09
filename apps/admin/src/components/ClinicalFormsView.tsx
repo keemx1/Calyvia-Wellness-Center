@@ -20,6 +20,12 @@ interface ClinicalFormsViewProps {
   patient: any;
   admissions?: any[];
   onCountChange?: (count: number) => void;
+  /**
+   * Opens this form as soon as the view is shown, so a caller can send
+   * somebody straight to the paperwork - aftercare after a discharge, say -
+   * rather than to the list to find it.
+   */
+  initialFormType?: ClinicalFormType;
 }
 
 type Mark = '' | 'tick' | 'x';
@@ -101,6 +107,7 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
   patient,
   admissions = [],
   onCountChange,
+  initialFormType,
 }) => {
   const [forms, setForms] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -220,6 +227,14 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
     setNotice(null);
     setOpen(true);
   };
+
+  // Somebody can be sent here to fill one particular form - aftercare after a
+  // discharge - so it is open before they have to go and find it.
+  useEffect(() => {
+    if (initialFormType) openModal(initialFormType);
+    // Only on arrival: re-opening on every render would interrupt editing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialFormType]);
 
   const selectType = (type: ClinicalFormType) => {
     if (type === 'COUNSELLING_CONSENT' && consentRow) return;
@@ -386,6 +401,23 @@ export const ClinicalFormsView: React.FC<ClinicalFormsViewProps> = ({
         );
       }
       return formData;
+    }
+
+    if (formType === 'AFTERCARE_AGREEMENT') {
+      // One agreement per discharge, signed once and standing. Deliberately
+      // handled before the session-plan fall-through below, which would
+      // otherwise submit this form as a plan.
+      return compact(values, [
+        'clientName',
+        'dischargeDate',
+        'sponsorName',
+        'coordinatorName',
+        'counsellorName',
+        'clientSignDate',
+        'sponsorSignDate',
+        'coordinatorSignDate',
+        'counsellorSignDate',
+      ]);
     }
 
     // Counselling Session Plan: the saved weeks, plus the one week being saved now.

@@ -20,6 +20,7 @@ describe('ClinicalFormPdfService', () => {
 
   it('offers exactly the current clinical forms', () => {
     expect([...CLINICAL_FORM_TYPES].sort()).toEqual([
+      'AFTERCARE_AGREEMENT',
       'BIO_PSYCHOSOCIAL_INTAKE',
       'COUNSELLING_CONSENT',
       'COUNSELLING_SESSION_PLAN',
@@ -27,6 +28,33 @@ describe('ClinicalFormPdfService', () => {
       'PSYCHIATRIC_ASSESSMENT',
       'SOAP_NOTES',
     ]);
+  });
+
+  it('fills the aftercare agreement onto the owner template', async () => {
+    const result = await service.generate({
+      formType: ClinicalFormType.AFTERCARE_AGREEMENT,
+      fields: {
+        clientName: 'Kenneth Gikunda',
+        dischargeDate: '2026-12-09',
+        sponsorName: 'Mary Wanjiku',
+        coordinatorName: 'Dr. Evelyn Wanjiku',
+        counsellorName: 'Counsellor Amina',
+        clientSignature: SIGNATURE,
+        sponsorSignature: SIGNATURE,
+        coordinatorSignature: SIGNATURE,
+        counsellorSignature: SIGNATURE,
+      },
+      audit: { userId: 'staff-1', patientId: 'patient-1' },
+    });
+
+    expectHeader(result.bytes);
+
+    // The printed terms are the owner's own template: the agreement a client
+    // signs is the one that gets generated.
+    const pdf = await PDFDocument.load(result.bytes);
+    expect(pdf.getPageCount()).toBe(1);
+    expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.4, 1);
+    expect(pdf.getKeywords()).toContain('AFTERCARE_AGREEMENT');
   });
 
   it('fills the bio psychosocial intake on all five pages', async () => {

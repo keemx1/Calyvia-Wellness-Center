@@ -26,6 +26,7 @@ const TEMPLATES: Record<ClinicalFormType, string> = {
   // Composed on the Calyvia letterhead rather than filled onto an owner template.
   [ClinicalFormType.PSYCHIATRIC_ASSESSMENT]: 'calyvia-letterhead.pdf',
   [ClinicalFormType.FAMILY_CONJOINT]: 'calyvia-letterhead.pdf',
+  [ClinicalFormType.AFTERCARE_AGREEMENT]: 'AFTERCARE AGREEMENT.pdf',
 };
 
 const PLAN_COLUMNS = ['personal', 'psychiatric', 'spiritual', 'family', 'others'] as const;
@@ -415,6 +416,35 @@ export class ClinicalFormPdfService {
             : '';
       const content = this.value(fields, field.key) || fallback;
       this.drawLines(page, font, field.lines, content);
+    }
+  }
+
+  // ----------------------------------------------------------- aftercare
+
+  /** Signature each date line answers to, so a date defaults to when it was signed. */
+  private static readonly AFTERCARE_SIGNATURE_FOR: Record<string, string> = {
+    clientSignDate: 'clientSignature',
+    sponsorSignDate: 'sponsorSignature',
+    coordinatorSignDate: 'coordinatorSignature',
+    counsellorSignDate: 'counsellorSignature',
+  };
+
+  /**
+   * The Aftercare Agreement. Filled onto the owner's own template: the printed
+   * terms stay exactly as they are and the answers go on its blanks and
+   * signature rules, so a signed copy is the form the client agreed to.
+   */
+  private async fillAftercare(doc: PDFDocument, font: PDFFont, fields: Record<string, any>) {
+    for (const field of FORMS_LAYOUT.aftercare.fields) {
+      const page = doc.getPage(field.page - 1);
+      if (field.type === 'signature') {
+        await this.drawSignature(doc, page, font, field.lines[0], this.signatureOf(fields[field.key]));
+        continue;
+      }
+
+      const signerKey = ClinicalFormPdfService.AFTERCARE_SIGNATURE_FOR[field.key];
+      const signedAt = signerKey ? this.str(this.signatureOf(fields[signerKey])?.signedAt) : '';
+      this.drawLines(page, font, field.lines, this.value(fields, field.key) || signedAt);
     }
   }
 
@@ -923,6 +953,9 @@ export class ClinicalFormPdfService {
         break;
       case ClinicalFormType.COUNSELLING_SESSION_PLAN:
         await this.fillPlan(doc, font, fields);
+        break;
+      case ClinicalFormType.AFTERCARE_AGREEMENT:
+        await this.fillAftercare(doc, font, fields);
         break;
       default:
         throw new BadRequestException(`Unsupported clinical form type: ${formType}`);
