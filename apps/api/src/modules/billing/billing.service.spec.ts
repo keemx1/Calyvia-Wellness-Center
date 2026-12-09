@@ -289,6 +289,87 @@ describe('BillingService (Invoicing Center)', () => {
     });
   });
 
+  describe('paybill payments quoted against an account number', () => {
+    const confirmation = (over: Record<string, unknown> = {}) => ({
+      BillRefNumber: 'INV-2026-0042',
+      TransAmount: '5000',
+      MpesaReceiptNumber: 'QFT1234567',
+      PhoneNumber: '254703377395',
+      ...over,
+    });
+
+    it('allocates a payment to the invoice it names', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-test-1',
+          invoiceNumber: 'INV-2026-0042',
+          totalAmountKES: 117000,
+          paidAmountKES: 0,
+          balanceKES: 117000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+      ]);
+      mockPrisma.payment.findMany.mockResolvedValue([]);
+
+      const result = await service.confirmPaybillPayment(confirmation());
+
+      expect(result).toMatchObject({ ResultCode: 0, matched: true, invoiceNumber: 'INV-2026-0042' });
+      expect(mockPrisma.payment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ amountKES: 5000, transactionRef: 'QFT1234567' }),
+        }),
+      );
+    });
+
+    it('holds a payment whose account number matches nothing, rather than guessing', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-test-1',
+          invoiceNumber: 'INV-2026-0042',
+          totalAmountKES: 117000,
+          balanceKES: 117000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+      ]);
+
+      const result = await service.confirmPaybillPayment(
+        confirmation({ BillRefNumber: 'NOT-AN-INVOICE' }),
+      );
+
+      // Money that cannot be attributed is never dropped onto the nearest
+      // invoice - that would pay somebody else's bill with somebody's money.
+      expect(result.matched).toBe(false);
+      expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+    });
+
+    it('does not book the same M-Pesa receipt twice', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        {
+          id: 'inv-test-1',
+          invoiceNumber: 'INV-2026-0042',
+          totalAmountKES: 117000,
+          balanceKES: 117000,
+          notes: 'Bill to: Jane Doe | Phone: 0703377395',
+        },
+      ]);
+      mockPrisma.payment.findMany.mockResolvedValue([
+        { id: 'pay-1', transactionRef: 'QFT1234567' },
+      ]);
+
+      const result = await service.confirmPaybillPayment(confirmation());
+
+      expect(result.ResultDesc).toMatch(/already recorded/i);
+      expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a confirmation with no account number or no amount', async () => {
+      const result = await service.confirmPaybillPayment(confirmation({ BillRefNumber: '' }));
+
+      expect(result.ResultCode).toBe(1);
+      expect(mockPrisma.payment.create).not.toHaveBeenCalled();
+    });
+  });
+
   it('sends a real PDF attachment to the patient WhatsApp number', async () => {
     const result = await service.sendInvoiceViaWhatsApp('inv-test-1');
 

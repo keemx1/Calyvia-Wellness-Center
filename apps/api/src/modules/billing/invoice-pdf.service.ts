@@ -354,15 +354,15 @@ export class InvoicePdfService {
     // --- Footer ------------------------------------------------------------
     page.drawLine({ start: { x: 48, y: 42 }, end: { x: 564, y: 42 }, thickness: 0.7, color: LINE });
     this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 48, 28, regular, 8, MUTED);
-    this.text(
-      page,
-      'Payment: M-Pesa Paybill / Bank transfer / Cash   |   Rehabilitation | Detox | Counselling | Family Support | Aftercare',
-      48,
-      16,
-      regular,
-      7,
-      GOLD,
-    );
+
+    // Payment details are printed on the invoice rather than left to be asked
+    // for: the account number is the invoice number, so a payment quoted
+    // against it is the payment that settles this invoice.
+    const paybill = String(process.env.MPESA_SHORTCODE || '').trim();
+    const payLine = paybill
+      ? `Pay by M-Pesa Paybill ${paybill}  |  Account number: ${number}  |  Quote the account number exactly - it is how your payment reaches this invoice.`
+      : `Pay by M-Pesa Paybill, bank transfer or cash  |  Account number: ${number}  |  Quote the account number exactly when paying.`;
+    this.text(page, this.fit(payLine, regular, 7, 516), 48, 16, regular, 7, GOLD);
 
     return {
       bytes: await doc.save(),

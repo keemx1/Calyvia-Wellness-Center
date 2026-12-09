@@ -602,6 +602,113 @@ export class BillingService {
     }
   }
 
+  /**
+   * Safaricom's confirmation that a paybill payment has been received. The
+   * account number the payer typed is the invoice number printed on the
+   * invoice, so the money settles the invoice it was quoted against.
+   *
+   * A reference that matches nothing is held for a person to resolve rather
+   * than dropped onto the nearest invoice: money that cannot be attributed is
+   * never quietly allocated to the wrong client.
+   */
+  async confirmPaybillPayment(payload: any): Promise<{
+    ResultCode: number;
+    ResultDesc: string;
+    matched: boolean;
+    invoiceNumber?: string;
+    receiptNumber?: string;
+  }> {
+    const billRef = String(payload?.BillRefNumber ?? payload?.AccountNumber ?? '').trim();
+    const amount = Number(payload?.TransAmount ?? payload?.Amount ?? 0);
+    const receipt = String(payload?.MpesaReceiptNumber ?? payload?.TransID ?? '').trim();
+    const phone = String(payload?.PhoneNumber ?? '').trim();
+
+    if (!billRef || !Number.isFinite(amount) || amount <= 0) {
+      return {
+        ResultCode: 1,
+        ResultDesc: 'Rejected. An account number and an amount are required.',
+        matched: false,
+      };
+    }
+
+    const invoice = await this.findInvoiceByNumber(billRef);
+    if (!invoice) {
+      this.logger.warn(
+        `M-Pesa payment ${receipt || '(no receipt)'} quoted account "${billRef}", which matches no invoice. Held for review.`,
+      );
+      return {
+        ResultCode: 0,
+        ResultDesc: 'Received. No invoice carries that account number, so it is held for review.',
+        matched: false,
+      };
+    }
+
+    const invoiceNumber = this.invoiceNumber(invoice);
+    if (receipt && (await this.paymentAlreadyRecorded(receipt))) {
+      return {
+        ResultCode: 0,
+        ResultDesc: 'Already recorded.',
+        matched: true,
+        invoiceNumber,
+        receiptNumber: receipt,
+      };
+    }
+
+    try {
+      await this.recordPayment({
+        invoiceId: String(this.invoiceValue(invoice, 'id')),
+        amountKES: amount,
+        paymentMethod: PaymentMethod.MPESA_C2B,
+        transactionRef: receipt || undefined,
+        receivedBy: phone ? `M-Pesa ${phone}` : 'M-Pesa Paybill',
+      });
+    } catch (err: any) {
+      this.logger.error(`Could not allocate M-Pesa receipt ${receipt} to ${invoiceNumber}: ${err?.message}`);
+      return {
+        ResultCode: 0,
+        ResultDesc: 'Received, but could not be allocated. Held for review.',
+        matched: false,
+        invoiceNumber,
+      };
+    }
+
+    return {
+      ResultCode: 0,
+      ResultDesc: 'Payment allocated.',
+      matched: true,
+      invoiceNumber,
+      receiptNumber: receipt,
+    };
+  }
+
+  /** The invoice carrying this account number, which is its own invoice number. */
+  private async findInvoiceByNumber(invoiceNumber: string): Promise<any | null> {
+    if (!this.prisma?.invoice?.findMany) return null;
+    const rows: any[] = (await this.prisma.invoice.findMany({ take: 500 })) ?? [];
+    const wanted = invoiceNumber.trim().toLowerCase();
+    return (
+      rows.find(
+        (row: any) => String(this.invoiceNumber(row) || '').trim().toLowerCase() === wanted,
+      ) ?? null
+    );
+  }
+
+  /** Whether this M-Pesa receipt has already been booked, so a retry is not a second payment. */
+  private async paymentAlreadyRecorded(receipt: string): Promise<boolean> {
+    if (!receipt || !this.prisma?.payment?.findMany) return false;
+    try {
+      const rows: any[] = (await this.prisma.payment.findMany({ take: 500 })) ?? [];
+      return rows.some((row: any) => {
+        const ref = String(
+          this.invoiceValue(row, 'transactionRef', 'transaction_ref', 'paymentReference') ?? '',
+        ).trim();
+        return ref === receipt;
+      });
+    } catch {
+      return false;
+    }
+  }
+
   async triggerDarajaStk(dto: TriggerMpesaStkDto) {
     const invoice = await this.getInvoiceOrThrow(dto.invoiceId);
     const balance = Number(
