@@ -36,6 +36,11 @@ const deliveryTone = (status: string) => {
 };
 
 export const CommunicationView: React.FC<CommunicationViewProps> = ({ token, apiUrl, userRole }) => {
+  // Message formats are edited by SUPER_ADMIN and the Director - the framework
+  // gives the Director institutional communication. Gateway keys and pairing
+  // stay with the administrators: the Director is not the system administrator.
+  const canEditTemplates = userRole === 'SUPER_ADMIN' || userRole === 'DIRECTOR';
+  const canManageGateway = userRole === 'SUPER_ADMIN' || userRole === 'FACILITY_ADMIN';
   const [activeTab, setActiveTab] = useState<
     'communication' | 'feedback' | 'gateway' | 'templates'
   >('communication');
@@ -273,16 +278,18 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({ token, api
           >
             Patient Satisfaction & NPS Analytics
           </button>
-          <button
-            onClick={() => setActiveTab('gateway')}
-            className={`pb-2.5 transition border-b-2 ${
-              activeTab === 'gateway'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            WhatsApp & Gateway Setup
-          </button>
+          {canManageGateway && (
+            <button
+              onClick={() => setActiveTab('gateway')}
+              className={`pb-2.5 transition border-b-2 ${
+                activeTab === 'gateway'
+                  ? 'border-primary text-primary'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              WhatsApp & Gateway Setup
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('templates')}
             className={`pb-2.5 transition border-b-2 ${
@@ -295,13 +302,15 @@ export const CommunicationView: React.FC<CommunicationViewProps> = ({ token, api
           </button>
         </div>
 
-        {activeTab === 'gateway' && <GatewaySettingsView token={token} apiUrl={apiUrl} />}
+        {activeTab === 'gateway' && canManageGateway && (
+          <GatewaySettingsView token={token} apiUrl={apiUrl} />
+        )}
 
         {activeTab === 'templates' && (
           <SmsTemplatesView
             token={token}
             apiUrl={apiUrl}
-            canEdit={userRole === 'SUPER_ADMIN'}
+            canEdit={canEditTemplates}
             onUseTemplate={(body) => {
               setSendForm((prev) => ({ ...prev, channel: 'SMS', body, templateKey: '' }));
               setTemplateVars({});

@@ -57,18 +57,19 @@ export class CommunicationController {
   }
 
   @Post('sms-templates')
-  @Roles(UserRole.SUPER_ADMIN)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)
   @AuditLog({ action: 'UPDATE_SMS_TEMPLATES', resource: 'SYSTEM_SETTING' })
   @ApiOperation({
     summary: 'Save SMS message formats',
-    description: 'Only SUPER_ADMIN may edit message formats. Changes apply to the next dispatch.',
+    description:
+      'Only SUPER_ADMIN and the Director may edit message formats. Changes apply to the next dispatch.',
   })
   saveSmsTemplates(@Body() body: { templates?: unknown; entries?: unknown }) {
     return this.communicationService.updateSmsTemplates(body?.templates ?? body?.entries ?? body);
   }
 
   @Post('sms-templates/reset')
-  @Roles(UserRole.SUPER_ADMIN)
+  @Roles(UserRole.SUPER_ADMIN, UserRole.DIRECTOR)
   @AuditLog({ action: 'RESET_SMS_TEMPLATES', resource: 'SYSTEM_SETTING' })
   @ApiOperation({ summary: 'Restore all built-in SMS message formats' })
   resetSmsTemplates() {

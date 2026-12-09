@@ -15,7 +15,7 @@ import {
 interface SmsTemplatesViewProps {
   token: string | null;
   apiUrl: string;
-  /** Template edits are restricted to SUPER_ADMIN by the API. */
+  /** Template edits are restricted to SUPER_ADMIN and the Director by the API. */
   canEdit?: boolean;
   /** Pre-fill the "Send communication" dialog with a rendered template. */
   onUseTemplate?: (body: string) => void;
@@ -177,7 +177,7 @@ export const SmsTemplatesView: React.FC<SmsTemplatesViewProps> = ({
           text: `${payload.length} SMS formats saved. The next dispatch uses these texts.`,
         });
       } else if (res.status === 403) {
-        setMsg({ type: 'error', text: 'Only a SUPER_ADMIN can edit SMS templates.' });
+        setMsg({ type: 'error', text: 'Only a SUPER_ADMIN or the Director can edit SMS templates.' });
       } else {
         setMsg({ type: 'error', text: data.message || 'Failed to save SMS templates.' });
       }

@@ -26,7 +26,10 @@ function makeSettings(db: Record<string, string> = {}) {
       return v;
     }),
     readSetting: jest.fn(async (k: string) => db[k] ?? null),
-    set: jest.fn(),
+    set: jest.fn(async (k: string, v: string) => {
+      db[k] = v;
+      return { key: k, stored: true, isEncrypted: false };
+    }),
     listGatewaySettings: jest.fn(),
     saveGatewaySettings: jest.fn(),
   };
@@ -113,6 +116,38 @@ describe('CommunicationService (SMS & WhatsApp dispatch)', () => {
       }),
     ).rejects.toThrow(BadRequestException);
     expect(mockPrisma.communicationLog.create).not.toHaveBeenCalled();
+  });
+
+  it('dispatches the edited wording on the very next message', async () => {
+    // The complaint this pins: a message format is edited, and the system goes
+    // on sending the old words. What is saved is what goes out, on the next
+    // dispatch - nothing is baked in when the message is first written.
+    await service.updateSmsTemplates([
+      {
+        key: 'APPOINTMENT_REMINDER',
+        label: 'Appointment reminder',
+        body: 'Edited: {{patient_name}} sees us on {{appointment_date}}. Call {{phone}}.',
+        variables: ['caregiver_name', 'patient_name', 'facility', 'appointment_date', 'phone'],
+        enabled: true,
+      },
+    ]);
+
+    await service.sendMessage({
+      recipient: '0712345678',
+      channel: CommunicationChannel.SMS,
+      templateKey: 'APPOINTMENT_REMINDER',
+      variables: {
+        caregiver_name: 'Mary Wanjiku',
+        patient_name: 'Hannah',
+        facility: 'Calyvia Wellness Center',
+        appointment_date: '27 Nov at 10:00 AM',
+        phone: '+254700534306',
+      },
+    });
+
+    const data = mockPrisma.communicationLog.create.mock.calls[0][0].data;
+    expect(data.messageBody).toContain('Edited: Hannah sees us on 27 Nov at 10:00 AM.');
+    expect(data.messageBody).not.toContain('a reminder that');
   });
 
   describe('schema mapping (regression)', () => {

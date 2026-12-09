@@ -1,5 +1,8 @@
 import { ROLE_DISPLAY_NAMES, ROLE_MODULE_ACCESS, UserRole, getDefaultModuleForRole } from '@calyvia/shared';
 
+import { ROLES_KEY } from './common/decorators/roles.decorator';
+import { CommunicationController } from './modules/communication/communication.controller';
+
 /**
  * The Director's access is defined by section 12 of the Director's Roles,
  * Responsibilities & Authority Framework, bounded by the limitations in section
@@ -61,6 +64,30 @@ describe('Director role (framework §12, limited by §14)', () => {
     // campaigns and institutional communication. This is oversight of the
     // marketing workspace, not the marketing officer's task board.
     expect(modules).toContain('digital_marketing');
+  });
+
+  it('keeps institutional communication, so message formats are under oversight', () => {
+    // §8 covers institutional communication. The Director edits the SMS
+    // message formats and the wording the facility sends out; the gateway keys
+    // stay with the administrators, who are the only ones who see that tab.
+    expect(modules).toContain('communication');
+  });
+
+  it('may save SMS message formats, so an edit takes effect on the next dispatch', () => {
+    // The complaint this pins: message formats were edited and the system went
+    // on sending the old words, because the save was refused to this role. A
+    // format the Director can reach, the Director can save.
+    const roles = Reflect.getMetadata(
+      ROLES_KEY,
+      CommunicationController.prototype.saveSmsTemplates,
+    ) as UserRole[];
+    expect(roles).toContain(UserRole.DIRECTOR);
+
+    const resetRoles = Reflect.getMetadata(
+      ROLES_KEY,
+      CommunicationController.prototype.resetSmsTemplates,
+    ) as UserRole[];
+    expect(resetRoles).toContain(UserRole.DIRECTOR);
   });
 
   it('is not the system administrator', () => {

@@ -370,7 +370,7 @@ export const ROLE_MODULE_ACCESS: Record<UserRole, string[]> = {
   [UserRole.DIRECTOR]: [
     'dashboard', 'patients', 'discharge', 'clinical', 'billing', 'reports',
     'staff', 'inventory', 'crm', 'digital_marketing', 'security', 'rooms',
-    'incidents', 'tasks', 'workforce_reports', 'messages'
+    'incidents', 'tasks', 'workforce_reports', 'messages', 'communication'
   ],
   [UserRole.DIGITAL_MARKETER]: ['digital_marketing', 'messages'],
   [UserRole.JANITOR]: ['janitor', 'messages'],
