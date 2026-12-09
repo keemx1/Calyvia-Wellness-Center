@@ -707,7 +707,10 @@ export class MpesaService {
       }
 
       const items = this.prisma.invoiceItem?.findMany
-        ? await this.prisma.invoiceItem.findMany({ where: { invoiceId: context.invoiceId } })
+        ? await this.prisma.invoiceItem.findMany({
+            where: { invoiceId: context.invoiceId },
+            orderBy: { createdAt: 'asc' },
+          })
         : [];
       const payments = this.prisma.payment?.findMany
         ? await this.prisma.payment.findMany({ where: { invoiceId: context.invoiceId } })

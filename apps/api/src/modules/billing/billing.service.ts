@@ -195,7 +195,7 @@ export class BillingService {
     }
 
     const currentItems = this.prisma.invoiceItem?.findMany
-      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })) ?? []
+      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })) ?? []
       : [];
     const useNewItems = Array.isArray(dto.items);
     const items = useNewItems ? dto.items! : currentItems;
@@ -743,7 +743,7 @@ export class BillingService {
   private async buildInvoiceDocument(id: string, overrideRecipient?: string) {
     const invoice = await this.getInvoiceOrThrow(id);
     const items = this.prisma.invoiceItem?.findMany
-      ? await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })
+      ? await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })
       : [];
     const payments = this.prisma.payment?.findMany
       ? await this.prisma.payment.findMany({ where: { invoiceId: id } })
@@ -818,7 +818,7 @@ export class BillingService {
       }
     }
     if (this.prisma.invoiceItem?.findMany && this.prisma.invoiceItem?.delete) {
-      const items = await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } });
+      const items = await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } });
       for (const item of items ?? []) {
         await this.prisma.invoiceItem.delete({ where: { id: item.id } });
       }
@@ -832,7 +832,7 @@ export class BillingService {
   async getInvoice(id: string) {
     const invoice = await this.getInvoiceOrThrow(id);
     const rows = this.prisma.invoiceItem?.findMany
-      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })) ?? []
+      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })) ?? []
       : [];
     return {
       ...invoice,

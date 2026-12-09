@@ -50,6 +50,11 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
     familyBriefingNotes: '',
     signedByDoctor: '',
     relapseRiskLevel: 'MODERATE',
+    // Whether the family agreed to follow-up. Only then is a plan made, and
+    // only then is the aftercare paperwork opened.
+    aftercareAgreed: false,
+    counsellorInCharge: '',
+    supportGroupDetails: '',
   });
 
   const [checkinForm, setCheckinForm] = useState({
@@ -200,10 +205,18 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
       if (res.ok) {
         setFeedbackMsg({
           type: 'success',
-          text: 'Patient formally discharged and 90-day recovery cadence activated.',
+          text: dischargeForm.aftercareAgreed
+            ? 'Patient discharged. Aftercare agreed - the aftercare record is open on the next tab.'
+            : 'Patient discharged. No aftercare was agreed, so no follow-up plan was created.',
         });
         setModalType(null);
         fetchDischarges();
+        // Agreeing to aftercare is the start of that paperwork, so the next
+        // thing on screen is the aftercare record rather than the discharge list.
+        if (dischargeForm.aftercareAgreed) {
+          setActiveTab('aftercare');
+          void fetchAftercare();
+        }
       } else {
         const err = await res.json().catch(() => ({}));
         setFeedbackMsg({ type: 'error', text: err.message || 'Failed to process discharge.' });
@@ -280,6 +293,9 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
                     familyBriefingNotes: '',
                     signedByDoctor: '',
                     relapseRiskLevel: 'MODERATE',
+                    aftercareAgreed: false,
+                    counsellorInCharge: '',
+                    supportGroupDetails: '',
                   });
                   setModalType('discharge');
                 }}
@@ -661,6 +677,56 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({ token, apiUrl, ini
                   className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
                 />
               </div>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-subtle p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={dischargeForm.aftercareAgreed}
+                  onChange={(e) =>
+                    setDischargeForm({ ...dischargeForm, aftercareAgreed: e.target.checked })
+                  }
+                  className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+                />
+                <span>
+                  <span className="block text-foreground font-semibold">
+                    Aftercare agreed with the family
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Tick this to open the aftercare paperwork once the discharge is authorised. Unticked, the
+                    client leaves with no follow-up plan.
+                  </span>
+                </span>
+              </label>
+
+              {dischargeForm.aftercareAgreed && (
+                <div className="rounded-xl border border-border bg-surface-subtle p-3 space-y-3">
+                  <p className="text-xs font-semibold text-foreground">Aftercare</p>
+                  <div>
+                    <label className="block text-foreground font-semibold mb-1">Counsellor in charge</label>
+                    <input
+                      type="text"
+                      value={dischargeForm.counsellorInCharge}
+                      onChange={(e) =>
+                        setDischargeForm({ ...dischargeForm, counsellorInCharge: e.target.value })
+                      }
+                      placeholder="e.g. Counsellor Samuel Kioko"
+                      className="w-full bg-background border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-foreground font-semibold mb-1">Support group</label>
+                    <input
+                      type="text"
+                      value={dischargeForm.supportGroupDetails}
+                      onChange={(e) =>
+                        setDischargeForm({ ...dischargeForm, supportGroupDetails: e.target.value })
+                      }
+                      placeholder="e.g. Calyvia Alumni Fellowship (Thursdays 18:00)"
+                      className="w-full bg-background border border-border rounded-xl p-2.5 text-foreground focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="pt-2 flex justify-end space-x-2">
                 <button
