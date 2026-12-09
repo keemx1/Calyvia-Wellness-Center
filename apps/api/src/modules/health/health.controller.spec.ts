@@ -1,5 +1,6 @@
 import { HealthController } from './health.controller';
 import { BUILD_INFO } from '../../build-info';
+import { AppController } from '../../app.controller';
 
 describe('HealthController', () => {
   const controller = new HealthController();
@@ -35,5 +36,14 @@ describe('HealthController', () => {
     expect(BUILD_INFO).toHaveProperty('commit');
     expect(BUILD_INFO).toHaveProperty('compiledAt');
     expect(BUILD_INFO).toHaveProperty('startedAt');
+  });
+
+  it('puts the build marker on the liveness route, where it cannot be shadowed', () => {
+    // Two controllers once answered /health and the liveness one won, so the
+    // marker never reached production and "is my deploy live?" stayed a guess.
+    const liveness = new AppController().getHealth();
+
+    expect(liveness.status).toBe('live');
+    expect((liveness as any).compiledAt).toBe(BUILD_INFO.compiledAt);
   });
 });

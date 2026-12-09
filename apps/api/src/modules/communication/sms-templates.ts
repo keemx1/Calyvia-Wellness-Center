@@ -434,9 +434,22 @@ export async function saveSmsTemplates(
   });
 
   await settings.set(SMS_TEMPLATE_SETTING_KEY, JSON.stringify(clean), {
-    description: 'Operator-edited SMS message templates',
+    description: 'Operator-edited SMS message formats',
   });
-  return listSmsTemplates(settings);
+
+  // A save that does not read back is a save that did not happen. Without this
+  // check a write that quietly fails leaves the editor looking saved while the
+  // next dispatch goes out in the old wording - the exact complaint this pins.
+  const saved = await listSmsTemplates(settings);
+  for (const entry of clean) {
+    const round = saved.find((t) => t.key === entry.key);
+    if (!round || round.body !== entry.body) {
+      throw new BadRequestException(
+        `Message format "${entry.key}" did not read back after saving, so the system still holds the previous wording. Check the system settings store.`,
+      );
+    }
+  }
+  return saved;
 }
 
 /** Replace {{placeholders}} in a template, failing loudly on missing values. */

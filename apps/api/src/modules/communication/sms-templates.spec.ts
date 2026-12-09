@@ -106,6 +106,20 @@ describe('SMS templates', () => {
     );
   });
 
+  it('refuses to claim success when an edit does not read back', async () => {
+    // A write that quietly fails would leave the editor looking saved while
+    // the next dispatch goes out in the old wording. Better a loud refusal
+    // than a message nobody can correct.
+    const settings = {
+      readSetting: jest.fn(async () => null),
+      set: jest.fn(async () => ({ key: 'k', stored: true, isEncrypted: false })),
+    } as any;
+
+    await expect(
+      saveSmsTemplates(settings, [{ key: 'WELCOME', body: 'Edited wording {{patient_name}}' }]),
+    ).rejects.toThrow(/did not read back/);
+  });
+
   it('rejects duplicate keys and empty bodies', async () => {
     const settings = makeSettings();
     await expect(

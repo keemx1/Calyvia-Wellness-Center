@@ -3,6 +3,8 @@ import { PrismaService } from '../../database/prisma.service';
 import { IncidentSeverity, UserRole } from '@calyvia/shared';
 import { WorkforceNotificationService } from '../workforce/workforce-notification.service';
 
+const FACILITY_NAME = 'Calyvia Wellness Center';
+
 export interface CreateIncidentDto {
   patientId?: string;
   severity: IncidentSeverity;
@@ -61,13 +63,29 @@ export class IncidentsService {
   }
 
   private async alertDirector(incident: any, dto: CreateIncidentDto) {
-    if (!this.notifications?.notifyRoles) return;
+    if (!this.notifications?.notifyRolesTemplate) return;
     const number = incident?.incidentNumber ?? incident?.incident_number ?? '';
     const severity = String(dto.severity || '').toUpperCase();
     try {
-      await this.notifications.notifyRoles(
+      // The wording is the CRITICAL_EVENT_ALERT message format, not text written
+      // into the code: an operator who edits that format changes what these
+      // alerts say, on the next alert.
+      await this.notifications.notifyRolesTemplate(
         [UserRole.SUPER_ADMIN, UserRole.DIRECTOR],
-        `Incident ${number} reported at Calyvia (${severity}): ${dto.category} - ${dto.description.trim().slice(0, 120)}. Reported by ${dto.reportedBy || 'staff'}.`,
+        'CRITICAL_EVENT_ALERT',
+        {
+          facility: FACILITY_NAME,
+          summary: `Incident ${number} (${severity}): ${dto.category} - ${dto.description.trim().slice(0, 120)}`,
+          staff_name: dto.reportedBy || 'Staff Member',
+          staff_role: 'Incident reporter',
+          time: new Date().toLocaleString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+        },
       );
     } catch (err: any) {
       this.logger.warn(`Director alert for incident ${number} failed: ${err?.message || err}`);

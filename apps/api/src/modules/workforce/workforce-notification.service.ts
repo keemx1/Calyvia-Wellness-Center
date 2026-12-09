@@ -57,7 +57,7 @@ export class WorkforceNotificationService {
 
   private async sendToNumbers(
     recipients: string[],
-    body: string,
+    message: { body?: string; templateKey?: string; variables?: Record<string, unknown> },
   ): Promise<WorkforceNotificationResult> {
     if (!recipients.length || !this.communication?.sendMessage) return EMPTY_RESULT;
 
@@ -70,7 +70,7 @@ export class WorkforceNotificationService {
               this.communication.sendMessage({
                 recipient,
                 channel,
-                body,
+                ...message,
                 recipientType: 'STAFF',
               }),
             )
@@ -97,7 +97,20 @@ export class WorkforceNotificationService {
   }
 
   async notifyRoles(roles: UserRole[], body: string): Promise<WorkforceNotificationResult> {
-    return this.sendToNumbers(await this.recipientsForRoles(roles), body);
+    return this.sendToNumbers(await this.recipientsForRoles(roles), { body });
+  }
+
+  /**
+   * The same alert, but the wording comes from the message format store - so a
+   * format edited in Messaging is what the alert says. An alert written into
+   * the code cannot be corrected by anyone but a developer.
+   */
+  async notifyRolesTemplate(
+    roles: UserRole[],
+    templateKey: string,
+    variables: Record<string, unknown>,
+  ): Promise<WorkforceNotificationResult> {
+    return this.sendToNumbers(await this.recipientsForRoles(roles), { templateKey, variables });
   }
 
   /**
@@ -129,7 +142,7 @@ export class WorkforceNotificationService {
         if (!/^\+\d{9,15}$/.test(phone)) continue;
         if ((user?.id && ids.has(String(user.id))) || phones.has(phone)) recipients.add(phone);
       }
-      return this.sendToNumbers([...recipients], body);
+      return this.sendToNumbers([...recipients], { body });
     } catch {
       this.logger.warn('Staff recipient lookup failed; workforce alert was not sent.');
       return EMPTY_RESULT;
