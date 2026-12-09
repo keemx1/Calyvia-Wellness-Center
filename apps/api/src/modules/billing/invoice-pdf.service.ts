@@ -66,6 +66,24 @@ export class InvoicePdfService {
     });
   }
 
+  /**
+   * Standard Helvetica is drawn with the WinAnsi encoding, which cannot
+   * represent everything a person can type or paste - a word joiner, a narrow
+   * space, a curly quote. pdf-lib refuses the whole document over one such
+   * character, so anything outside that encoding is normalised or dropped
+   * before it is drawn. A name with an odd character still prints; it just
+   * prints in a form the font can carry.
+   */
+  private toWinAnsi(content: unknown): string {
+    return String(content ?? '')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\u2026/g, '...')
+      .replace(/[\u00A0\u2000-\u200F\u2028\u2029\u202F\u205F\u2060\uFEFF]/g, ' ')
+      .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+  }
+
   private text(
     page: PDFPage,
     content: any,
@@ -76,7 +94,7 @@ export class InvoicePdfService {
     color = INK,
     align?: { right?: number; center?: number },
   ) {
-    const clean = String(content ?? '');
+    const clean = this.toWinAnsi(content);
     const width = font.widthOfTextAtSize(clean, size);
     const left =
       align?.right !== undefined
@@ -88,7 +106,7 @@ export class InvoicePdfService {
   }
 
   private fit(content: any, font: PDFFont, size: number, maxWidth: number): string {
-    const clean = String(content ?? '');
+    const clean = this.toWinAnsi(content);
     if (font.widthOfTextAtSize(clean, size) <= maxWidth) return clean;
     let value = clean;
     while (value.length > 3 && font.widthOfTextAtSize(`${value}...`, size) > maxWidth) {

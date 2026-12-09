@@ -52,4 +52,22 @@ describe('InvoicePdfService', () => {
       spy.mockRestore();
     }
   });
+
+  it('survives characters the standard font cannot encode', async () => {
+    // Standard Helvetica is drawn with WinAnsi, which cannot carry a word
+    // joiner or a narrow space. pdf-lib refuses the whole document over one
+    // such character, so a name or a note typed with one must not stop an
+    // invoice being issued.
+    const result = await service.generate({
+      invoice: {
+        invoiceNumber: 'INV-2026-0042',
+        issueDate: new Date('2026-11-26T09:00:00Z'),
+        notes: 'Bill to: Jane\u2060 Doe\u202F | Bank: Equity \u2014 Bank | Payment code: INV-001',
+      },
+      items: [{ description: 'Care \u2013 month 1', quantity: 1, unitPriceKES: 1000, lineTotal: 1000 }],
+      payments: [],
+    });
+
+    expect(Buffer.from(result.bytes.slice(0, 5)).toString('ascii')).toBe('%PDF-');
+  });
 });
