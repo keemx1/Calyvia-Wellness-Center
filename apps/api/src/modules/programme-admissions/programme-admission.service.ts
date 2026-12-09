@@ -93,7 +93,7 @@ export class ProgrammeAdmissionService {
     const name = this.patientName(patient);
     // A payer who chose bank typed the details to pay into and they belong on
     // the bill. The M-Pesa paybill needs no carrying: it is fixed and printed
-    // on every invoice from the shared constant.
+    // on every M-Pesa bill from the shared constant.
     const bankName = String(paymentData?.bankName ?? '').trim();
     const bankAccountNumber = String(paymentData?.bankAccountNumber ?? '').trim();
     return this.billing.createInvoice({
@@ -103,6 +103,7 @@ export class ProgrammeAdmissionService {
       discount: schedule.discountKES,
       billToName: name || undefined,
       billToPhone: patient?.phone || undefined,
+      paymentMethod: paymentData?.paymentMethod === 'BANK' ? 'BANK' : 'MPESA',
       bankName: bankName || undefined,
       bankAccountNumber: bankAccountNumber || undefined,
       notes: `Programme: ${dto.programmeName} | Package: ${schedule.packageName} | ${marker}`,

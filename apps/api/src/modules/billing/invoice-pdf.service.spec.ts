@@ -71,7 +71,7 @@ describe('InvoicePdfService', () => {
     expect(Buffer.from(result.bytes.slice(0, 5)).toString('ascii')).toBe('%PDF-');
   });
 
-  it('prints the paybill and the account number a payment is quoted against', async () => {
+  it('prints the fixed paybill and the account number on an M-Pesa bill', async () => {
     const drawn: string[] = [];
     const drawText = PDFPage.prototype.drawText;
     const spy = jest
@@ -88,8 +88,7 @@ describe('InvoicePdfService', () => {
           issueDate: new Date('2026-11-26T09:00:00Z'),
           // The notes carry a paybill typed in an earlier version. It must
           // never reach the page.
-          notes:
-            'Bill to: Jane Doe | Payment code: INV-001 | M-Pesa Paybill: 247247 | Bank: Equity Bank | Bank account: 0100 222 333',
+          notes: 'Bill to: Jane Doe | Payment code: INV-001 | M-Pesa Paybill: 247247',
         },
         items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000, lineTotal: 1000 }],
         payments: [],
@@ -104,8 +103,40 @@ describe('InvoicePdfService', () => {
     const printed = drawn.join('\n');
     expect(printed).toContain('M-Pesa Paybill 1492106');
     expect(printed).toContain('Account number: INV-001');
+    expect(printed).not.toContain('247247');
+  });
+
+  it('prints only the bank details on a bill the payer settles by bank', async () => {
+    const drawn: string[] = [];
+    const drawText = PDFPage.prototype.drawText;
+    const spy = jest
+      .spyOn(PDFPage.prototype as any, 'drawText')
+      .mockImplementation(function (this: any, text: string, options: any) {
+        drawn.push(String(text));
+        return drawText.call(this, text, options);
+      });
+
+    try {
+      await service.generate({
+        invoice: {
+          invoiceNumber: 'INV-2026-0042',
+          issueDate: new Date('2026-11-26T09:00:00Z'),
+          notes:
+            'Bill to: Jane Doe | Payment code: INV-001 | Bank: Equity Bank | Bank account: 0100 222 333',
+        },
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000, lineTotal: 1000 }],
+        payments: [],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+
+    // Only the chosen channel is printed. Two sets of instructions on one bill
+    // leave the payer to pick between them.
+    const printed = drawn.join('\n');
     expect(printed).toContain('Bank: Equity Bank');
     expect(printed).toContain('Bank account: 0100 222 333');
-    expect(printed).not.toContain('247247');
+    expect(printed).toContain('Reference: INV-001');
+    expect(printed).not.toContain('M-Pesa Paybill');
   });
 });

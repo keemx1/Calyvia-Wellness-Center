@@ -382,6 +382,7 @@ describe('BillingService (Invoicing Center)', () => {
 
       await service.updateInvoice('inv-1', {
         items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+        paymentMethod: 'BANK',
         bankName: '',
         bankAccountNumber: '',
       } as any);
@@ -396,6 +397,33 @@ describe('BillingService (Invoicing Center)', () => {
       expect(saved).toContain('Bank account: 0100 222 333');
       expect(saved).toContain('Payment code: INV-001');
       expect(saved).not.toContain('M-Pesa Paybill');
+    });
+
+    it('drops the bank details when the bill is changed to an M-Pesa bill', async () => {
+      const stored = {
+        id: 'inv-1',
+        invoiceNumber: 'INV-2026-5669',
+        notes:
+          'Bill to: Jane Doe | Source: MANUAL | Payment code: INV-001 | Bank: Equity Bank | Bank account: 0100 222 333',
+        totalAmountKES: 1000,
+        paidAmountKES: 0,
+        balanceKES: 1000,
+      };
+      mockPrisma.invoice.findMany.mockResolvedValue([stored]);
+      mockPrisma.invoice.findUnique.mockResolvedValue(stored);
+
+      await service.updateInvoice('inv-1', {
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+        paymentMethod: 'MPESA',
+      } as any);
+
+      // Only the chosen channel is printed on a bill, so one changed to M-Pesa
+      // keeps no bank details: two sets of instructions on one bill leave the
+      // payer to pick between them.
+      const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
+      expect(saved).toContain('Payment code: INV-001');
+      expect(saved).not.toContain('Bank:');
+      expect(saved).not.toContain('Bank account:');
     });
 
     it('never hands out the same payment code twice', async () => {

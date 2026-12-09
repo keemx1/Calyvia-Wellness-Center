@@ -384,22 +384,16 @@ export class InvoicePdfService {
     // trimmed to fit.
     page.drawLine({ start: { x: 48, y: 62 }, end: { x: 564, y: 62 }, thickness: 0.7, color: LINE });
 
-    const paybill = MPESA_PAYBILL;
+    // One channel per bill. A payer who chose bank is told the bank account
+    // and nothing about M-Pesa, and an M-Pesa payer the paybill: printing both
+    // reads like two instructions and leaves the payer to pick between them.
     const accountCode = this.noteValue(notes, 'Payment code') || number;
     const bankName = this.noteValue(notes, 'Bank');
     const bankAccount = this.noteValue(notes, 'Bank account');
+    const byBank = Boolean(bankName || bankAccount);
 
     this.text(page, 'HOW TO PAY', 48, 50, bold, 8, BRAND);
-    this.text(
-      page,
-      this.fit(`M-Pesa Paybill ${paybill}    Account number: ${accountCode}`, regular, 8, 516),
-      48,
-      38,
-      regular,
-      8,
-      INK,
-    );
-    if (bankName || bankAccount) {
+    if (byBank) {
       this.text(
         page,
         this.fit(
@@ -409,13 +403,40 @@ export class InvoicePdfService {
           516,
         ),
         48,
-        26,
+        38,
         regular,
         8,
         INK,
       );
+      this.text(
+        page,
+        'Quote the reference exactly when paying - it is how your payment reaches this invoice.',
+        48,
+        14,
+        regular,
+        7,
+        MUTED,
+      );
+    } else {
+      this.text(
+        page,
+        this.fit(`M-Pesa Paybill ${MPESA_PAYBILL}    Account number: ${accountCode}`, regular, 8, 516),
+        48,
+        38,
+        regular,
+        8,
+        INK,
+      );
+      this.text(
+        page,
+        'Quote the account number exactly when paying - it is how your payment reaches this invoice.',
+        48,
+        14,
+        regular,
+        7,
+        MUTED,
+      );
     }
-    this.text(page, 'Quote the account number when paying by M-Pesa, or the reference on a bank transfer - it is how your payment reaches this invoice.', 48, 14, regular, 7, MUTED);
     this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 380, 14, regular, 7, MUTED, { right: 564 });
     return {
       bytes: await doc.save(),

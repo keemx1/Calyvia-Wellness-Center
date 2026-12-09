@@ -55,6 +55,8 @@ type EditModalState = {
   dueDate: string;
   /** Payment details: what a payer is told to pay to, and the code they quote. */
   paymentCode: string;
+  /** How the payer will settle this bill. Only the chosen channel is printed. */
+  payMethod: 'MPESA' | 'BANK';
   bankName: string;
   bankAccountNumber: string;
   saving: boolean;
@@ -267,6 +269,7 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
         discount: String(pick(detail, 'discount') ?? 0),
         dueDate: String(pick(detail, 'dueDate', 'due_date') ?? '').slice(0, 10),
         paymentCode: noteValue(notes, 'Payment code') ?? '',
+        payMethod: noteValue(notes, 'Bank') || noteValue(notes, 'Bank account') ? 'BANK' : 'MPESA',
         bankName: noteValue(notes, 'Bank') ?? '',
         bankAccountNumber: noteValue(notes, 'Bank account') ?? '',
         saving: false,
@@ -291,6 +294,16 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
       setNotice({ type: 'error', text: 'An invoice needs at least one charge line.' });
       return;
     }
+    if (
+      editModal.payMethod === 'BANK' &&
+      (!editModal.bankName.trim() || !editModal.bankAccountNumber.trim())
+    ) {
+      setNotice({
+        type: 'error',
+        text: 'Enter the bank name and account number the payer will pay into, or choose M-Pesa.',
+      });
+      return;
+    }
     setEditModal((current) => (current ? { ...current, saving: true } : current));
     setNotice(null);
     try {
@@ -302,8 +315,10 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
           discount: Number(editModal.discount) || 0,
           dueDate: editModal.dueDate || undefined,
           paymentCode: editModal.paymentCode || undefined,
-          bankName: editModal.bankName || undefined,
-          bankAccountNumber: editModal.bankAccountNumber || undefined,
+          paymentMethod: editModal.payMethod,
+          bankName: editModal.payMethod === 'BANK' ? editModal.bankName || undefined : undefined,
+          bankAccountNumber:
+            editModal.payMethod === 'BANK' ? editModal.bankAccountNumber || undefined : undefined,
         }),
       });
       if (!res.ok) throw new Error(await errorMessage(res, 'Could not update the invoice.'));
@@ -1233,10 +1248,35 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
               <div>
                 <h4 className="text-xs font-semibold text-foreground">Payment details</h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  What is printed on the invoice. The M-Pesa paybill is fixed; the account number is
-                  what a payer quotes, and a payment quoted against it settles this invoice. Bank
-                  details are typed, because they are the ones that differ per bill.
+                  What is printed on the invoice. Only the chosen channel is printed. The M-Pesa
+                  paybill is fixed; bank details are typed, because they are the ones that differ
+                  per bill. Either way the account number is what a payer quotes, and a payment
+                  quoted against it settles this invoice.
                 </p>
+              </div>
+              <div>
+                <span className="block font-semibold text-foreground mb-1.5">How the payer will pay</span>
+                <div className="inline-flex rounded-xl border border-border overflow-hidden">
+                  {(
+                    [
+                      ['MPESA', 'M-Pesa'],
+                      ['BANK', 'Bank'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setEditModal({ ...editModal, payMethod: value })}
+                      className={`px-4 py-2 text-xs font-semibold transition ${
+                        editModal.payMethod === value
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background text-foreground hover:bg-surface-subtle'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-xs">
@@ -1251,36 +1291,43 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
                     className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
                   />
                 </label>
-                <div className="block text-xs">
-                  <span className="block font-semibold text-foreground mb-1.5">
-                    M-Pesa Paybill
-                    <span className="ml-1 font-normal text-muted-foreground">(fixed)</span>
-                  </span>
-                  <div className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 font-mono text-xs text-foreground">
-                    {MPESA_PAYBILL}
+                {editModal.payMethod === 'MPESA' ? (
+                  <div className="block text-xs">
+                    <span className="block font-semibold text-foreground mb-1.5">
+                      M-Pesa Paybill
+                      <span className="ml-1 font-normal text-muted-foreground">(fixed)</span>
+                    </span>
+                    <div className="w-full bg-surface-subtle border border-border rounded-xl p-2.5 font-mono text-xs text-foreground">
+                      {MPESA_PAYBILL}
+                    </div>
+                    <p className="text-[10px] text-muted-foreground mt-1">
+                      Every M-Pesa payment goes to this paybill. It never changes.
+                    </p>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mt-1">
-                    Every M-Pesa payment goes to this paybill. It never changes.
-                  </p>
-                </div>
-                <label className="block text-xs">
-                  <span className="block font-semibold text-foreground mb-1.5">Bank</span>
-                  <input
-                    value={editModal.bankName}
-                    onChange={(e) => setEditModal({ ...editModal, bankName: e.target.value })}
-                    placeholder="e.g. Equity Bank"
-                    className="w-full bg-background border border-border rounded-xl p-2.5 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
-                  />
-                </label>
-                <label className="block text-xs">
-                  <span className="block font-semibold text-foreground mb-1.5">Bank account number</span>
-                  <input
-                    value={editModal.bankAccountNumber}
-                    onChange={(e) => setEditModal({ ...editModal, bankAccountNumber: e.target.value })}
-                    placeholder="0100 1234 5678"
-                    className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
-                  />
-                </label>
+                ) : (
+                  <>
+                    <label className="block text-xs">
+                      <span className="block font-semibold text-foreground mb-1.5">Bank</span>
+                      <input
+                        value={editModal.bankName}
+                        onChange={(e) => setEditModal({ ...editModal, bankName: e.target.value })}
+                        placeholder="e.g. Equity Bank"
+                        className="w-full bg-background border border-border rounded-xl p-2.5 text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                      />
+                    </label>
+                    <label className="block text-xs">
+                      <span className="block font-semibold text-foreground mb-1.5">Bank account number</span>
+                      <input
+                        value={editModal.bankAccountNumber}
+                        onChange={(e) =>
+                          setEditModal({ ...editModal, bankAccountNumber: e.target.value })
+                        }
+                        placeholder="0100 1234 5678"
+                        className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
+                      />
+                    </label>
+                  </>
+                )}
               </div>
             </div>
 
