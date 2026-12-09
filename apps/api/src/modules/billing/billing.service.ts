@@ -107,15 +107,31 @@ export class BillingService {
    * The short code a payer types as the M-Pesa account number. Sequential and
    * short on purpose: it is read off an invoice and typed into a phone, so it
    * has to be short and it has to be exactly what is printed.
+   *
+   * Never reuses a code. Numbers only move forward, and anything already taken
+   * is stepped over, so a payment quoted against a code can only mean one
+   * invoice. Codes handed out by this process are remembered as well as those
+   * read back, because two invoices raised in the same moment would otherwise
+   * be given the same number.
    */
+  private issuedPaymentCodes = new Set<string>();
+
   private generatePaymentCode(existing: any[] = []): string {
-    const numbers = existing
-      .map((row) =>
-        Number(String(this.noteValue(this.invoiceValue(row, 'notes'), 'Payment code') ?? '').replace(/^INV-/, '')),
-      )
+    const used = new Set<string>(this.issuedPaymentCodes);
+    for (const row of existing) {
+      const code = String(this.noteValue(this.invoiceValue(row, 'notes'), 'Payment code') ?? '')
+        .trim()
+        .toLowerCase();
+      if (code) used.add(code);
+    }
+    const numbers = [...used]
+      .map((code) => Number(code.replace(/^inv-/, '')))
       .filter((value) => Number.isFinite(value));
-    const next = (numbers.length ? Math.max(...numbers) : 0) + 1;
-    return `INV-${String(next).padStart(3, '0')}`;
+    let next = (numbers.length ? Math.max(...numbers) : 0) + 1;
+    while (used.has(`inv-${String(next).padStart(3, '0')}`)) next += 1;
+    const code = `INV-${String(next).padStart(3, '0')}`;
+    this.issuedPaymentCodes.add(code.toLowerCase());
+    return code;
   }
 
   private buildNotes(dto: CreateInvoiceDto): string {
@@ -141,6 +157,10 @@ export class BillingService {
    * Rewrites the payment labels inside a note string and leaves the rest of it
    * alone. An invoice with no payment code is given one, so a bill raised
    * before they existed still carries a number to pay against.
+   *
+   * A field left blank on the edit keeps what it already held. The editor sends
+   * only what is on screen, and payment details that vanish on the second edit
+   * leave a bill nobody can pay.
    */
   private async withPaymentNotes(
     notes: string,
@@ -153,18 +173,22 @@ export class BillingService {
       .map((part) => part.trim())
       .filter((part) => part && !labels.some((label) => new RegExp(`^${label}\\s*:`, 'i').test(part)));
 
+    const stored = (label: string) => this.noteValue(String(invoice?.notes ?? ''), label) ?? '';
+    const wanted = (draft: string | undefined, label: string) =>
+      String(draft ?? '').trim() || stored(label);
+
     const code =
-      String(dto.paymentCode ?? '').trim() ||
-      this.noteValue(String(invoice?.notes ?? ''), 'Payment code') ||
+      wanted(dto.paymentCode, 'Payment code') ||
       this.generatePaymentCode(
         this.prisma?.invoice?.findMany ? ((await this.prisma.invoice.findMany({ take: 1000 })) ?? []) : [],
       );
     kept.push(`Payment code: ${code}`);
-    if (String(dto.mpesaPaybill ?? '').trim()) kept.push(`M-Pesa Paybill: ${dto.mpesaPaybill!.trim()}`);
-    if (String(dto.bankName ?? '').trim()) kept.push(`Bank: ${dto.bankName!.trim()}`);
-    if (String(dto.bankAccountNumber ?? '').trim()) {
-      kept.push(`Bank account: ${dto.bankAccountNumber!.trim()}`);
-    }
+    const paybill = wanted(dto.mpesaPaybill, 'M-Pesa Paybill');
+    const bank = wanted(dto.bankName, 'Bank');
+    const account = wanted(dto.bankAccountNumber, 'Bank account');
+    if (paybill) kept.push(`M-Pesa Paybill: ${paybill}`);
+    if (bank) kept.push(`Bank: ${bank}`);
+    if (account) kept.push(`Bank account: ${account}`);
     return kept.join(' | ');
   }
 

@@ -306,6 +306,90 @@ describe('BillingService (Invoicing Center)', () => {
       // paid against, so it is given one rather than left without.
       expect(mockPrisma.invoice.update.mock.calls[0][0].data.notes).toMatch(/Payment code: INV-\d+/);
     });
+
+    it('carries the payment details through a save and back out again', async () => {
+      const stored = {
+        id: 'inv-1',
+        invoiceNumber: 'INV-2026-5669',
+        notes: 'Bill to: Jane Doe | Source: MANUAL | Payment code: INV-001',
+        totalAmountKES: 1000,
+        paidAmountKES: 0,
+        balanceKES: 1000,
+      };
+      mockPrisma.invoice.findMany.mockResolvedValue([stored]);
+      mockPrisma.invoice.findUnique.mockResolvedValue(stored);
+
+      await service.updateInvoice('inv-1', {
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+        mpesaPaybill: '247247',
+        bankName: 'Equity Bank',
+        bankAccountNumber: '0100 222 333',
+      } as any);
+
+      // What is saved is what the editor and the PDF read back. Payment
+      // details that vanish on the second edit leave a bill nobody can pay.
+      const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
+      expect(saved).toContain('M-Pesa Paybill: 247247');
+      expect(saved).toContain('Bank: Equity Bank');
+      expect(saved).toContain('Bank account: 0100 222 333');
+      expect(saved).toContain('Payment code: INV-001');
+    });
+
+    it('keeps the payment details when an edit leaves the fields blank', async () => {
+      const stored = {
+        id: 'inv-1',
+        invoiceNumber: 'INV-2026-5669',
+        notes:
+          'Bill to: Jane Doe | Source: MANUAL | Payment code: INV-001 | M-Pesa Paybill: 247247 | Bank: Equity Bank | Bank account: 0100 222 333',
+        totalAmountKES: 1000,
+        paidAmountKES: 0,
+        balanceKES: 1000,
+      };
+      mockPrisma.invoice.findMany.mockResolvedValue([stored]);
+      mockPrisma.invoice.findUnique.mockResolvedValue(stored);
+
+      await service.updateInvoice('inv-1', {
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+        mpesaPaybill: '',
+        bankName: '',
+        bankAccountNumber: '',
+      } as any);
+
+      // Saving the charges on their own must not take the payment details with
+      // them. A bill that loses its paybill on the second edit is a bill nobody
+      // can pay.
+      const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
+      expect(saved).toContain('M-Pesa Paybill: 247247');
+      expect(saved).toContain('Bank: Equity Bank');
+      expect(saved).toContain('Bank account: 0100 222 333');
+      expect(saved).toContain('Payment code: INV-001');
+    });
+
+    it('never hands out the same payment code twice', async () => {
+      mockPrisma.invoice.findMany.mockResolvedValue([
+        { id: 'inv-1', notes: 'Payment code: INV-001' },
+        { id: 'inv-2', notes: 'Payment code: INV-002' },
+        { id: 'inv-3', notes: 'Payment code: INV-004' },
+      ]);
+
+      await service.createInvoice({
+        patientId: 'patient-1',
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+      } as any);
+      await service.createInvoice({
+        patientId: 'patient-1',
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+      } as any);
+
+      // A payment quoted against a code must mean exactly one invoice, so a
+      // code is never handed out twice. The sequence only moves forward:
+      // INV-005 and INV-006 follow, and the free INV-003 is left alone rather
+      // than re-used for a different bill.
+      const codes = mockPrisma.invoice.create.mock.calls.map((call: any) =>
+        String(call[0].data.notes).match(/Payment code: (INV-\d+)/)?.[1],
+      );
+      expect(codes).toEqual(['INV-005', 'INV-006']);
+    });
   });
 
   it('raises no new invoice while an earlier one is still outstanding', async () => {

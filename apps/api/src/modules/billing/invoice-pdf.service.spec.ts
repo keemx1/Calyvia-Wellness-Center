@@ -1,4 +1,4 @@
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFPage } from 'pdf-lib';
 import { InvoicePdfService } from './invoice-pdf.service';
 
 describe('InvoicePdfService', () => {
@@ -69,5 +69,39 @@ describe('InvoicePdfService', () => {
     });
 
     expect(Buffer.from(result.bytes.slice(0, 5)).toString('ascii')).toBe('%PDF-');
+  });
+
+  it('prints the paybill and the account number a payment is quoted against', async () => {
+    const drawn: string[] = [];
+    const drawText = PDFPage.prototype.drawText;
+    const spy = jest
+      .spyOn(PDFPage.prototype as any, 'drawText')
+      .mockImplementation(function (this: any, text: string, options: any) {
+        drawn.push(String(text));
+        return drawText.call(this, text, options);
+      });
+
+    try {
+      await service.generate({
+        invoice: {
+          invoiceNumber: 'INV-2026-0042',
+          issueDate: new Date('2026-11-26T09:00:00Z'),
+          notes:
+            'Bill to: Jane Doe | Payment code: INV-001 | M-Pesa Paybill: 247247 | Bank: Equity Bank | Bank account: 0100 222 333',
+        },
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000, lineTotal: 1000 }],
+        payments: [],
+      });
+    } finally {
+      spy.mockRestore();
+    }
+
+    // The part of an invoice a payer acts on has to be on the invoice itself.
+    // A bill that does not say where to pay is a bill that does not get paid.
+    const printed = drawn.join('\n');
+    expect(printed).toContain('M-Pesa Paybill 247247');
+    expect(printed).toContain('Account number: INV-001');
+    expect(printed).toContain('Bank: Equity Bank');
+    expect(printed).toContain('Account number: 0100 222 333');
   });
 });

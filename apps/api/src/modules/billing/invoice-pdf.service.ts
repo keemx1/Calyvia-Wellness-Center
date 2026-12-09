@@ -360,32 +360,56 @@ export class InvoicePdfService {
       });
     }
 
+    // Payment details live in the notes, but they are printed in HOW TO PAY
+    // below rather than here - printed twice, once in a grey line that runs
+    // under the totals panel, reads like two different sets of instructions.
     const cleanNotes = notes
       .split('|')
       .map((part) => part.trim())
-      .filter((part) => part && !/^(Bill to|Phone|WhatsApp|Source):/i.test(part))
+      .filter(
+        (part) =>
+          part &&
+          !/^(Bill to|Phone|WhatsApp|Source|Payment code|M-Pesa Paybill|Bank|Bank account):/i.test(part),
+      )
       .join(' | ');
     if (cleanNotes) {
-      this.text(page, this.fit(cleanNotes, regular, 8, 508), 58, 58, regular, 8, MUTED);
+      this.text(page, this.fit(cleanNotes, regular, 8, 294), 58, 70, regular, 8, MUTED);
     }
 
     // --- Footer ------------------------------------------------------------
-    page.drawLine({ start: { x: 48, y: 42 }, end: { x: 564, y: 42 }, thickness: 0.7, color: LINE });
-    this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 48, 28, regular, 8, MUTED);
+    // Payment details are given their own lines rather than run into one:
+    // they are the part of an invoice a payer acts on, and a long line gets
+    // trimmed to fit.
+    page.drawLine({ start: { x: 48, y: 62 }, end: { x: 564, y: 62 }, thickness: 0.7, color: LINE });
 
-    // Payment details are printed on the invoice rather than left to be asked
-    // for. The account number is the invoice's own short code, so a payment
-    // quoted against it is the payment that settles this invoice.
     const paybill = this.noteValue(notes, 'M-Pesa Paybill') || String(process.env.MPESA_SHORTCODE || '').trim();
     const accountCode = this.noteValue(notes, 'Payment code') || number;
     const bankName = this.noteValue(notes, 'Bank');
     const bankAccount = this.noteValue(notes, 'Bank account');
-    const payParts = [`M-Pesa Paybill ${paybill || '-'}  |  Account number: ${accountCode}`];
+
+    this.text(page, 'HOW TO PAY', 48, 50, bold, 8, BRAND);
+    this.text(
+      page,
+      this.fit(`M-Pesa Paybill ${paybill || '-'}    Account number: ${accountCode}`, regular, 8, 516),
+      48,
+      38,
+      regular,
+      8,
+      INK,
+    );
     if (bankName || bankAccount) {
-      payParts.push(`Bank: ${bankName || '-'}  |  Account: ${bankAccount || '-'}`);
+      this.text(
+        page,
+        this.fit(`Bank: ${bankName || '-'}    Account number: ${bankAccount || '-'}`, regular, 8, 516),
+        48,
+        26,
+        regular,
+        8,
+        INK,
+      );
     }
-    payParts.push('Quote the account number exactly - it is how your payment reaches this invoice.');
-    this.text(page, this.fit(payParts.join('   |   '), regular, 7, 516), 48, 16, regular, 7, GOLD);
+    this.text(page, 'Quote the account number exactly when paying - it is how your payment reaches this invoice.', 48, 14, regular, 7, MUTED);
+    this.text(page, 'Thank you for choosing Calyvia Wellness Center.', 380, 14, regular, 7, MUTED, { right: 564 });
 
     return {
       bytes: await doc.save(),
