@@ -1241,12 +1241,13 @@ export const BillingView: React.FC<BillingViewProps> = ({ token, apiUrl, refresh
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-xs">
                   <span className="block font-semibold text-foreground mb-1.5">
-                    Account number<span className="text-destructive"> *</span>
+                    Account number
+                    <span className="ml-1 font-normal text-muted-foreground">(assigned automatically)</span>
                   </span>
                   <input
                     value={editModal.paymentCode}
                     onChange={(e) => setEditModal({ ...editModal, paymentCode: e.target.value })}
-                    placeholder="INV-001"
+                    placeholder="Assigned on save"
                     className="w-full bg-background border border-border rounded-xl p-2.5 font-mono text-xs text-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary focus:outline-none"
                   />
                 </label>

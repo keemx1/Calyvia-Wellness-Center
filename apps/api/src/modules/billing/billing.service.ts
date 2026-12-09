@@ -137,6 +137,37 @@ export class BillingService {
     return match?.[1]?.trim() || null;
   }
 
+  /**
+   * Rewrites the payment labels inside a note string and leaves the rest of it
+   * alone. An invoice with no payment code is given one, so a bill raised
+   * before they existed still carries a number to pay against.
+   */
+  private async withPaymentNotes(
+    notes: string,
+    dto: UpdateInvoiceDto,
+    invoice: any,
+  ): Promise<string> {
+    const labels = ['Payment code', 'M-Pesa Paybill', 'Bank account', 'Bank'];
+    const kept = String(notes ?? '')
+      .split('|')
+      .map((part) => part.trim())
+      .filter((part) => part && !labels.some((label) => new RegExp(`^${label}\\s*:`, 'i').test(part)));
+
+    const code =
+      String(dto.paymentCode ?? '').trim() ||
+      this.noteValue(String(invoice?.notes ?? ''), 'Payment code') ||
+      this.generatePaymentCode(
+        this.prisma?.invoice?.findMany ? ((await this.prisma.invoice.findMany({ take: 1000 })) ?? []) : [],
+      );
+    kept.push(`Payment code: ${code}`);
+    if (String(dto.mpesaPaybill ?? '').trim()) kept.push(`M-Pesa Paybill: ${dto.mpesaPaybill!.trim()}`);
+    if (String(dto.bankName ?? '').trim()) kept.push(`Bank: ${dto.bankName!.trim()}`);
+    if (String(dto.bankAccountNumber ?? '').trim()) {
+      kept.push(`Bank account: ${dto.bankAccountNumber!.trim()}`);
+    }
+    return kept.join(' | ');
+  }
+
   private patientName(patient: any): string {
     const names = [patient?.firstName, patient?.lastName].filter(Boolean);
     return names.join(' ').trim();
@@ -268,12 +299,16 @@ export class BillingService {
           ? InvoiceStatus.PARTIALLY_PAID
           : InvoiceStatus.ISSUED;
 
-    const notes = dto.notes?.trim()
-      ? dto.notes.trim()
-      : `${String(invoice.notes ?? '')} | Edited ${new Date().toISOString().slice(0, 10)}`.replace(
-          /^\s*\|\s*/,
-          '',
-        );
+    const notes = await this.withPaymentNotes(
+      dto.notes?.trim()
+        ? dto.notes.trim()
+        : `${String(invoice.notes ?? '')} | Edited ${new Date().toISOString().slice(0, 10)}`.replace(
+            /^\s*\|\s*/,
+            '',
+          ),
+      dto,
+      invoice,
+    );
 
     try {
       if (useNewItems) {

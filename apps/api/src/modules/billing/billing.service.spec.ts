@@ -263,6 +263,49 @@ describe('BillingService (Invoicing Center)', () => {
 
       expect(result).toMatchObject({ matched: true, invoiceNumber: 'INV-2026-5669' });
     });
+
+    it('keeps the payment code when an invoice is edited, and gives one when it has none', async () => {
+      const stored = {
+        id: 'inv-1',
+        invoiceNumber: 'INV-2026-5669',
+        notes: 'Bill to: Jane Doe | Payment code: INV-007 | Source: MANUAL',
+        totalAmountKES: 1000,
+        paidAmountKES: 0,
+        balanceKES: 1000,
+      };
+      mockPrisma.invoice.findMany.mockResolvedValue([stored]);
+      mockPrisma.invoice.findUnique.mockResolvedValue(stored);
+
+      await service.updateInvoice('inv-1', {
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+      } as any);
+
+      const saved = mockPrisma.invoice.update.mock.calls[0][0].data.notes;
+      // Editing the charges must not drop the number a payer quotes.
+      expect(saved).toContain('Payment code: INV-007');
+      expect(saved).toContain('Bill to: Jane Doe');
+    });
+
+    it('assigns a payment code to an invoice that never had one', async () => {
+      const stored = {
+        id: 'inv-1',
+        invoiceNumber: 'INV-2026-5669',
+        notes: 'Bill to: Jane Doe | Source: MANUAL',
+        totalAmountKES: 1000,
+        paidAmountKES: 0,
+        balanceKES: 1000,
+      };
+      mockPrisma.invoice.findMany.mockResolvedValue([stored]);
+      mockPrisma.invoice.findUnique.mockResolvedValue(stored);
+
+      await service.updateInvoice('inv-1', {
+        items: [{ description: 'Care', quantity: 1, unitPriceKES: 1000 }],
+      } as any);
+
+      // A bill raised before payment codes existed still needs a number to be
+      // paid against, so it is given one rather than left without.
+      expect(mockPrisma.invoice.update.mock.calls[0][0].data.notes).toMatch(/Payment code: INV-\d+/);
+    });
   });
 
   it('raises no new invoice while an earlier one is still outstanding', async () => {
