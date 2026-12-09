@@ -14,6 +14,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { CommunicationService } from '../communication/communication.service';
 import { InvoicePdfService } from './invoice-pdf.service';
+import { sortInvoiceItems } from './invoice-items';
 
 export interface MpesaStkInput {
   invoiceId: string;
@@ -707,10 +708,9 @@ export class MpesaService {
       }
 
       const items = this.prisma.invoiceItem?.findMany
-        ? await this.prisma.invoiceItem.findMany({
-            where: { invoiceId: context.invoiceId },
-            orderBy: { createdAt: 'asc' },
-          })
+        ? sortInvoiceItems(
+            (await this.prisma.invoiceItem.findMany({ where: { invoiceId: context.invoiceId } })) ?? [],
+          )
         : [];
       const payments = this.prisma.payment?.findMany
         ? await this.prisma.payment.findMany({ where: { invoiceId: context.invoiceId } })

@@ -16,6 +16,7 @@ import {
 import { CommunicationService } from '../communication/communication.service';
 import { InvoicePdfService } from './invoice-pdf.service';
 import { MpesaService } from './mpesa.service';
+import { sortInvoiceItems } from './invoice-items';
 import { TriggerMpesaStkDto } from './dto/trigger-mpesa-stk.dto';
 
 export interface CreateInvoiceDto {
@@ -194,9 +195,7 @@ export class BillingService {
       throw new BadRequestException('A voided invoice cannot be edited.');
     }
 
-    const currentItems = this.prisma.invoiceItem?.findMany
-      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })) ?? []
-      : [];
+    const currentItems = (await this.invoiceItems(id)) ?? [];
     const useNewItems = Array.isArray(dto.items);
     const items = useNewItems ? dto.items! : currentItems;
 
@@ -482,6 +481,19 @@ export class BillingService {
         continue;
       }
 
+      // Money is still owed on an earlier bill, so no new one is raised. The
+      // day-old guard above only stops the same day being charged twice; a
+      // partly paid invoice would otherwise be followed by a second bill for
+      // the same care, and the dashboard would count both balances.
+      const outstanding = (existing ?? []).some((invoice: any) => {
+        const balance = Number(this.invoiceValue(invoice, 'balanceKES', 'balance_due') ?? 0);
+        return balance > 0;
+      });
+      if (outstanding) {
+        skipped.push(`${admissionNumber} (balance still outstanding on an earlier invoice)`);
+        continue;
+      }
+
       const patientId = this.invoiceValue(admission, 'patientId', 'patient_id');
       const patient = patientId && this.prisma.patient?.findUnique
         ? await this.prisma.patient.findUnique({ where: { id: patientId } })
@@ -545,6 +557,17 @@ export class BillingService {
       ),
       invoices: created,
     };
+  }
+
+  /**
+   * Line items in the order a payer should read them. The table has no
+   * timestamp and a random id, so the written order is not recoverable from it.
+   */
+  private async invoiceItems(id: string): Promise<any[]> {
+    const rows: any[] = this.prisma?.invoiceItem?.findMany
+      ? ((await this.prisma.invoiceItem.findMany({ where: { invoiceId: id } })) ?? [])
+      : [];
+    return sortInvoiceItems(rows);
   }
 
   async recordPayment(dto: RecordPaymentDto) {
@@ -742,9 +765,7 @@ export class BillingService {
 
   private async buildInvoiceDocument(id: string, overrideRecipient?: string) {
     const invoice = await this.getInvoiceOrThrow(id);
-    const items = this.prisma.invoiceItem?.findMany
-      ? await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })
-      : [];
+    const items = await this.invoiceItems(id);
     const payments = this.prisma.payment?.findMany
       ? await this.prisma.payment.findMany({ where: { invoiceId: id } })
       : [];
@@ -817,8 +838,8 @@ export class BillingService {
         await this.prisma.payment.delete({ where: { id: payment.id } });
       }
     }
-    if (this.prisma.invoiceItem?.findMany && this.prisma.invoiceItem?.delete) {
-      const items = await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } });
+    if (this.prisma.invoiceItem?.delete) {
+      const items = await this.invoiceItems(id);
       for (const item of items ?? []) {
         await this.prisma.invoiceItem.delete({ where: { id: item.id } });
       }
@@ -831,9 +852,7 @@ export class BillingService {
   /** One invoice with its charge lines, for the billing edit form. */
   async getInvoice(id: string) {
     const invoice = await this.getInvoiceOrThrow(id);
-    const rows = this.prisma.invoiceItem?.findMany
-      ? (await this.prisma.invoiceItem.findMany({ where: { invoiceId: id }, orderBy: { createdAt: 'asc' } })) ?? []
-      : [];
+    const rows = (await this.invoiceItems(id)) ?? [];
     return {
       ...invoice,
       items: rows.map((item: any) => ({

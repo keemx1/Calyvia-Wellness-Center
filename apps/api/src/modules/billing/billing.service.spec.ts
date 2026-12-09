@@ -225,6 +225,36 @@ describe('BillingService (Invoicing Center)', () => {
     });
   });
 
+  it('raises no new invoice while an earlier one is still outstanding', async () => {
+    mockPrisma.admission.findMany.mockResolvedValue([
+      {
+        id: 'adm-1',
+        admissionNumber: 'ADM-2026-0001',
+        patientId: 'patient-1',
+        programType: 'DETOX_ONLY',
+      },
+    ]);
+    // Raised a month ago and only partly paid.
+    mockPrisma.invoice.findMany.mockResolvedValue([
+      {
+        id: 'inv-old',
+        invoiceNumber: 'INV-2026-0001',
+        notes: 'Bill to: Jane Doe | Source: AUTO',
+        balanceKES: 230000,
+        issueDate: new Date('2026-11-01'),
+      },
+    ]);
+
+    const result = await service.generateAutomaticInvoices();
+
+    // The day-old guard only stops the same day being charged twice. Without
+    // this, a partly paid bill is followed by a second bill for the same care
+    // and the dashboard counts both balances.
+    expect(result.generated).toBe(0);
+    expect(result.skippedAdmissions[0]).toMatch(/outstanding/);
+    expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
+  });
+
   describe('reminders before an invoice falls due', () => {
     const dueIn = (days: number) => new Date(Date.now() + days * 86400000).toISOString();
 
