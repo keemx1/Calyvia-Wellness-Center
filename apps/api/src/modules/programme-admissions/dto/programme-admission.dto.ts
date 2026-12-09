@@ -64,6 +64,7 @@ export class ProgrammeFormDataDto {
   // Consent to treatment
   @ApiPropertyOptional() @IsOptional() @IsString() serviceUserName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() admittingStaffName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() admittingStaff?: string;
 
   // Payment agreement — monthly instalments only
   @ApiPropertyOptional() @IsOptional() @IsString() patientName?: string;
